@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { asStamped, type Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { lastUndo } from '../core/undo.js';
-import { decisionLine, digestBody, digestText } from './digest.js';
+import { digestBody, digestText } from './digest.js';
+import { decisionLine } from '../core/digest-lines.js';
 import { reportOf } from './results.js';
 import { bootHarness, tasksSeenAs } from './fixture.js';
 import { heldByTheDay, pastTheDay } from './park.js';
@@ -110,7 +111,7 @@ const HELD_BEFORE = { state: 'failed', summary: 'held: $1.00 spent today, of a $
 
 /** A store whose `held` rows read as the runner leaves a spawn the day refused, the last of them written to last: a
  *  `/drop`'s reclaim, or the sweep of a dropped goal's tasks, writes to a held row whatever park holds it. */
-const heldRows = (events: readonly Stamped[], held: readonly string[]): Pick<Store, 'recent' | 'tasks' | 'events' | 'usage'> => {
+const heldRows = (events: readonly Stamped[], held: readonly string[]): Pick<Store, 'recent' | 'decidedCount' | 'parksWaiting' | 'tasks' | 'events' | 'usage'> => {
   const store = storeOf(events);
   for (const id of held) {
     store.ensureTask(id, 'do a thing', 'implement');
@@ -173,5 +174,78 @@ describe('the digest past a busy window', () => {
 describe('a decision line', () => {
   it('says nothing about an event that is not a decision', () => {
     expect(decisionLine({ type: 'task.failed', taskId: '1', message: 'x', seq: 1, at: 1 })).toBeNull();
+  });
+});
+
+describe('the digest’s count and what it leaves out', () => {
+  const allowed = (from: number, n: number, repo = ''): readonly Stamped[] =>
+    Array.from({ length: n }, (_, i) => asStamped({ type: 'supervisor.decided', taskId: '9', what: `ran check ${String(from + i)}`, outcome: 'allowed', lift: '', until: 0 }, { seq: from + i, at: Date.now(), repo }));
+  const at = (seq: number): { readonly seq: number; readonly at: number; readonly repo: string } => ({ seq, at: Date.now(), repo: '' });
+  /** The lines of the digest up to its count, and the count. */
+  const read = (events: readonly Stamped[], shown?: number): { readonly lines: readonly string[]; readonly count: string } => {
+    const all = digestText(storeOf(events), '', Date.now(), shown === undefined ? {} : { shown }).split('\n'), gap = all.indexOf('');
+    return { lines: all.slice(0, gap), count: all[gap + 1] ?? '' };
+  };
+
+  it('lists the one decision beside forty PR steps newer than it: the steps have a window of their own', () => {
+    const steps = Array.from({ length: 40 }, (_, i) => asStamped({ type: 'task.alert', taskId: '5', kind: 'pr', detail: `step ${String(i + 2)}` }, at(i + 2)));
+    const { lines, count } = read([...allowed(1, 1), ...steps]);
+    expect([lines.length, lines.filter((line) => /ran check 1\b/u.test(line)).length, count]).toEqual([41, 1, '1 decided · also listed: 40 PR steps']);
+  });
+
+  it('shows forty decisions whole, and of forty-one says the oldest is not listed and the number that shows it', () => {
+    const whole = read(allowed(1, 40));
+    expect([whole.lines.length, whole.count]).toEqual([40, '40 decided']);
+    const over = read(allowed(1, 41));
+    expect([over.lines.length, over.lines.some((line) => /ran check 1\b/u.test(line)), over.count]).toEqual([40, false, '41 decided · 1 older decision not listed — /decisions 80 shows twice as many']);
+    const asked = read(allowed(1, 41), 41);
+    expect([asked.lines.length, asked.count]).toEqual([41, '41 decided']);
+  });
+
+  it('lists a merge behind thirty-nine allowed acts, and says it is not listed behind forty', () => {
+    const merge = asStamped({ type: 'task.merged', taskId: '1', branch: 'briefy/1', files: ['a.ts'], auto: true }, at(1));
+    const behind = (n: number): ReturnType<typeof read> => read([merge, ...allowed(2, n)]);
+    expect([behind(39).lines.some((line) => line.includes('merged briefy/1 on its own')), behind(39).count]).toEqual([true, '39 decided · also listed: 1 merge']);
+    expect([behind(40).lines.some((line) => line.includes('merged briefy/1')), behind(40).count]).toEqual([false, '40 decided · older merges not listed — /decisions 80 shows twice as many']);
+  });
+
+  it('meets both limits at once: forty decisions and forty-one PR steps are eighty lines, the oldest step not listed', () => {
+    const steps = Array.from({ length: 41 }, (_, i) => asStamped({ type: 'task.alert', taskId: '5', kind: 'pr', detail: `step ${String(i + 41)}` }, at(i + 41)));
+    const { lines, count } = read([...allowed(1, 40), ...steps]);
+    expect([lines.length, lines.some((line) => line.endsWith('step 41')), count]).toEqual([80, false, '40 decided · also listed: 40 PR steps · older PR steps not listed — /decisions 80 shows twice as many']);
+  });
+
+  /** A park on #`taskId` that waits on its lift until `until`. */
+  const park = (taskId: string, seq: number, until: number): Stamped =>
+    asStamped({ type: 'supervisor.decided', taskId, what: `would have read API_KEY for #${taskId}`, outcome: 'parked', lift: 'API_KEY may be read', until }, at(seq));
+
+  it('says a park whose wait is over as past, and counts it apart, never under an empty count', () => {
+    expect(read([park('3', 1, Date.now() - 1)])).toEqual({ lines: ['#3 parked: would have read API_KEY for #3 — “API_KEY may be read” would have let it through'], count: '1 earlier park, no longer waiting' });
+  });
+
+  it('counts a park still waiting apart from one whose wait is over, each said as it stands', () => {
+    const { lines, count } = read([park('4', 1, Date.now() + HOUR_MS), park('3', 2, Date.now() - 1)]);
+    expect(lines.toSorted()).toEqual([
+      '#3 parked: would have read API_KEY for #3 — “API_KEY may be read” would have let it through',
+      '#4 parked: would have read API_KEY for #4 — “API_KEY may be read” lets it through',
+    ]);
+    expect(count).toBe('1 parked, each with what lets it through beside it · 1 earlier park, no longer waiting');
+  });
+
+  it('counts a question withdrawn and answered again once as decided and once as withdrawn', () => {
+    const made = (seq: number): Stamped => asStamped({ type: 'decision.made', taskId: '3', question: 'retry?', answer: 'yes', until: 0, reason: 'safest' }, at(seq));
+    const withdrawn = asStamped({ type: 'decision.reversed', taskId: '3', question: 'retry?', withdrawn: 'yes', instead: '' }, at(2));
+    const { lines, count } = read([made(1), withdrawn, made(3)]);
+    expect([lines.length, count]).toEqual([3, '1 decided · 1 withdrawn']);
+  });
+
+  it('counts none of another repo’s decisions', () => {
+    expect(read([...allowed(1, 2), ...allowed(3, 5, '/other')]).count).toBe('2 decided');
+  });
+
+  it('says a store it cannot read could not be read, and counts nothing', () => {
+    const store = storeOf(allowed(1, 2));
+    store.close();
+    expect(digestText(store, '', Date.now())).toMatch(/^briefy's decisions could not be read \(.+\)$/u);
   });
 });

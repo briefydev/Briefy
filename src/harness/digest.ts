@@ -5,8 +5,8 @@
 // per park naming what lets it through. Nothing here is a summary or an opinion; every line comes off a `supervisor.decided` event that a
 // gate emitted at the moment it decided, so the digest cannot say something the daemon did not do.
 //
-// It is deliberately not a screen. The room's away line (`ui/away.ts`) is another lane's, and what it needs from
-// here is `digestLines` and a count — one more `· n decided, m parked` clause on the line it already draws.
+// It is deliberately not a screen. The room's away line (`ui/away.ts`) is another lane's, and what it needs
+// is `core/digest-lines.ts digestLines` and a count — one more `· n decided, m parked` clause on the line it already draws.
 import type { Stamped } from '../core/events.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { plural } from '../core/words.js';
@@ -14,54 +14,19 @@ import { dayHeld, dayParkAsOf, dayParkStands, isDayPark } from './park.js';
 import { byCost, costOf, markUndo, type Cost } from './reversal.js';
 import { loopNumbers, numberLines } from './learned.js';
 import { BUDGET } from '../core/budgets.js';
-
-/** How many decisions a digest prints before it says how many more there were. A digest you scroll is the
- *  transcript again, which is the thing one line per decision exists to avoid. */
-const SHOWN = 40;
-
-/** One decision, one line. A decline names what it would have done and the rule that lifts it — "every decline
- *  names its lifting rule" is the whole promise of the item, and a line that omitted it would leave the user
- *  with a refusal and no way out of it. */
-export const decisionLine = (e: Stamped): string | null => {
-  // **A question the supervisor answered on its merits** (part E item 3) says what it answered and why, because
-  // that is the line a person reads before deciding whether to take it back with `^Z`. The event it comes off
-  // is the same one `core/undo.ts` walks, so what is printed and what is reversible are one fact (R7).
-  if (e.type === 'decision.made') return `#${e.taskId} answered “${e.question}”: ${e.answer} — ${e.reason}`;
-  if (e.type === 'decision.reversed') return `#${e.taskId} withdrew “${e.withdrawn}” on “${e.question}”${e.instead === '' ? ' — the question is yours again' : `: ${e.instead} stands instead`}`;
-  if (e.type !== 'supervisor.decided') return null;
-  const who = e.taskId === '' ? '' : `#${e.taskId} `;
-  if (e.outcome === 'parked') return `${who}parked: ${e.what} — “${e.lift}” lets it through`;
-  // What was decided says why in its own words; a rule an event stored before rules were text names is not read.
-  return `${who}decided: ${e.what}`;
-};
-
-/** **A merge briefy made on its own** (M16 16.4): a decision taken with nobody asked, exactly like the ones
- *  above, and one `^Z` really does put back — so it gets a line here rather than living only in the trace.
- *  Two things are reversible in this digest and they cost different amounts: withdrawing an answer is a
- *  keystroke, and undoing a merge is a commit on your branch. `reversal.ts` reads both off `core/undo.ts`
- *  rather than from the sentence, so the mark is true rather than decorative (R29). */
-const autoLine = (e: Stamped): string | null => {
-  if (e.type === 'task.merged' && e.auto) return `#${e.taskId} merged ${e.branch} on its own — nothing was asked`;
-  // A lesson noted while the dial asks nobody: no card went up, so nothing waits on the user's answer.
-  if (e.type === 'feedback.proposed' && e.asked === false) return `#${e.taskId} noted, not asked: ${e.shall} — for ${e.paths.length === 0 ? `every ${e.mode} task` : e.paths.join(', ')}`;
-  // **Every step of a PR**: opened, fixed, answered, learnt, merged, stopped — each one a thing done on
-  // GitHub in the user's name, so each one is a line here.
-  return e.type === 'task.alert' && e.kind === 'pr' ? `#${e.taskId} ${e.detail}` : null;
-};
-
-/** Every decision in this tail, oldest first. */
-export const digestLines = (tail: readonly Stamped[]): readonly string[] => tail.flatMap((e) => {
-  const line = decisionLine(e) ?? autoLine(e);
-  return line === null ? [] : [line];
-});
+import { autoLine, decisionLine, digestSummary, parkOverLine, SHOWN } from '../core/digest-lines.js';
+import { digestRead, type DigestRead } from '../memory/digest-read.js';
 
 type Ranked = { readonly cost: Cost; readonly line: string };
 
 type Sorted = { readonly days: Ranked[]; readonly ranked: Ranked[] };
 
+/** Which parks still wait on their lift, where the caller read it: a park not among them is said as past. */
+type Standing = { readonly now: number; readonly standing?: ReadonlySet<number> };
+
 /** What one decision becomes at `now`: the hoisted day's park, or a line to be ranked. */
-const sortInto = (e: Stamped, into: Sorted, now: number): void => {
-  const said = decisionLine(dayParkAsOf(e, now)) ?? autoLine(e);
+const sortInto = (e: Stamped, into: Sorted, { now, standing }: Standing): void => {
+  const asOf = dayParkAsOf(e, now), said = (standing === undefined || standing.has(e.seq) ? decisionLine(asOf) : parkOverLine(asOf)) ?? autoLine(e);
   if (said === null) return;
   const cost = costOf(e);
   const one: Ranked = { cost, line: markUndo(said, cost) };
@@ -79,9 +44,9 @@ const sortInto = (e: Stamped, into: Sorted, now: number): void => {
  *  into the ranking with everything else rather than being dropped. So does a day park older than a day at `now`,
  *  said as that day's (`park.ts` `dayParkAsOf`): the spend it named has left the day, so it is a decision that was
  *  taken, not the reason for anything now. */
-export const digestBody = (tail: readonly Stamped[], now = Date.now()): readonly string[] => {
+export const digestBody = (tail: readonly Stamped[], now = Date.now(), standing?: ReadonlySet<number>): readonly string[] => {
   const into: Sorted = { days: [], ranked: [] };
-  for (const e of tail) sortInto(e, into, now);
+  for (const e of tail) sortInto(e, into, { now, ...(standing === undefined ? {} : { standing }) });
   const today = into.days.at(-1);
   return [
     ...(today === undefined ? [] : [today.line]),
@@ -110,41 +75,44 @@ const stillHeld = (store: Pick<Store, 'tasks' | 'events'>, repo: string): readon
   });
 };
 
-/** The window, with each held task's day park it no longer reaches, in the order they happened — and how many held
- *  tasks from an earlier day were left unnamed.
+/** The window, with each park that still stands and that it no longer reaches, in the order they happened — how many held
+ *  tasks from an earlier day were left unnamed, and which parks stand: each held task's day park, and each park still
+ *  waiting on its lift (`until`). A park whose wait is over is a decision of the past. Nothing records a lift against
+ *  the park it answers, so one let through before its `until` reads as waiting until then.
  *
  *  **The newest few old holds, not every one** (R20 re-review of 641c05f, must-fix): a held row stays held until a
  *  `/resume`, and a dropped goal's twenty tasks were twenty lines in every digest after it. A park that stands is
  *  never folded — it is the reason nothing starts. Each held row still costs its own read of its log: the park is
  *  found by the task, and one read of the whole log for them all is the window this exists to see past. */
-const withStillHeld = (store: Pick<Store, 'tasks' | 'events'>, repo: string, window: readonly Stamped[], now: number): { readonly tail: readonly Stamped[]; readonly more: number } => {
-  const read = new Set(window.map((e) => e.seq));
-  const unread = stillHeld(store, repo).filter((e) => !read.has(e.seq)).sort((a, b) => a.seq - b.seq);
-  const old = unread.filter((e) => !dayParkStands(e, now));
+const withStanding = (store: Pick<Store, 'tasks' | 'events'>, repo: string, read: DigestRead, now: number): { readonly tail: readonly Stamped[]; readonly more: number; readonly standing: ReadonlySet<number> } => {
+  const shown = new Set(read.window.map((e) => e.seq)), standing = new Map([...stillHeld(store, repo), ...read.waiting].map((e) => [e.seq, e]));
+  const unread = [...standing.values()].filter((e) => !shown.has(e.seq)).sort((a, b) => a.seq - b.seq);
+  const old = unread.filter((e) => isDayPark(e) && !dayParkStands(e, now));
   const unnamed = new Set(old.slice(0, Math.max(0, old.length - BUDGET.heldListed)));
-  return { tail: [...unread.filter((e) => !unnamed.has(e)), ...window].sort((a, b) => a.seq - b.seq), more: unnamed.size };
+  return { tail: [...unread.filter((e) => !unnamed.has(e)), ...read.window].sort((a, b) => a.seq - b.seq), more: unnamed.size, standing: new Set(standing.keys()) };
 };
 
 /** The held tasks from an earlier day the digest did not name, as one clause. */
 const heldMore = (more: number): readonly string[] => (more === 0 ? [] : [`${plural(more, 'more task')} still held by a day’s ceiling · /resume each`]);
 
-/** The digest as `/decisions` prints it: this repo's, newest last, with the parks counted separately because
- *  they are the ones that are still waiting for a rule to be written — then what is waiting on a `y`, and the three numbers the loop is measured by.
+const DECISION_LINES: ReadonlySet<string> = new Set(['supervisor.decided', 'decision.made', 'decision.reversed']);
+
+/** The digest as `/decisions` prints it: this repo's newest `shown` lines (`memory/digest-read.ts` says which), then how
+ *  many were decided, are still parked and were withdrawn, what else is listed, and what is left out — then the three
+ *  numbers the loop is measured by.
  *
  *  **The three numbers are the point of the digest opening at all** (part E item 2): "it is getting better" is an
  *  adjective until the one-go rate is on the screen beside it. They are shown even when nothing was decided,
  *  because a week with no decisions still has a one-go rate. */
-export const digestText = (store: Pick<Store, 'recent' | 'tasks' | 'events' | 'usage'>, repo: string, now = Date.now(), shadow = ''): string => {
-  // Every step of a PR is read by its kind, beside the decisions, so no other alert displaces one.
-  const rows = store.recent(['supervisor.decided', 'decision.made', 'decision.reversed', 'task.merged', 'feedback.proposed'], SHOWN, repo), steps = store.recent(['task.alert'], SHOWN, repo, { kind: 'pr' });
-  if (!rows.ok) return rows.error.message;
-  if (!steps.ok) return steps.error.message;
-  const { tail, more } = withStillHeld(store, repo, [...rows.value, ...steps.value].sort((a, b) => a.seq - b.seq), now);
-  const lines = digestLines(tail);
-  const parked = tail.filter((e) => e.type === 'supervisor.decided' && e.outcome === 'parked').length;
-  const shown = [...digestBody(tail, now), ...heldMore(more)];
-  const decided = shown.length === 0
+export const digestText = (store: Pick<Store, 'recent' | 'decidedCount' | 'parksWaiting' | 'tasks' | 'events' | 'usage'>, repo: string, now = Date.now(), o: { readonly shadow?: string; readonly shown?: number } = {}): string => {
+  const shown = o.shown ?? SHOWN, read = digestRead(store, repo, { shown, now });
+  if (!read.ok) return `briefy's decisions could not be read (${read.error.message})`;
+  const { tail, more, standing } = withStanding(store, repo, read.value, now);
+  const lines = [...digestBody(tail, now, standing), ...heldMore(more)];
+  const earlier = tail.filter((e) => e.type === 'supervisor.decided' && e.outcome === 'parked' && !standing.has(e.seq)).length;
+  const older = Math.max(0, read.value.decisions - tail.filter((e) => DECISION_LINES.has(e.type)).length - more);
+  const decided = lines.length === 0
     ? ['briefy has decided nothing for you yet: nothing was answered, allowed or parked without asking you']
-    : [...shown, '', parked === 0 ? `${String(lines.length)} decided` : `${String(lines.length - parked)} decided · ${String(parked)} parked, each with what lets it through beside it`];
-  return [...(shadow === '' ? [] : [shadow, '']), ...decided, '', ...numberLines(loopNumbers(store, repo, now))].join('\n');
+    : [...lines, '', digestSummary({ ...read.value, parked: standing.size, earlier, older, shown }, tail)];
+  return [...(o.shadow === undefined || o.shadow === '' ? [] : [o.shadow, '']), ...decided, '', ...numberLines(loopNumbers(store, repo, now))].join('\n');
 };

@@ -19,7 +19,7 @@ import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, valueOr, type Result } from '../core/result.js';
 import { gitSaid } from '../core/sentences.js';
 import { oneAtATime } from '../core/serialize.js';
-import { fileSize, plural } from '../core/words.js';
+import { fileSize, listed as listedAs, plural } from '../core/words.js';
 import { ensureCommitIdentity, gitIn } from '../workers/worktree.js';
 import type { Asker } from './ask.js';
 import { commitOnly } from './checks.js';
@@ -109,7 +109,6 @@ export const withMore = (line: string, more: string): string => {
   return more === '' ? line : `${line}\n${more}`;
 };
 
-const listedAs = (items: readonly string[]): string => (items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`);
 /** The files a copy-in puts in the project's safety net: those it copies, and those there that are not in it as they are. */
 const keeping = (placed: readonly Placed[]): readonly Placed[] => placed.filter((p) => p.keep);
 /** `3 files`: the files counted. */

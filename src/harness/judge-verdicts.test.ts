@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { permissionGate } from './permissions.js';
 import { bootHarness, keepRule } from './fixture.js';
-import { digestLines } from './digest.js';
+import { digestLines } from '../core/digest-lines.js';
 import { denialOf, MARKED_CLI, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { describePermission, paymentReach, worldChangeReach } from '../workers/describe.js';
 import { fixtureRepo } from '../workers/fixture.js';

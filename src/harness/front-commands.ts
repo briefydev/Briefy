@@ -38,6 +38,7 @@ import { REPO_COMMANDS } from './repo-commands.js';
 import { budgetSaid, modelRowsText, modelsText, modeText, statusText } from './front-self.js';
 import { switchSaid } from './switch-door.js';
 import { digestText } from './digest.js';
+import { decisionsAsked } from '../core/digest-lines.js';
 import { COMPAT } from '../providers/catalog.js';
 import { dialSaid, shadowDigestLine } from './shadow.js';
 import { githubReview } from './pr-review.js';
@@ -193,7 +194,10 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth),
   // At full-auto no card was raised, so this is where the user sees what was decided in their name and which parks still
   // wait on them, under the repo's own ledger; in shadow, also the rate the dial dialog offers the switch with.
-  '/decisions': (o) => `${ledgerText(o.store, o.repo)}\n\n${digestText(o.store, o.repo, Date.now(), shadowDigestLine(o.store, o.repo, o.tasks.shadow().state))}`,
+  '/decisions': (o, _front, rest) => {
+    const shown = decisionsAsked(rest);
+    return typeof shown === 'string' ? shown : `${ledgerText(o.store, o.repo)}\n\n${digestText(o.store, o.repo, Date.now(), { shadow: shadowDigestLine(o.store, o.repo, o.tasks.shadow().state), shown })}`;
+  },
   // Typed, off the menu (S155): `x` in the review pane, for the chat, `briefy say` and an MCP host, which have no pane.
   '/dismiss': (o, _front, rest) => dismissSaid({ store: o.store, curator: o.curator, heard: o.heard }, rest),
   '/forget': (o, _front, rest) => {

@@ -14,7 +14,7 @@ import { oneStepWorker, quietWorker } from '../evals/kit.js';
 import { tempRepo } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import type { AskSaid, WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
-import { digestLines } from './digest.js';
+import { digestLines } from '../core/digest-lines.js';
 import { OUTSIDE_REQUEST, WRITE_REQUEST } from './fixture.js';
 import { SUPERVISED } from './answerer.js';
 
