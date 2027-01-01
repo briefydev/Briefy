@@ -27,7 +27,7 @@ import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js';
 import { blockingIn, blockingOf, mustFixLine, openSaid } from './severity.js';
 import { newestVerdict, onBaseOf, saysUngated, verdictGate } from './nothing-ran.js';
 import { git } from '../core/git-output.js';
-import { heldMerge } from '../core/words.js';
+import { heldMerge, unaskedTaken } from '../core/words.js';
 import { landingOf } from './lands-on.js';
 import { heldWorkId, workOf, type Work } from './landed.js';
 import { tipOf } from '../workers/branch-history.js';
@@ -285,7 +285,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),
-      unread: unread !== null, open: openSaid(findingsOf(o.store, row.id)), declaredChecks: vouching, notes: [vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '', added.length === 0 ? '' : `checks this task added itself, not counted as declared: ${added.join(', ')}`, pinnedNote(newest?.checks ?? [])],
+      unread: unread !== null, open: openSaid(findingsOf(o.store, row.id)), declaredChecks: vouching, notes: [vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '', added.length === 0 ? '' : `checks this task added itself, not counted as declared: ${added.join(', ')}`, pinnedNote(newest?.checks ?? []), unaskedTaken(findingsOf(o.store, row.id), row.id)],
     };
     if (row.goalId !== null) wouldTake.set(row.id, heldOn(disposeOf({ ...input, goalId: null }), hold));
     return { ...heldOn(disposeOf({ ...input, goalId: row.goalId }), hold), over: input.over };

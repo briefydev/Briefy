@@ -317,6 +317,18 @@ describe('what the front is told a review found', () => {
     expect(verdict({ blockers: 0, blocking: 0, findings: [{ path: 'README.md', line: 1, severity: 'nit', claim: 'a full stop' }] })).toBe('review of #1: no must-fix · 1 note — /report 1 has the details');
   });
 
+  it('says a change of behaviour nobody asked for first and whole, and counts only the rest as notes', () => {
+    const money = { path: 'ledger/billing/money.py', line: 8, severity: 'nit', claim: 'out of scope', unasked: 'changes-behaviour', effect: 'round_money(2.675) was 2.67, is 2.68' };
+    const spaces = { path: 'ledger/reports/r_07.py', line: 1, severity: 'nit', claim: 'strips spaces', unasked: 'harmless' };
+    expect(verdict({ blockers: 0, blocking: 0, findings: [money, spaces] })).toBe('review of #1: changes behaviour nobody asked for: ledger/billing/money.py:8 — round_money(2.675) was 2.67, is 2.68 · no must-fix · 1 note — /report 1 has the details');
+    expect(verdict({ blockers: 0, blocking: 0, findings: [{ ...money, effect: undefined }] })).toBe('review of #1: changes behaviour nobody asked for: ledger/billing/money.py:8 — unconfirmed, as its reviewer named no input: out of scope · no must-fix — /report 1 has the details');
+  });
+
+  it('says three changes nobody asked for, and the cut, with the command that shows them all and starts nothing', () => {
+    const four = [1, 2, 3, 4].map((line) => ({ path: 'a.py', line, severity: 'nit', claim: 'out of scope', unasked: 'changes-behaviour', effect: `f(${String(line)}) changed` }));
+    expect(verdict({ blockers: 0, blocking: 0, findings: four })).toBe('review of #1: changes behaviour nobody asked for: a.py:1 — f(1) changed · a.py:2 — f(2) changed · a.py:3 — f(3) changed · 1 more — /report 1 shows them all · no must-fix — /report 1 has the details');
+  });
+
   it('reads a verdict stored before T57 by the only count it has', () => {
     expect(verdict({ blockers: 2 })).toBe('review of #1: 2 must-fix — /review 1 reads them');
   });

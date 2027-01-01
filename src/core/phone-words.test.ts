@@ -11,6 +11,10 @@ import { heldInShadow } from '../harness/shadow.js';
 const KEY = /\^A [a-z]\b(?! at your Mac)|\^Q\b(?! at your Mac)/u;
 
 describe('a line a phone reads', () => {
+  it('says the undo key is the Mac’s, where a take names it', () => {
+    expect(phoneLine('task #1 merged by Briefy · ^Z takes the merge back while it is the newest thing done')).toBe('task #1 merged by Briefy · ^Z at your Mac takes the merge back while it is the newest thing done');
+  });
+
   it('says what a phone can do where the desk names a key', () => {
     expect(phoneLine('closed · failed to resume: exit 1 — ^A a tries again')).toBe('closed · failed to resume: exit 1 — your words from here try again');
     expect(phoneLine('closed · its CLI was closed — ^A a opens it again on its session')).toBe('closed · its CLI was closed — your words from here open it again on its session');

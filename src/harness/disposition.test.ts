@@ -636,6 +636,17 @@ describe('a verdict no check ran', () => {
     expect(await takenClear(s, id)).toEqual(['this task changed files its declared checks run, and they ran as it left them and as the base has them — typecheck: scripts/tsc.sh', []]);
   });
 
+  // A change of behaviour nobody asked for merges on full-auto, as a scope worry holds nothing; the merge says it whole,
+  // with the one way back that holds today.
+  it('says a change of behaviour nobody asked for on the merge, with ^Z, and keeps a harmless extra out of it', async () => {
+    const s = await fullAuto({ name: 'pytest', run: 'pytest -q' });
+    const id = filedTask(s.h, 'declare the checks', { state: 'done', branch: 'briefy/task-money', adapter: 'codex', model: 'm1' });
+    const money = { path: 'ledger/billing/money.py', line: 8, severity: 'nit', claim: 'out of scope', unasked: 'changes-behaviour', effect: 'round_money(2.675) was 2.67, is 2.68' };
+    s.h.store.updateTask(id, { reviewFindings: JSON.stringify([money, { path: 'p.py', line: 1, severity: 'nit', claim: 'strips spaces', unasked: 'harmless' }]) });
+    s.h.bus.emit({ type: 'task.verified', taskId: id, passed: true, checks: [{ name: 'pytest', ok: true, evidence: '3 passed', rule: '', declared: true }] });
+    expect(await takenClear(s, id)).toEqual(['changes behaviour nobody asked for: ledger/billing/money.py:8 — round_money(2.675) was 2.67, is 2.68 · ^Z takes the merge back while it is the newest thing done', []]);
+  });
+
   // Step 4 (#179): full-auto merged a task whose `test` read ✗, because the judge had taken its report. And front-door E5:
   // on 2026-10-27 58 tasks were accepted with their full test run only timed out, each waiting for a person's /merge —
   // where the merge queue takes the merge, its whole-suite run vouches for them; a check that failed still holds.

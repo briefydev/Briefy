@@ -81,8 +81,8 @@ export const supersededKept = (had: readonly Finding[], found: readonly Finding[
   return [...marked, ...over.filter((s) => !marked.some((f) => restates(s, f)))];
 };
 
-/** `found` beside each must-fix that already stands and it does not restate: only a whole reading takes one back. */
-export const besideStanding = (had: readonly Finding[], found: readonly Finding[]): readonly Finding[] => [...found, ...blockingIn(had).filter((s) => !found.some((f) => restates(s, f)))];
+/** `found` beside each must-fix, or change of behaviour nobody asked for, that already stands and it does not restate: only a whole reading takes one back. */
+export const besideStanding = (had: readonly Finding[], found: readonly Finding[]): readonly Finding[] => [...found, ...had.filter((s) => (blockingIn([s]).length > 0 || s.unasked === 'changes-behaviour') && !found.some((f) => restates(s, f)))];
 /** A fix whose commits a review on record must cover: one that finished, never one still at work or given up. */
 const FINISHED: ReadonlySet<string> = new Set(['done', 'merged']);
 

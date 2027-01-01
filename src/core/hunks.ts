@@ -137,5 +137,5 @@ export const claimAt = (f: { readonly path: string; readonly line: number; reado
  *  `check`: the test that fails while the defect is there (`round-check.ts`); a must-fix without one is a note.
  *  `unfixed`: a must-fix set down as a note with nothing showing it fixed, in its reviewer's own words (`severity.ts`).
  *  `fixed`: one its own check showed fixed, in the same words. */
-export type Finding = { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string; readonly superseded?: string; readonly fix?: string; readonly unfixed?: string; readonly fixed?: string; readonly check?: FindingCheck | null | undefined };
+export type Finding = { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string; readonly superseded?: string; readonly fix?: string; readonly unfixed?: string; readonly fixed?: string; readonly check?: FindingCheck | null | undefined; /** A change nobody asked for, as its reviewer marked it (`workers/report.ts UNASKED_MARK`), and its effect. */ readonly unasked?: 'harmless' | 'changes-behaviour' | undefined; readonly effect?: string | undefined };
 

@@ -33,9 +33,9 @@ const COMMANDS: readonly (readonly [RegExp, string])[] = [
 ];
 
 /** A desk key no hint above names — a new line, or one the front wrote — is kept, and said to be the Mac's. */
-const KEY = /\^A [a-z]\b|\^Q\b/gu;
+const KEY = /\^A [a-z]\b|\^Q\b|\^Z\b/gu;
 /** Whether a line holds anything above at all: most do not, and are sent as they are. */
-const DESK = /\^A [a-z]\b|\^Q\b|\/merge \d|\/review \d|waits for your \/merge| · \/mode, then ↵ switches it on/u;
+const DESK = /\^A [a-z]\b|\^Q\b|\^Z\b|\/merge \d|\/review \d|waits for your \/merge| · \/mode, then ↵ switches it on/u;
 
 /** One line as a phone reads it. */
 export const phoneLine = (line: string): string => {

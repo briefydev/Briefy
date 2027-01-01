@@ -1,4 +1,5 @@
-import { reviewCheckContext } from './prove.js'; import { plural } from '../core/words.js'; import { keptForReview } from './kept-shown.js';
+import { shownWhole } from '../workers/shown-finding.js';
+import { reviewCheckContext } from './prove.js'; import { changesUnasked, plural } from '../core/words.js'; import { keptForReview } from './kept-shown.js';
 import type { Finding } from '../core/hunks.js';
 import { atReviewedHead, decidedBlock, quickReviewer, reviewHead, reviewOwnerCurrent, reviewWriter } from './review-state.js';
 import { answerLeft, sessionOut } from './review-left.js';
@@ -174,7 +175,7 @@ export const createReview = (o: ReviewOptions): Review => {
   const effectiveFindings = (row: TaskRow, found: readonly Finding[], partial = false): readonly Finding[] => { const had = storedFindings(o.store, row.id); return supersededKept(had, partial ? besideStanding(had, found) : found); };
   const verdict = (reviewed: TaskRow, v: { readonly found: readonly Finding[]; readonly by: string; readonly reviewTaskId: string; readonly of: TaskRow; readonly confidence?: number | null | undefined; readonly upTo: string | null; /** What it could not read: the row and every line say the work is not reviewed. */ readonly unread?: string | undefined }): void => {
     // What the user overruled stays so, restated or not, before anything else reads the list.
-    const found = effectiveFindings(reviewed, v.found, v.unread !== undefined);
+    const found = effectiveFindings(reviewed, v.found, v.unread !== undefined).map(shownWhole);
     const spent = roundSpent(reviewed), send = spent ? [] : blockingIn(found);
     const session = sessionFor(reviewed, send);
     const attempt = send.length === 0 ? noFix('') : fixFor(reviewed, v.of, send);
@@ -186,7 +187,7 @@ export const createReview = (o: ReviewOptions): Review => {
     // Where the must-fix go is decided once, here, and carried on the event: every line about them reads it (`fix-line.ts`).
     const said = { taskId: reviewed.id, blockers: sent.length, blocking: blockingIn(findings).length, fixTaskId: filed, ...(sent.length === 0 ? {} : session), ...(v.unread === undefined ? {} : { unread: v.unread }) };
     o.store.updateTask(reviewed.id, { reviewFindings: JSON.stringify(findings), review: verdictFact(findings, v), ...reviewAction(reviewed.review), ...standingRow({ ...said, room: reviewed.room !== '' }), ...line });
-    o.bus.emit({ type: 'task.reviewed', reviewTaskId: v.reviewTaskId, adapter: v.by, ...said, findings: findings.slice(0, REVIEW.findingsShown).map((f) => ({ path: f.path, line: f.line, severity: f.severity, claim: clip(f.claim) })) });
+    o.bus.emit({ type: 'task.reviewed', reviewTaskId: v.reviewTaskId, adapter: v.by, ...said, findings: [...changesUnasked(findings), ...findings.filter((f) => f.unasked !== 'changes-behaviour')].slice(0, REVIEW.findingsShown).map((f) => ({ path: f.path, line: f.line, severity: f.severity, ...(f.unasked === 'changes-behaviour' ? { claim: f.claim, unasked: f.unasked, ...(f.effect === undefined ? {} : { effect: f.effect }) } : { claim: clip(f.claim), ...(f.unasked === undefined ? {} : { unasked: f.unasked }) }) })) });
     // Where the session takes nothing, its kept checkout goes back.
     if (said.inSession === true) sessionRound(reviewed); else track(fixInSession(o, reviewed, { blockers: [], signal: feedback.signal }).then(() => undefined));
   };

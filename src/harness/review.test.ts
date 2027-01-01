@@ -1191,6 +1191,25 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect(started[0]).not.toContain('…');
   });
 
+  // A change nobody asked for reached the user as `· 4 notes` while its reviewer had named the file, the line and the
+  // effect: it is filed first, whole, with its effect, and the reviewer's words carry no secret.
+  it('files a change of behaviour nobody asked for first and whole, with its effect, and no secret in a reviewer’s words', async () => {
+    const token = `ghp_${'c'.repeat(36)}`, long = `switches round_money to Decimal ROUND_HALF_UP, ${'which changes invoice totals, '.repeat(12)}token ${token}`;
+    const found = [
+      { path: 'ledger/plugins/csv/p_010.py', line: 1, severity: 'nit', claim: 'strips trailing whitespace', unasked: 'harmless' },
+      { path: 'ledger/billing/money.py', line: 8, severity: 'nit', claim: long, unasked: 'changes-behaviour', effect: `round_money(2.675): 2.67 before, 2.68 after\u0007 ${token}` },
+      { path: 'README.md', line: 2, severity: 'nit', claim: 'a full stop', unasked: 'everything' },
+    ];
+    const { h, review } = await reviewedOn(replying(JSON.stringify({ findings: found })));
+    review.stop();
+    const said = h.seen.find((e) => e.type === 'task.reviewed');
+    const filed = said?.type === 'task.reviewed' ? said.findings : [];
+    expect(filed.map((f) => [f.path, f.unasked])).toEqual([['ledger/billing/money.py', 'changes-behaviour'], ['ledger/plugins/csv/p_010.py', 'harmless'], ['README.md', undefined]]);
+    expect(long.length).toBeGreaterThan(REVIEW.claimChars);
+    expect(filed[0]?.claim).toBe(long.replace(token, '[secret hidden]'));
+    expect(filed[0]?.effect).toBe('round_money(2.675): 2.67 before, 2.68 after\\u{7} [secret hidden]');
+  });
+
   it('a blocker reaches one fix task answering to the task itself, and that fix is never reviewed again', async () => {
     ranChecks('passed');
     const { h, id, started, review } = await reviewedOn(replying(JSON.stringify({ findings: [{ path: 'README.md', line: 2, severity: 'blocker', claim: 'the line is misspelled', check: CHECK }] })));
