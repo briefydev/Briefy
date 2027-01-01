@@ -25,7 +25,7 @@ import { harnessCards } from '../tools/site-cards.js';
 import { keptUnder, type ToolContext } from '../tools/types.js';
 import { carded, forCall, personTyped, PLANNED, type Permits } from './dispatch.js';
 import { editMeasured } from './made-here.js';
-import { editsDir } from './snapshot.js';
+import { editsDir } from '../core/snap-kept.js';
 
 /** A file this large is not kept: `^Z` says it cannot put it back, rather than copying a build artefact on every edit. */
 const KEEP_BYTES = 5_000_000;

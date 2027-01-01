@@ -1721,9 +1721,12 @@ in the sandbox too:
   in git's own reading forms: `log`, `diff`, `status` and the like, or a branch, tag, stash or remote listed; a file named
   by `--output`, any other subcommand or option of those, and `help`, which starts a program, are writes. At manual and plan every other
   command is a card; on Briefy's own news, so it is on every dial below full-auto. On the other dials every other line
-  is kept first, and `^Z` puts the files back. Where no copy can be kept (a project past 20,000 files or 256 MB, or
-  1,024 files and 64 MB on a disk that cannot clone files, or a folder that holds a home), the line is a card that says
-  no copy was kept, on every dial. Temp folders are free to write and delete in. A secret read is a secret's file the line opens, a variable
+  is kept first, and `^Z` puts the files back. Where no copy can be kept (a project past 20,000 files, or 1,024 files
+  and 64 MB on a disk that cannot clone files, or a folder that holds a home), the line is a card that says no copy was
+  kept, on every dial. On a disk that clones, a file it will not clone is copied whole within those 64 MB; one past them
+  is named on the line's card, and `^Z` puts back the rest. The copies of what a line changed stay a day, or until `^Z`
+  spends them, and those of one project hold at most 2 GB, the oldest let go first; a large file a line deletes frees its
+  space only then. Temp folders are free to write and delete in. A secret read is a secret's file the line opens, a variable
   whose value is a secret known by where it came from or a credential in its vendor's published format (an `sk-ant-`
   API key or OAuth token, an OpenAI, OpenRouter or DeepSeek key, a GitHub, GitLab, Slack or npm token, a Stripe secret or
   restricted key, a Google API key (`AIza…`), an AWS access key id, a private key, each with its real length and

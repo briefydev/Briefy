@@ -10,7 +10,7 @@ import { quoted } from '../core/shell.js';
 import { cardRefused } from '../core/words.js';
 import { checkoutLine } from '../harness/checkout-now.js';
 import { nobodyAskedFor } from '../harness/never.js';
-import { settleSnap, takeSnap } from '../harness/snapshot.js';
+import { settleSnap, takeSnap, type Snap } from '../harness/snapshot.js';
 import { gh, type Gh } from '../harness/gh.js';
 import { notOnGithub } from '../harness/pr-publication.js';
 import { pushedOnly } from '../harness/pr-publication-remote.js';
@@ -326,11 +326,13 @@ const allCommitted = async (repo: string): Promise<boolean> => {
  *  — no snapshot, or a `clean`, which deletes the build and package folders a snapshot leaves out — one that throws
  *  work away (`DISCARDS`) is the card, where the dial asked nobody already; git itself refuses a merge or a rebase that
  *  would write over yours. With nothing uncommitted there is nothing to lose, and no card. */
+/** Whether `snap` holds a copy of every file, so ^Z can take back whatever the line throws away. */
+const keepsAll = (snap: Snap | null): boolean => snap !== null && snap.unkept.length === 0;
 const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[], run: () => Promise<string>): Promise<Result<string, string>> => {
   if (!commands.some(gitChangesCheckout)) return toolOk(await run());
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
   const snap = await takeSnap(ctx.cwd).then((kept) => (kept.ok ? kept.value : null));
-  const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && commands.some(discards) && !(await allCommitted(ctx.repo)));
+  const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (!keepsAll(snap) && commands.some(discards) && !(await allCommitted(ctx.repo)));
   const said = unkept && nobodyAskedFor(ctx.tasks.profile()) ? await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n']) : 'y';
   if (said !== 'y') return err(cardRefused(said, 'git'));
   const ran = await run();

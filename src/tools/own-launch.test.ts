@@ -11,7 +11,7 @@ import { takesYours } from './yours.js';
 import type { ToolContext } from './types.js';
 import type { OwnCall } from '../providers/types.js';
 import { createOwnDoor } from '../harness/own-door.js';
-import { editsDir } from '../harness/snapshot.js';
+import { editsDir } from '../core/snap-kept.js';
 import { askingPermits } from '../harness/dispatch.js';
 import { err, ok } from '../core/result.js';
 import type { Way } from '../workers/worker-git.js';

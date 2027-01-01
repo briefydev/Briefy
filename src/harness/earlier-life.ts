@@ -22,7 +22,7 @@ import { removeWhere, setAsideBefore } from '../workers/left-behind.js';
 import { dropEndedCopies } from '../workers/left-copies.js';
 import { CHAT_PICTURES, CHECKOUT_PICTURES, scratchKey } from '../workers/scratch.js';
 import { FINISHED as ENDED, namedCheckouts } from './reclaim.js';
-import { EDITS } from './snapshot.js';
+import { EDITS, sweepOld } from '../core/snap-kept.js';
 
 /** The daemon's own temp folders, by the prefix each maker gives them: a re-gate's throwaway checkout
  *  (`throwaway.ts`, now under the home), a folder probe's own git (`inspect.ts`). A day untouched is an earlier life's;
@@ -84,6 +84,7 @@ export const afterBoot = async (o: { readonly store: Pick<Store, 'tasks' | 'goal
   const now = o.now ?? Date.now(), named = namedCheckouts(o.store), live = new Set((named ?? []).map((c) => scratchKey(c))), checks = join(o.home, basename(paths.checks));
   const weekOld = (dir: string): Promise<readonly string[]> => removeWhere(join(o.home, dir), olderThan(join(o.home, dir), now, WORKER.reclaimAfterDays));
   const unheld = (dir: string): Promise<readonly string[]> => removeWhere(join(o.home, dir), async (name) => named !== null && !live.has(name) && (await olderThan(join(o.home, dir), now, 0)(name)));
+  await sweepOld(now);
   const [temp, cut, plugins, shots, drops, chat, edits, scratch, pages, aside] = await Promise.all([
     sweepTempLeftovers(o.tmp ?? tmpdir(), now),
     sweepTempLeftovers(checks, now).then(async (aged) => [...aged, ...(await dropEndedCopies(checks))]),
