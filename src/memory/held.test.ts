@@ -25,6 +25,8 @@ const heldOf = (store: Store, id: string): string | undefined => {
   const row = id.startsWith('g') ? store.goal(id) : store.task(id);
   return row.ok ? row.value?.heldBy : 'unread';
 };
+/** A running task's pause: the worker takes it at its next checkpoint, so no row is written yet. */
+const running = (store: Store, id: string): Parameters<typeof pausedByUser>[2] => ({ pause: () => ok(`task #${id} pauses at next checkpoint`), onRow: () => store.updateTask(id, { heldBy: 'user' }) });
 
 describe('whose pause holds work', () => {
   it('marks the rows an older store left paused by the user, and no pause Briefy made', async () => {
@@ -60,14 +62,14 @@ describe('whose pause holds work', () => {
   it('keeps a pause asked of a running task through its run and a restart, and lets its end take it away', () => {
     const store = opened();
     task(store, '6', { state: 'running' });
-    const asked = pausedByUser(store, '6', () => ok('task #6 pauses at next checkpoint'));
+    const asked = pausedByUser(store, '6', running(store, '6'));
     expect([asked, heldOf(store, '6')]).toEqual([ok('task #6 pauses at next checkpoint'), 'user']);
     // The run goes on writing its state; the daemon restarts before the pause lands, and the restart leaves it paused.
     expect(store.updateTask('6', { state: 'verifying', fromStates: ['running'] }).ok).toBe(true);
     expect(store.updateTask('6', { state: 'paused', fromStates: ['verifying'], summary: 'paused by a restart; /resume to continue' }).ok).toBe(true);
     expect([store.updateTask('6', { state: 'queued', fromStates: ['paused'] }).ok, heldByUser(store, '6')]).toEqual([false, { what: 'paused' }]);
     task(store, '7', { state: 'running' });
-    pausedByUser(store, '7', () => ok('task #7 pauses at next checkpoint'));
+    pausedByUser(store, '7', running(store, '7'));
     expect(store.updateTask('7', { state: 'failed', fromStates: ['running'] }).ok).toBe(true);
     expect(heldOf(store, '7')).toBeUndefined();
   });
@@ -76,10 +78,10 @@ describe('whose pause holds work', () => {
     const store = opened();
     task(store, '8', { state: 'paused', summary: 'paused — the vendor refused its login; /resume to continue' });
     let asked = false;
-    expect(pausedByUser(store, '8', () => { asked = true; return ok(''); })).toEqual(ok('task #8 stays paused until you /resume 8'));
-    expect([asked, heldByUser(store, '8')]).toEqual([false, { what: 'paused' }]);
+    expect(pausedByUser(store, '8', { pause: () => { asked = true; return ok(''); }, onRow: () => store.updateTask('8', { summary: 'paused by you', heldBy: 'user' }) })).toEqual(ok('task #8 stays paused until you /resume 8'));
+    expect([asked, heldByUser(store, '8'), store.task('8')]).toMatchObject([false, { what: 'paused' }, { value: { summary: 'paused by you' } }]);
     task(store, '9', { state: 'running' });
-    expect(pausedByUser(store, '9', () => err('task #9 is not running'))).toEqual(err('task #9 is not running'));
+    expect(pausedByUser(store, '9', { pause: () => err('task #9 is not running'), onRow: () => ok(undefined) })).toEqual(err('task #9 is not running'));
     expect(heldOf(store, '9')).toBeUndefined();
   });
 

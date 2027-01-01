@@ -314,10 +314,13 @@ describe('askingPermits', () => {
       failedAs(tried.ctx, 'conflict: one', 'conflict: two', 'conflict: three');
       expect(refusal(await askingPermits(act, resume, tried.ctx))).toContain('has failed 3 times and Briefy has tried it twice');
       const yours = woken('full-auto', LIVE);
+      // A room the user closed: its failure is the only record of whose stop it was.
       failedAs(yours.ctx, 'conflict: one', 'killed by you: stopped from the board');
-      yours.ctx.store.ensureTask('166', 'b', '');
-      yours.ctx.store.updateTask('166', { stopRevision: 1, stopReason: 'stopped from the board' });
       expect(refusal(await askingPermits(act, resume, yours.ctx))).toContain('was stopped by the user');
+      const stopped = woken('full-auto', LIVE);
+      stopped.ctx.store.ensureTask('166', 'b', '');
+      stopped.ctx.store.updateTask('166', { stopRevision: 1, stopReason: 'stopped from the board' });
+      expect(refusal(await askingPermits(act, resume, stopped.ctx))).toContain('was stopped by the user');
       const silent = woken('full-auto', LIVE);
       const quiet = 'worker produced no events in 300s; cause unknown; startup recovery stopped after two silent attempts';
       // A start that stayed silent leaves its task paused: each counts, so nobody's turn starts one for ever.

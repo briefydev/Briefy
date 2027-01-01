@@ -27,12 +27,17 @@ export const HELD_SET = "held_by = CASE WHEN ? IN ('done', 'merged', 'failed', '
 /** A row the user paused goes back to work only in a write that lifts the hold: the user's own resume. */
 export const TASK_HELD_WHERE = "AND NOT (held_by = 'user' AND state = 'paused' AND COALESCE(?, '') = 'queued' AND ? IS NULL)";
 export const GOAL_HELD_WHERE = "AND NOT (held_by = 'user' AND state = 'awaiting' AND COALESCE(?, '') = 'running' AND ? IS NULL)";
+/** A goal the user holds keeps the user's words while it waits: what Briefy says of it then (a failed advance, a park,
+ *  a task it waits on) would read as the goal's reason and could be taken for one Briefy may lift. */
+export const GOAL_HELD_SUMMARY = "summary = CASE WHEN held_by = 'user' AND state = 'awaiting' AND COALESCE(?, 'awaiting') = 'awaiting' AND ? IS NULL THEN summary ELSE COALESCE(?, summary) END";
 export const heldArguments = (patch: { readonly state?: string; readonly heldBy?: HeldBy }): readonly (string | null)[] => [patch.state ?? null, patch.heldBy ?? null];
 
+/** A write the hold refused: no storage failure, so said as the hold and never as a lost write. */
+export class HeldRefused extends Error {}
 /** Why an update found no row to change, where it was the hold that refused it. */
 export const heldRefusal = (id: string, before: (Holds & { readonly state: string }) | null, patch: { readonly state?: string; readonly heldBy?: HeldBy }): void => {
   if (before?.heldBy !== 'user' || patch.heldBy !== undefined || patch.state !== (isGoalId(id) ? 'running' : 'queued')) return;
-  if (before.state === (isGoalId(id) ? 'awaiting' : 'paused')) throw new Error(`${isGoalId(id) ? id : `task #${id}`} is paused by you; only your /resume ${id} carries it on`);
+  if (before.state === (isGoalId(id) ? 'awaiting' : 'paused')) throw new HeldRefused(`${isGoalId(id) ? id : `task #${id}`} is paused by you; only your /resume ${id} carries it on`);
 };
 
 type Row = Holds & { readonly state: string; readonly goalId?: string | null; readonly stopReason?: string; readonly stopRevision?: number };
@@ -57,10 +62,12 @@ export const heldSaid = (held: Held, id: string): string =>
 
 const UNFINISHED = new Set(['queued', 'running', 'verifying', 'paused', 'blocked']);
 type Pauses = { readonly task: (id: string) => Result<Row | null, Error>; readonly updateTask: (id: string, patch: { readonly heldBy: HeldBy }) => Result<void, Error> };
-/** The user's pause is theirs from the moment they ask it, not when it lands; a task Briefy paused already becomes theirs. */
-export const pausedByUser = (store: Pauses, id: string, pause: () => Result<string, string>): Result<string, string> => {
+/** The user's pause is theirs from the moment they ask it, not when it lands. A row no worker is on (one Briefy paused,
+ *  one waiting behind another) is said, told and held in one move, `onRow`: its words and its wait are the user's. */
+export const pausedByUser = (store: Pauses, id: string, doors: { readonly pause: () => Result<string, string>; readonly onRow: () => Result<unknown, Error> }): Result<string, string> => {
   const row = found(store.task(id));
-  const paused = row?.state === 'paused' ? ok(`task #${id} stays paused until you /resume ${id}`) : pause();
+  if (row?.state === 'paused' || row?.state === 'blocked') { const moved = doors.onRow(); return moved.ok ? ok(`task #${id} stays paused until you /resume ${id}`) : err(moved.error.message); }
+  const paused = doors.pause();
   if (!paused.ok || row === null || !UNFINISHED.has(row.state)) return paused;
   const kept = store.updateTask(id, { heldBy: 'user' });
   return kept.ok ? paused : err(`${paused.value}, but Briefy could not keep it as your pause: ${kept.error.message}`);

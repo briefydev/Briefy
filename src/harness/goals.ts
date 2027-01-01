@@ -411,7 +411,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   const kill = (goalId: string): Result<string, string> => killGoal({ ...o, rowOf: goalRow, rowsOf, stateOf }, goalId);
 
   return { owns: (id) => !stopped && (preparing.has(id) || chains.has(id)),
-    kill, pause: owner.pause, unpause: (id, by) => { const g = goalRow(id); if (g?.state === 'awaiting' && g.summary.startsWith(ADVANCE_FAILED)) { const saved = o.store.updateGoal(id, { state: 'running', fromStates: ['awaiting'], summary: '' }); if (!rowSaved(o.bus, id, saved)) return err(saved.error.message); o.bus.emit({ type: 'goal.resumed', goalId: id }); advance(id); return ok(`${g.line} carries on`); }
+    kill, pause: owner.pause, unpause: (id, by) => { const g = goalRow(id); if (g?.state === 'awaiting' && g.heldBy !== 'user' && g.summary.startsWith(ADVANCE_FAILED)) { const saved = o.store.updateGoal(id, { state: 'running', fromStates: ['awaiting'], summary: '' }); if (!rowSaved(o.bus, id, saved)) return err(saved.error.message); o.bus.emit({ type: 'goal.resumed', goalId: id }); advance(id); return ok(`${g.line} carries on`); }
       return g !== null && pausedGoal(g) ? owner.unpause(id, by) : retryInitialPlan(o, g, preparing, (row) => shutdown.run(() => run(row))) ?? owner.unpause(id, by); }, relaunch: (taskId) => backToGoal({ store: o.store, bus: o.bus }, taskId, (goalId) => { started.delete(taskId); advance(goalId); }),
     join: joined,
     recheck: (goalId) => recheckGoal({ row: goalRow(goalId), reopen: () => reopen(goalId), advance: () => { checkOnly.add(goalId); advance(goalId); } }, goalId),

@@ -15,14 +15,13 @@ import type { Booted } from '../harness/booted.js';
 import { createOwnerPause } from '../harness/goal-pause.js';
 import { heldForUpdate } from '../harness/job-request.js';
 import { label } from '../harness/landed.js';
-import { pausedOutcome } from '../harness/legs.js';
+import { pausedOnRow as heldOnRow } from '../harness/legs.js';
 import { queueRef } from '../harness/merge-queue.js';
 import { ownsFix } from '../harness/pr-fix.js';
 import { sentAt } from '../harness/pr-merge.js';
 import { workNamed } from '../harness/review-name.js';
 import type { Repos } from '../harness/repos.js';
 import type { Route } from '../harness/serve.js';
-import { moveTask } from '../harness/task-row.js';
 import { NOT_TAKEN } from '../memory/goal-completion.js';
 import { BY_CUT_PHONE, cutWords, OPEN_PR } from '../memory/phone-cut.js';
 import { goalIn, taskIn, WORK_OVER, type GoalRow, type PrRow, type Store, type TaskRow } from '../memory/store.js';
@@ -101,8 +100,7 @@ const marked = (p: Project, w: Work): string => {
 
 const pausedSaid = (id: string, saved: Result<unknown, Error>): Result<string, string> => (saved.ok ? ok(`paused — ${resumeLift(id)}`) : err(saved.error.message));
 /** The user's pause on a task's row that no worker is on. */
-const pausedOnRow = (p: Pick<Project, 'bus'> & { readonly store: Pick<Store, 'task' | 'writeRowEvent'> }, id: string, why = BY_YOU): Result<string, string> =>
-  pausedSaid(id, moveTask(p, id, { state: 'paused', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: pausedOutcome(why), lastAction: '', heldBy: 'user' }, { type: 'task.paused', why, lift: resumeLift(id) }));
+const pausedOnRow = (p: Pick<Project, 'bus'> & { readonly store: Pick<Store, 'task' | 'writeRowEvent'> }, id: string, why = BY_YOU): Result<string, string> => pausedSaid(id, heldOnRow(p, id, why));
 /** A pause of work that is paused already, or waits behind another task, is the user's from here on, so nothing but the user takes
  *  it up. A failed task stays failed, and its mark holds it. */
 const pauseOf = (p: Project, w: Work): Result<string, string> => {

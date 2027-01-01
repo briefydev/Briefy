@@ -1240,6 +1240,8 @@ describe('rows a restart finds queued', () => {
     const parked = filed(store, 'add a license', { state: 'queued', lastAction: 'not started — .briefy.json does not parse: fix it and commit it, then `/resume 3`' });
     const ofGoal = filed(store, 'step one', { state: 'queued', goalId: goal.value });
     const running = filed(store, 'still going', { state: 'running', workerId: 'w1' });
+    // The user asked this one to pause; the restart came before its checkpoint: the pause it leaves is theirs.
+    const asked = filed(store, 'asked to pause', { state: 'running', workerId: 'w2', heldBy: 'user' });
 
     afterRestart(store, bus, REPO, undefined);
 
@@ -1255,11 +1257,12 @@ describe('rows a restart finds queued', () => {
     // attached afterwards replayed the `task.started` of a worker that had died and drew it as still working.
     expect(rowOf(store, running).summary).toBe(`paused by a restart — /resume ${running}`);
     expect(pauseOf(seen, running)).toEqual({ why: 'by a restart', lift: `/resume ${running}` });
-    expect(alerts(seen)).toEqual([`task.alert:${waiting}`, `task.failed:${beforeRepo}`, `task.paused:${running}`]);
+    expect([rowOf(store, asked).summary, pauseOf(seen, asked)]).toEqual([`paused by you — /resume ${asked}`, { why: 'by you', lift: `/resume ${asked}` }]);
+    expect(alerts(seen)).toEqual([`task.alert:${waiting}`, `task.failed:${beforeRepo}`, `task.paused:${running}`, `task.paused:${asked}`]);
 
     // A second restart says nothing new: the row it finds is `paused`, not `running`.
     afterRestart(store, bus, REPO, undefined);
-    expect(alerts(seen)).toHaveLength(3);
+    expect(alerts(seen)).toHaveLength(4);
   });
 });
 

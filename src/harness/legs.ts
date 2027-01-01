@@ -11,7 +11,7 @@ import type { CompletionRef } from '../core/completion.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { faulted, faultIn, tryAgain, withCause, withFault, type Cause, type Fault } from '../core/fault.js';
-import { board, moveTask, rowSaved } from './task-row.js'; import { sayLeftOut, waiting } from './row-news.js';
+import { board, moveTask, rowSaved, type TaskMoves } from './task-row.js'; import { sayLeftOut, waiting } from './row-news.js';
 export { board } from './task-row.js'; export { waiting, requeue } from './row-news.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { wayFor } from './merge-way.js';
@@ -207,6 +207,7 @@ export const requestLine = (p: Pick<Progress, 'line' | 'requestBrief'>): string 
 const PAUSED = new RegExp(`^paused (.+?); (?:${PAUSE_ENDS.map((end) => end.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&')).join('|')})$`, 'u');
 export const pausedOutcome = (why: string): string => `paused ${why}; ${PAUSE_END}`;
 export const pausedBy = (error: string): string | null => PAUSED.exec(error)?.[1] ?? null;
+/** The user's pause of a row no worker is on: words, news and hold in one move. */ export const pausedOnRow = (o: TaskMoves, id: string, why: string): Result<void, Error> => moveTask(o, id, { state: 'paused', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: pausedOutcome(why), lastAction: '', heldBy: 'user' }, { type: 'task.paused', why, lift: resumeLift(id) });
 
 /** What `/pause` says of a queued task: by the gate for one waiting on a slot, and by `pauseIdle` for one with no run. */
 export const queuedPaused = (taskId: string): string => `task #${taskId} was queued; it is paused and starts only when you /resume ${taskId}`;

@@ -2,7 +2,7 @@
 import { stopWords } from '../core/words.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import type { Store, TaskRow } from '../memory/store.js'; import type { OwnerResume } from '../tools/types.js';
+import type { Store, TaskRow } from '../memory/store.js'; import { heldByUser, heldSaid } from '../memory/held.js'; import type { OwnerResume } from '../tools/types.js';
 import { TERMINAL } from './landing.js';
 import { moveTask } from './task-row.js';
 
@@ -84,12 +84,12 @@ export const finishTaskStop = (saved: Result<void, Error>, stop: () => Result<st
 };
 
 
-/** Keep stop clearance, and the lift of the user's own pause, inside the same synchronous user-facing admission as resumability. */
-const resumeAuthority = (o: Writes & { readonly store: Pick<Store, 'updateTask'> }, allowed: Result<TaskRow, string>, ownerResume?: OwnerResume): Result<TaskRow, string> => {
-  const cleared = allowed.ok ? clearStoppedTask(o, allowed.value, ownerResume === true ? true : undefined) : allowed;
-  if (!allowed.ok || !cleared.ok) return cleared.ok ? allowed : cleared;
-  const lifted = ownerResume === undefined || allowed.value.heldBy !== 'user' ? ok(undefined) : o.store.updateTask(allowed.value.id, { heldBy: '' });
-  return lifted.ok ? allowed : err(lifted.error.message);
+/** Stop clearance and the lift of the user's pause in one admission; the lift first, as the store keeps a held row still. */
+const resumeAuthority = (o: Writes & { readonly store: Store }, row: TaskRow, ownerResume?: OwnerResume): Result<TaskRow, string> => {
+  const held = ownerResume === undefined ? heldByUser(o.store, row.id) : null; if (held !== null && held.what !== 'stopped') return err(heldSaid(held, row.id));
+  const lifted = ownerResume === undefined || row.heldBy !== 'user' ? ok(undefined) : o.store.updateTask(row.id, { heldBy: '' });
+  const cleared = lifted.ok ? clearStoppedTask(o, row, ownerResume === true ? true : undefined) : err(lifted.error.message);
+  return cleared.ok ? ok(row) : cleared;
 };
 
 /** **Words the user gave at a resume**, as `resumeWithWords` keeps them: Briefy's own carry says `by` (`tell-card.ts whose`). */
@@ -100,7 +100,7 @@ export const ownerResumeWords = (e: Stamped): e is Extract<Stamped, { readonly t
 export const resumeWithWords = (o: Writes & { readonly store: Store }, allowed: Result<TaskRow, string>, words: { readonly text: string; readonly by?: 'briefy' | undefined; readonly ownerResume?: OwnerResume | undefined }): Result<TaskRow, string> => {
   if (!allowed.ok) return allowed;
   const saved = o.store.transaction(() => {
-    const cleared = resumeAuthority(o, allowed, words.ownerResume);
+    const cleared = resumeAuthority(o, allowed.value, words.ownerResume);
     if (!cleared.ok) return err(new Error(cleared.error));
     if (words.text.trim() === '') return ok(cleared.value);
     const written = moveTask(o, allowed.value.id, {}, { type: 'task.told', text: words.text.trim(), atResume: true, ...(words.by === undefined ? {} : { by: words.by }) });

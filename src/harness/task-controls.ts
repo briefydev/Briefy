@@ -6,7 +6,7 @@ import { isGoalId } from '../core/goal.js';
 import { toldWords, type EventBus, type TellBy } from '../core/events.js';
 import { taskIn, type Store } from '../memory/store.js'; import { pausedByUser } from '../memory/held.js';
 import { movedSince } from './lands-on.js';
-import type { TaskControls } from '../tools/types.js';
+import { BY_YOU, type TaskControls } from '../tools/types.js'; import { pausedOnRow } from './legs.js';
 import type { WorkerAdapter } from '../workers/adapter.js';
 import { NOT_A_PROJECT } from '../workers/worktree.js';
 import { screenControls } from './screen.js';
@@ -56,7 +56,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   attach: (taskId) => (workers ? workers.runner.attach(taskId) : err(noPool)),
   detach: (taskId) => (workers ? workers.runner.detach(taskId) : err(noPool)), holding: () => [...(workers?.runner.holding() ?? []), ...(workers?.rooms.holding() ?? [])],
   // `/pause g1` pauses a goal and holds its queued tasks until `/resume g1` (S197); `/pause 3` pauses a task, queued or running.
-  leaveForUpdate: (taskId) => workers?.runner.leaveForUpdate(taskId) ?? Promise.resolve(), pause: (taskId, why, by) => (isGoalId(taskId) ? (dial.goals?.pause(taskId, by) ?? err('no goal runner yet')) : !workers ? err(noPool) : by === 'user' ? pausedByUser(store, taskId, () => workers.runner.pause(taskId, why)) : workers.runner.pause(taskId, why)), pausing: (taskId) => workers?.runner.pausing(taskId) === true, first: (taskId) => (workers ? workers.runner.first(taskId) : err(noPool)), hold: (taskId, why) => workers?.runner.hold(taskId, why) ?? false,
+  leaveForUpdate: (taskId) => workers?.runner.leaveForUpdate(taskId) ?? Promise.resolve(), pause: (taskId, why, by) => (isGoalId(taskId) ? (dial.goals?.pause(taskId, by) ?? err('no goal runner yet')) : !workers ? err(noPool) : by === 'user' ? pausedByUser(store, taskId, { pause: () => workers.runner.pause(taskId, why), onRow: () => pausedOnRow({ store, bus }, taskId, why ?? BY_YOU) }) : workers.runner.pause(taskId, why)), pausing: (taskId) => workers?.runner.pausing(taskId) === true, first: (taskId) => (workers ? workers.runner.first(taskId) : err(noPool)), hold: (taskId, why) => workers?.runner.hold(taskId, why) ?? false,
   // `/kill g1` stops a goal; `/kill 3` stops a task. Both tell the truth about what stopped (M11.5).
   kill: (id, door) => (isGoalId(id) ? (dial.goals?.kill(id) ?? err('no goal runner yet')) : workers ? workers.runner.kill(id, door) : err(noPool)),
   ...roomControls(workers?.rooms ?? null, noPool, () => (d.repo === '' ? greyedClis(roomAdapters(d.installed()).filter((a) => a.room?.onPath?.() !== false)) : [])),

@@ -8,7 +8,7 @@ import type { Report } from '../workers/report.js';
 import { NO_WORKER, type Placement } from './assign.js';
 import type { Failed, Quota } from './quota.js';
 import { causeIn } from '../core/fault.js';
-import { pausedBy, pausedOutcome, waiting, type Progress, type TaskRunnerOptions } from './legs.js';
+import { pausedBy, pausedOnRow, pausedOutcome, waiting, type Progress, type TaskRunnerOptions } from './legs.js';
 import { apiLimits, KEYS } from '../providers/keys.js';
 import type { Asker } from './ask.js';
 import { roleLogins, type LoginRow } from '../providers/native-chat.js';
@@ -16,7 +16,7 @@ import type { AuthStatus } from '../providers/auth.js';
 import { holdsPlan, planStatus } from '../providers/chatgpt-plan.js';
 import { asAdapterId, type WorkerAdapter } from '../workers/adapter.js';
 import { roleOfMode } from './roles.js';
-import { waitFor } from '../core/wait.js';
+import { waitFor } from '../core/wait.js'; import { rowSaved } from './task-row.js'; import { BY_YOU } from '../tools/types.js';
 import { everyEvent } from '../memory/every-event.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { asMode, type Mode } from '../core/intent.js';
@@ -231,7 +231,7 @@ export const createRouteRefusals = (o: HoldOptions): RouteRefusals => {
   const answered = (e: Extract<Stamped, { type: 'question.answered' }>): void => {
     if (![...held.values()].some((r) => r.card === e.questionId)) return;
     if (e.answer === 'Check again') recheck(e.questionId);
-    else if (e.answer === 'Keep paused') forgetCard(held, e.questionId, (id) => { waiting(o, id, 'kept paused by you', { wait: waitFor.held('') }); o.store.updateTask(id, { heldBy: 'user' }); });
+    else if (e.answer === 'Keep paused') forgetCard(held, e.questionId, (id) => rowSaved(o.bus, id, pausedOnRow(o, id, BY_YOU)));
   };
   const off = (o.loginEvents ?? o.bus).subscribe((e) => {
     if (e.type === 'goal.resumed') { recheck(); return; }
