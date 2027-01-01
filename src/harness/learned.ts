@@ -152,14 +152,6 @@ const twice = (store: Pick<Store, 'recent' | 'tasks' | 'task'>, repo: string, he
   });
 };
 
-// ── what a withdrawal names (the digest reads it) ───────────────────────────────────────────────────────────────
-
-/** One proposal, as a withdrawal names it. */
-export const proposalKey = (p: { readonly taskId: string; readonly shall: string }): string => `${p.taskId}\n${p.shall}`;
-
-/** The proposals these events withdraw, by `proposalKey`. */
-export const withdrawnIn = (events: readonly Stamped[]): ReadonlySet<string> => new Set(events.flatMap((e) => (e.type === 'feedback.withdrawn' ? [proposalKey(e)] : [])));
-
 export type Loop = { readonly stop: () => void };
 
 /** The loop itself: one subscriber over the bus, so nothing that emits a merge or a reversal has to know this exists. A
@@ -175,8 +167,9 @@ export const createLoop = (d: LoopDeps): Loop => {
   const lesson = (c: Candidate | null): c is Candidate => c !== null && c.shall !== '' && c.mode !== '' && (c.source === 'reversal' || twice(d.store, d.repo, heard, c));
   const offer = async (c: Candidate): Promise<void> => {
     put.add(c.shall);
-    d.bus.emit({ type: 'feedback.proposed', taskId: c.taskId, shall: c.shall, source: c.source, mode: c.mode, paths: [...c.paths] });
-    if (d.quiet?.() === true) return;
+    const quiet = d.quiet?.() === true;
+    d.bus.emit({ type: 'feedback.proposed', taskId: c.taskId, shall: c.shall, source: c.source, mode: c.mode, paths: [...c.paths], ...(quiet ? { asked: false as const } : {}) });
+    if (quiet) return;
     const answer = await d.asker.ask(cardText(c), YES_NO, { taskId: c.taskId, kind: 'question' });
     if (answer.trim().toLowerCase() !== 'y') return;
     d.curator.propose({ text: c.shall, kind: 'feedback', tags: [...tagsFor(c)], source: `loop:${c.source}:${c.taskId}`, provenance: 'user', confidence: 1 });

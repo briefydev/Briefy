@@ -298,12 +298,18 @@ describe('the two outcomes the learning plan is judged by', () => {
 // task, tokens per accepted task." The numbers are computed where the store is (`harness/`), not in `src/ui`,
 // which is pure and has no store — the away line's one clause is written down for that lane. §26.
 describe('what the digest shows when it opens', () => {
-  it('shows the three numbers, and what is waiting on a y', () => {
+  // What waits on the user's answer is its card; the digest says only a lesson noted while nobody was asked.
+  it('shows the three numbers, a lesson noted while nobody was asked, and none as waiting on a y', () => {
     const h = seeded();
-    h.store.appendEvent({ type: 'feedback.proposed', taskId: '7', shall: 'render an empty state', source: 'rejection', mode: 'implement', paths: ['src/ui/editor.ts'], seq: 9, at: Date.now(), repo: h.repo });
+    const lesson: Omit<Extract<Stamped, { type: 'feedback.proposed' }>, 'seq'> = { type: 'feedback.proposed', taskId: '7', shall: 'render an empty state', source: 'rejection', mode: 'implement', paths: ['src/ui/editor.ts'], at: Date.now(), repo: h.repo };
+    h.store.appendEvent({ ...lesson, seq: 9 });
+    h.store.appendEvent({ ...lesson, taskId: '8', shall: 'say the empty state', paths: [], asked: false, seq: 10 });
     const text = digestText(h.store, '', Date.now());
-    expect(text).toContain('#7 would keep, on your y: render an empty state — for src/ui/editor.ts');
-    expect(text).toContain('one go: 50% (1/2) · re-explains per task: 1.0 · tokens per accepted task: 15000.0');
+    expect(text).not.toContain('on your y');
+    expect(text).not.toContain('#7 ');
+    expect(text).toContain('#8 noted, not asked: say the empty state — for every implement task');
+    // Three lessons over two accepted tasks: the quiet lesson counts as any other.
+    expect(text).toContain('one go: 50% (1/2) · re-explains per task: 1.5 · tokens per accepted task: 15000.0');
   });
 
   // A week with no decisions still has a one-go rate, so the numbers are there whether or not anything decided.

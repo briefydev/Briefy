@@ -154,6 +154,22 @@ describe('the day’s parks that still hold tasks, in the digest', () => {
   });
 });
 
+// What fills the window the digest reads never hides what it promises: a PR's step and a held task's park.
+describe('the digest past a busy window', () => {
+  const alerts = (taskId: string, from: number, n: number): readonly Stamped[] =>
+    Array.from({ length: n }, (_, i) => asStamped({ type: 'task.alert', taskId, kind: 'no-start', detail: 'waits on a slot' }, { seq: from + i, at: Date.now(), repo: '' }));
+
+  it('says a PR’s step behind two hundred other alerts and a window of decisions', () => {
+    const step = asStamped({ type: 'task.alert', taskId: '5', kind: 'pr', detail: 'opened PR #3' }, { seq: 1, at: Date.now(), repo: '' });
+    expect(digestText(storeOf([step, ...alerts('6', 2, 200), ...aBusyHour(202)]), '', Date.now()).split('\n')).toContain('#5 opened PR #3');
+  });
+
+  it('finds a held task’s park behind more of its own alerts than it reads of its log', () => {
+    const lines = digestText(heldRows([dayPark('2', { seq: 1, hours: 2 }), ...alerts('2', 2, 9), ...aBusyHour(11)], ['2']), '', Date.now()).split('\n');
+    expect(lines[0]).toBe('#2 parked: would have started a worker past $1.00 spent in the last 24 hours, of a $0.1 daily ceiling — “spend up to $2 a day” lets it through');
+  });
+});
+
 describe('a decision line', () => {
   it('says nothing about an event that is not a decision', () => {
     expect(decisionLine({ type: 'task.failed', taskId: '1', message: 'x', seq: 1, at: 1 })).toBeNull();
