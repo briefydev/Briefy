@@ -94,16 +94,24 @@ const pickedOntoMain = async (): Promise<Ready> => {
 };
 
 /** A finished task of two commits with a file of the base deleted, its net change squashed by hand onto your branch after
- *  that moved; `then` is what your branch does after. */
-const squashedOntoMain = async (then: (repo: string) => void = () => undefined): Promise<Ready> => {
+ *  that moved; `first` is what the task's checkout does before the squash, `then` what your branch does after. */
+const squashedOntoMain = async (then: (repo: string) => void = () => undefined, first: (dir: string) => void = () => undefined): Promise<Ready> => {
   const r = await readyTask({ before: (repo) => { committed(repo, OLD, 'old'); } });
   git(r.path, ['rm', '-q', 'OLD.md']);
   committed(r.path, ['with space.md', 'more\n'], 'more, and old gone');
   committed(r.repo, YOURS, 'your branch moved');
+  first(r.path);
   git(r.repo, ['merge', '-q', '--squash', branchOf(r)]);
   git(r.repo, ['commit', '-q', '-m', 'squashed by hand']);
   then(r.repo);
   return r;
+};
+
+/** Merged by the sweep, its merged line's note saying the work is there by content. */
+const mergedByContent = async (r: Ready): Promise<void> => {
+  const { bus, seen } = recording(r.store);
+  await sweptMerged(r, bus);
+  expect(seen.flatMap((e) => (e.type === 'task.merged' ? [e.note] : []))).toEqual([BY_CONTENT]);
 };
 
 /** What a turn ending tells the sweep. */
@@ -442,10 +450,7 @@ describe('work already in your landing branch', () => {
 
   // A squash has no commit of the work's under any name: the work's every path reading in your branch as on its own is the fact.
   it('is merged, saying so, where your branch holds its every path as its squash left them, a file it deleted gone too', async () => {
-    const r = await squashedOntoMain();
-    const { bus, seen } = recording(r.store);
-    await sweptMerged(r, bus);
-    expect(seen.flatMap((e) => (e.type === 'task.merged' ? [e.note] : []))).toEqual([BY_CONTENT]);
+    await mergedByContent(await squashedOntoMain());
   });
 
   it.each([
@@ -456,12 +461,35 @@ describe('work already in your landing branch', () => {
     await sweptAlone(await squashedOntoMain(then));
   });
 
-  it('is never merged by content where its net change is nothing', async () => {
+  // Own commits that came to nothing: with your branch taken in, all the net change left is yours.
+  it.each([
+    { what: 'nothing', then: () => undefined },
+    { what: 'nothing, your branch taken in', then: (dir: string) => { git(dir, ['merge', '-q', '--no-edit', 'main']); } },
+  ])('is never merged by content where its own net change is $what', async ({ then }) => {
     const r = await readyTask();
     git(r.path, ['rm', '-q', 'WORK.md']);
     git(r.path, ['commit', '-q', '-m', 'took it back']);
     committed(r.repo, YOURS, 'your branch moved');
+    then(r.path);
     await sweptAlone(r);
+  });
+
+  // Content counts only where the branch's own commits made some of it: one that only took your branch in brought nothing.
+  it.each(['a merge commit', 'a squash'])('never marks merged a failed conflict fix whose branch only took main in, its work landed by %s', async (by) => {
+    const r = await clashing();
+    committed(r.repo, ['OTHER.md', 'yours\n'], 'your branch moved elsewhere too');
+    await fixDone(r, fixing(r).bus);
+    expect(r.store.updateTask('2', { state: 'failed' }).ok).toBe(true);
+    settledByHand(r);
+    git(r.repo, by === 'a squash' ? ['merge', '-q', '--squash', branchOf(r)] : ['merge', '-q', '--no-ff', '-m', 'merged by hand', branchOf(r)]);
+    if (by === 'a squash') git(r.repo, ['commit', '-q', '-m', 'squashed by hand']);
+    const { bus, seen } = recording(r.store), fix = board(r.store, '2')?.worktree ?? '';
+    expect((await sweptOnto({ store: r.store, bus, repo: r.repo }, '')).ok).toBe(true);
+    expect([board(r.store, '2')?.state, seen.filter((e) => e.type === 'task.merged' && e.taskId === '2'), fix !== '' && existsSync(fix)]).toEqual(['failed', [], true]);
+  });
+
+  it('is merged, saying so, where its own work and your branch taken in were squashed by hand', async () => {
+    await mergedByContent(await squashedOntoMain(undefined, (dir) => { git(dir, ['merge', '-q', '--no-edit', 'main']); }));
   });
 
   onHost('is merged after the turn that landed it — the chat’s shell, your own terminal', async () => {

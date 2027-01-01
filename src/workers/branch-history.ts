@@ -80,11 +80,19 @@ const differ = async (repo: string, from: string, to: string): Promise<ReadonlyS
 };
 
 /** **Work whose content is on `onto` without its commits**: every path `base..tip` changed reads in `onto`'s tip as at
- *  `tip`, a file it deleted absent there too — a squash by hand, or a merge undone and then put back. Work whose net change is nothing never counts, and git failing is not known, so no. */
+ *  `tip`, a file it deleted absent there too — a squash by hand, or a merge undone and then put back. Some of that content
+ *  must be the branch's own: a path of its own commits (first parent, no merges), so a branch that only took `onto` in
+ *  never counts. Work whose net change is nothing never counts, and git failing is not known, so no. */
 const contentIn = async (repo: string, { base, tip }: { readonly base: string; readonly tip: string }, onto: string): Promise<boolean> => {
   if (tip === '' || tip === base) return false;
-  const work = await differ(repo, base, tip), apart = work === null || work.size === 0 ? null : await differ(repo, tip, onto);
+  const work = await differ(repo, base, tip), made = work === null || work.size === 0 ? [] : await ownPaths(repo, base, tip);
+  const apart = made.some((p) => work?.has(p) === true) ? await differ(repo, tip, onto) : null;
   return work !== null && apart !== null && ![...work].some((p) => apart.has(p));
+};
+/** The paths the branch's own commits of `base..tip` changed, merges left out: none where git could not say. */
+const ownPaths = async (repo: string, base: string, tip: string): Promise<readonly string[]> => {
+  const said = await daemonGit(repo, ['log', '--first-parent', '--no-merges', '--no-renames', '--name-only', '--format=', '-z', `${base}..${tip}`]);
+  return said.ok ? said.value.split('\0').filter((p) => p !== '') : [];
 };
 
 /** How the commits of `base..tip` reached `onto`: in its history or picked (`inHistory`), else by content (`contentIn`),
