@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyTree, reduceTree, type Tree } from './tree.js';
 import type { Meter } from '../core/meter.js';
-import { allowanceFor, latestReadings } from './usage-readings.js';
+import { allowanceFor, latestReadings, planWindowLines } from './usage-readings.js';
 
 const NOW = 1000000;
 const reading = (used: number, at: number): Meter => ({ allowanceScope: 'default', limitsAt: at, limits: [{ used, resets: NOW + 10000, minutes: 300 }] });
@@ -69,5 +69,22 @@ describe('native account readings shared by the bar and modal', () => {
     expect(allowanceFor(emptyTree(), null, undefined, { ...usage, observed: null })?.limitsAt).toBeUndefined();
     const tree = add(emptyTree(), '1', { ...reading(20, NOW), billing: 'api' });
     expect(allowanceFor(tree, tree.workers['w-1'] ?? null, undefined, usage)).toBeUndefined();
+  });
+});
+
+describe('the plan windows /status details lists', () => {
+  const DAYS_LEFT = 3, DAY = 86_400_000;
+  const fronts = [{ model: 'm1', selected: false }, { model: 'm1', selected: true }];
+  const week = { status: 'allowed', utilization: 0.31, resetsAt: NOW + DAYS_LEFT * DAY, window: 'seven_day', at: NOW } as const;
+
+  it('says each window with a share and a reset, in the usage card words, and none without one', () => {
+    const lines = planWindowLines(fronts, (f) => (f.selected ? { heard: [week, { ...week, window: 'five_hour', resetsAt: null }] } : {}), NOW);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^plan · .+ · 31% used · Resets /u);
+  });
+
+  it('says nothing for a chat off a plan, or with no chat selected', () => {
+    expect(planWindowLines(fronts, () => ({}), NOW)).toEqual([]);
+    expect(planWindowLines([{ model: 'm1', selected: false }], () => ({ heard: [week] }), NOW)).toEqual([]);
   });
 });

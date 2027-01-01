@@ -14,7 +14,7 @@ import { rowsCalled, severalCalled } from '../providers/front.js';
 import { costUsd, PER_MILLION } from '../providers/models.js';
 import { ROLE_LABEL } from '../core/roles.js';
 import { modelSaid, roleRunsSaid, type RoleRow } from './roles.js';
-import { workerFaces } from '../providers/index.js';
+import { frontAllowance, workerFaces } from '../providers/index.js';
 import { dayStart, dayTokens, spentToday, usageOf, USD_DECIMALS } from './spend.js';
 import { NOT_A_REPO } from './booted.js';
 import { usageLines } from './spend-usage.js';
@@ -24,6 +24,7 @@ import { cardsOf, rowWait } from './row-wait.js';
 import { lifecycleState } from '../core/lifecycle.js';
 import { titleOf } from '../ui/work-title.js'; import { cliRowOf } from '../ui/screens/model-words.js'; import { noMergeToOffer } from '../core/board-row.js';
 import { keepSetting } from '../core/config.js';
+import { planWindowLines } from '../ui/usage-readings.js';
 import { EVERY } from '../core/setting.js';
 import { err, ok, type Result } from '../core/result.js';
 
@@ -129,12 +130,10 @@ const runningLine = (o: FrontOptions): string => {
   const live = rows.filter((r) => !TERMINAL.has(r.state));
   const counts = [...new Set(live.map((r) => r.state))].map((state) => `${String(live.filter((r) => r.state === state).length)} ${state}`);
   const head = live.find((r) => r.state === 'running') ?? live[0];
-  // A goal in play is running work (row 10): "nothing is running · 2 finished" was said while `g3` was `running`
-  // and holding the machine awake, because only the task rows were counted.
+  // A goal in play is running work, as much as a task row is: it holds the machine awake.
   const running = goalRows(o.store).filter((g) => !lifecycleState('goal', g.state) || g.state === 'running' || g.state === 'awaiting' || g.state === 'planning');
   const goalsSaid = running.length === 0 ? '' : ` · ${running.map((g) => `goal ${g.id} ${lifecycleState('goal', g.state) ? g.state : `unknown (${g.state})`}`).join(' · ')}`;
-  // It ended "· /board lists them" long after pass 4 cut `/board` (2026-10-01). Nothing is named in its place: the
-  // board is the sidebar, and a phone, a script or a direct message has none — the model, asked, reads the board.
+  // No board is named: it is the sidebar, and a phone, a script or a direct message has none.
   if (head === undefined) return `${rows.length === 0 ? 'Nothing is running · no tasks in this repo yet' : `Nothing is running · ${finishedSaid(rows)}`}${goalsSaid}`;
   return `${counts.join(' · ')}${goalsSaid} · #${head.id} ${titleOf(head.id, o.store) || 'planned work'}`;
 };
@@ -250,7 +249,8 @@ const todayShort = (o: Pick<FrontOptions, 'store'>, now: number = Date.now()): s
 /** The overview in a few rows — what runs or waits, where chat and tasks run, the dial, today; `/status details` has the rest. */
 export const statusText = (o: FrontOptions, front: Front, view = ''): string => {
   if (view !== '' && view !== 'details') return `unknown status view: ${view} — use /status or /status details`;
-  if (view === 'details') return [modelText(o, front), modeText(o, true), fleetText(o), costText(o), usageText(o), runningLine(o), ...waitsText(o)].join('\n');
+  // The plan's windows only at the user's own terminal: no other door says the plan's share.
+  if (view === 'details') return [modelText(o, front), modeText(o, true), fleetText(o), ...(o.setHere === true ? planWindowLines(front.list(), frontAllowance, Date.now()) : []), costText(o), usageText(o), runningLine(o), ...waitsText(o)].join('\n');
   const quota = o.fleet().quota;
   return [runningLine(o), ...chatWaitsText(o, front), ...waitsText(o), ...readyText(o), ...(quota === '' ? [] : [quota]), whereShort(o, front), modeText(o), todayShort(o)].join('\n');
 };
