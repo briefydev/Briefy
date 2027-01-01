@@ -4,6 +4,8 @@ import type { Db } from './db.js';
 import { attempt } from '../core/result.js';
 
 export const SHORT_REVIEW = 'This is a short reviewer job.';
+/** Whether a review's brief is a short reviewer job: one that reads only the evidence it is handed. */
+export const isShortReview = (brief: string): boolean => brief.includes(`\n\n${SHORT_REVIEW} `);
 export const LEFT_BEHIND = 'ended: the daemon that asked for it is gone — what it was for is asked again';
 /** The word older versions left on such a row once its review had been asked again. */
 export const ASKED_AGAIN = 'ended: the daemon that asked for it is gone — what it was for was asked again';

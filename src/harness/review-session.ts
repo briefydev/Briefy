@@ -13,7 +13,7 @@ import { settledScope } from './answers.js';
 import { recordedRepair } from './landing.js';
 import { shutFor } from './goal-waits.js';
 import { announceFiled, nameFiled } from './review-name.js';
-import { LEFT_BEHIND, pendingJob, SHORT_REVIEW, type JobInput, type ShortJobRequest } from '../memory/short-jobs.js';
+import { isShortReview, LEFT_BEHIND, pendingJob, SHORT_REVIEW, type JobInput, type ShortJobRequest } from '../memory/short-jobs.js';
 import { quickReview, requestIn, reviewRequest, runReturned, untaken } from './job-request.js';
 import { awaitReviewer, originalReviewer, reviewerRefusal } from './reviewer-answer.js';
 import { ASIDE, spentOnTask } from './spend.js';
@@ -68,7 +68,7 @@ const earlierReview = (at: ReviewAt): readonly string[] => at.previous === undef
 /** What the reviewer who handed the change on found, and what it could not read. */
 const reviewerBefore = (at: ReviewAt): readonly string[] => [
   ...(at.quick === undefined || at.quick.length === 0 ? [] : ['The reviewer before you found these and could not settle the change. Check each one against the code, and report it if it holds:', ...at.quick.map((f) => `- ${f.severity} ${placeOf(f)} — ${f.claim}`)]),
-  ...(at.unread === undefined ? [] : [`The reviewer before you could not read ${at.unread}. Open it from the branch with the tools you have, and name in unread only what you still cannot read.`]),
+  ...(at.unread === undefined ? [] : [`The reviewer before you could not read ${at.unread}. Open it from the branch with the tools you have, and name in unread only what you still cannot read. A file in its own temporary folder went with it: what was left out of this brief, if anything, is named below.`]),
 ];
 /** What the verifier saw that the reviewer reads in the diff: test files of the base, and files of a declared check the task changed. */
 const verifierSaw = (at: ReviewAt): readonly string[] => [...(at.suite === undefined || at.suite === '' ? [] : [`The verifier saw test files of the base changed — ${at.suite}. Read that part of the diff and say whether the request asked for it.`]), ...(at.pins === undefined || at.pins === '' ? [] : [`The verifier saw that ${at.pins}. Read that part of the diff and say whether the request asked for it and whether the check still holds the work to what it held before.`]), ...(at.red === undefined || at.red === '' ? [] : [`The work was taken with declared checks still red: ${at.red}. Say whether the task asked for them to pass.`])];
@@ -190,7 +190,7 @@ const answerOf = (store: Store, id: string, wrote: string, answer: 'notes' | 'fi
 };
 
 /** Bounded jobs return their JSON to the waiting caller, which alone files the combined verdict. */
-export const shortReview = (row: Pick<TaskRow, 'brief'>): boolean => row.brief.includes(`\n\n${SHORT_REVIEW} `);
+export const shortReview = (row: Pick<TaskRow, 'brief'>): boolean => isShortReview(row.brief);
 
 /** Full sessions publish their refusal on the reviewed row; bounded jobs return it to their waiting caller. */
 export const refusedReview = (store: Store, event: Stamped): { readonly of: string; readonly id: string; readonly why: string } | null => {

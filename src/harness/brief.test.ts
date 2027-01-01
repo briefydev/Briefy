@@ -21,6 +21,7 @@ import { onHost } from '../workers/jail-fixture.js';
 import { WARM_PREFIX } from '../workers/pool.js';
 import * as environment from '../workers/worker-git.js';
 import { briefOf } from '../core/goal.js';
+import { SHORT_REVIEW } from '../memory/short-jobs.js';
 import { bootHarness, recordedHarness, recording } from './fixture.js';
 import { answerLease, answerRunner } from './model-fixture.js';
 import { legProgress } from './task-fixture.js';
@@ -677,6 +678,20 @@ describe('buildBrief', () => {
       const kept = compileMemory(h.store, '/r').rules;
       for (const rule of rules) expect(kept.includes(rule) || rest.includes(rule)).toBe(true);
       expect(await told(held.jail, handed.join('\n'))).toContain('It could not be kept in a file.');
+    });
+  });
+
+  // The leg's own line says a short reviewer job: what it is held to and was cut is a file of its own, said as its evidence.
+  it('gives a short reviewer leg its cut rules in a file of its own scratch, as part of its evidence', async () => {
+    const scratch = await tempDir(), h = bootHarness('/r');
+    for (const i of Array.from({ length: 200 }, (_, n) => n)) typedRule(h.store, `rule ${String(i)} ${'x'.repeat(80)}`);
+    const held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); });
+    const lease = { ...held, mode: 'review' as const, jail: { ...held.jail, scratch } };
+    await withLegReads(h, async () => {
+      const brief = await briefFor(answerRunner(h, lease).options, { ...legProgress('1', lease), mode: 'review', line: `Review it.\n\n${SHORT_REVIEW} Read only the supplied evidence.` });
+      const file = join(scratch, 'brief-left-out.md');
+      expect(brief).toContain(`It is part of the evidence supplied to you, in ${file}: read it before you decide`);
+      expect(await readFile(file, 'utf8')).toMatch(/^## rules\n/u);
     });
   });
 

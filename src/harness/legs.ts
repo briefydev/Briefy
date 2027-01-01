@@ -412,7 +412,7 @@ export const briefFor = async (o: TaskRunnerOptions, p: Progress, queued: () => 
     intent: { ...parseBriefLine(splitSpec(p.line).line), mode: p.mode },
     ...parts,
     // After the task: the brief id differs for every task, and the bytes in front of the ask are what a vendor's cache hits.
-    context: [...parts.context, ...(await leftOutSaid(p.lease.jail.scratch, brief.left)), ...(p.briefId === '' ? [] : [{ name: 'brief', text: briefLabel(p.briefId) }])],
+    context: [...parts.context, ...(await leftOutSaid(p.lease.jail.scratch, brief.left, p)), ...(p.briefId === '' ? [] : [{ name: 'brief', text: briefLabel(p.briefId) }])],
     rules: [...linesOfRules(brief.text), ...fanOutRule(o.limits().fanOut)],
     contract: contractFor(p.mode, brief),
   };

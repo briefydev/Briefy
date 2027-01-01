@@ -1383,6 +1383,8 @@ describe('one call with the diff on the other model (fix 4)', () => {
     const nit = { path: 'book.xlsx', line: 0, severity: 'nit' as const, claim: 'no line of it is shown' };
     const { h, id, started, review } = await reviewedWith({ answer: replying(JSON.stringify(emptyReport({ confidence: 0.4, findings: [nit], unread: ['book.xlsx, a binary file'] }))) });
     expect(started[0]).toContain('The reviewer before you could not read book.xlsx, a binary file.');
+    // A path it named in its own temporary folder is gone with its leg: this leg's own cut is said at its brief's end.
+    expect(started[0]).toContain('A file in its own temporary folder went with it: what was left out of this brief, if anything, is named below.');
     expect(started[0]).toContain('- nit book.xlsx — no line of it is shown');
     expect(h.seen.flatMap((e) => (e.type === 'task.alert' && e.taskId === id ? [e.detail] : []))).toContain('review: full · the reviewer could not read book.xlsx, a binary file — a reviewer reads the branch');
     expect([started.length, h.seen.some((e) => e.type === 'task.reviewed')]).toEqual([1, false]);
