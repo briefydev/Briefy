@@ -89,8 +89,10 @@ export const says = (o: { readonly store: Pick<Store, 'updateTask'>; readonly bu
 /** Whether its goal starts this row: a review, and the fix it asks for, start in the review loop that filed them. */
 export const goalStarts = (row: Pick<TaskRow, 'reviewOf'>): boolean => row.reviewOf === null;
 
-/** A goal's task paused before it ever ran: no branch of its own to resume on. */
-export const neverRan = (row: TaskRow): row is TaskRow & { readonly goalId: string } => row.goalId !== null && (row.branch ?? '') === '' && (row.state === 'paused' || (row.state === 'queued' && row.workerId === null));
+/** A task no worker ever ran: no branch of its own to resume on, paused or still queued with no worker. */
+export const unrun = (row: TaskRow): boolean => (row.branch ?? '') === '' && (row.state === 'paused' || (row.state === 'queued' && row.workerId === null));
+/** A goal's task paused before it ever ran. */
+const neverRan = (row: TaskRow): row is TaskRow & { readonly goalId: string } => row.goalId !== null && unrun(row);
 
 /** A task that never ran, queued again by its `/resume`: the pause is said nowhere on its row any more. The refusal
  *  where the row refused the move: the user's hold, or a write that failed. */

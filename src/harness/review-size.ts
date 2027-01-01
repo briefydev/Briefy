@@ -25,7 +25,7 @@ import type { JobInput } from '../memory/short-jobs.js';
 import { changedIn, type Changed } from '../core/changes.js';
 import { parseSpec } from './spec.js';
 import { failedAnswer } from './worker-answer.js';
-import { goalStarts, neverRan, notResumed, queuedAgain, shutFor } from './goal-waits.js';
+import { goalStarts, notResumed, queuedAgain, shutFor, unrun } from './goal-waits.js';
 import { filedFrom, fixesIn } from './fix-line.js';
 import { fixOpen } from './merge-wait.js';
 import { taskRows } from '../memory/store.js';
@@ -124,9 +124,8 @@ export const startFiledReview = async (d: WorkDeps, row: TaskRow, start: () => u
   failedAnswer(d, row.id, NO_CHANGES);
 };
 
-const awaitingWorker = (row: TaskRow): boolean => neverRan(row) || (row.state === 'queued' && row.workerId === null && (row.branch ?? '') === '');
 /** Where a filed review `/resume` starts again as it was filed would start from, or null for any other row. */
-const filedStart = (d: WorkDeps, row: TaskRow | undefined): ReturnType<typeof filedFrom> | null => (row !== undefined && awaitingWorker(row) && !goalStarts(row) && shutFor(d.store, row.goalId) === null ? filedFrom(taskRows(d.store), row) : null);
+const filedStart = (d: WorkDeps, row: TaskRow | undefined): ReturnType<typeof filedFrom> | null => (row !== undefined && unrun(row) && !goalStarts(row) && shutFor(d.store, row.goalId) === null ? filedFrom(taskRows(d.store), row) : null);
 /** Why a filed review's `/resume` is refused now, asked before the resume keeps anything: its start is under way with
  *  nothing against it. A pause or stop put on it meanwhile would refuse that start; the resume lifts it instead. */
 export const filedStarting = (d: WorkDeps, taskId: string, flight: Pick<Flight, 'reviewing'>): string | null => {
@@ -137,10 +136,11 @@ export const filedStarting = (d: WorkDeps, taskId: string, flight: Pick<Flight, 
 export const resumeFiledReview = (d: WorkDeps & { readonly start: StartTask }, taskId: string, flight: Pick<Flight, 'fly' | 'reviewing'>, cleared?: number): Result<string, string> | null => {
   const row = taskIn(d.store, taskId), from = filedStart(d, row);
   if (row === undefined || from === null) return null;
-  // Past `filedStarting`, the start under way runs on the row as the resume left it: it reads its stop when it runs.
-  if (flight.reviewing(taskId)) return ok(`task #${taskId} is already starting as it was filed`);
+  // Queued again first: a `/pause` put on it sets no stop for the resume to clear, and a paused row refuses its start.
   const queued = queuedAgain(d, taskId, cleared);
   if (!queued.ok) return err(notResumed(taskId, queued.error));
+  // Past `filedStarting`, the start under way runs on the row as the resume left it: it reads its stop when it runs.
+  if (flight.reviewing(taskId)) return ok(`task #${taskId} is already starting as it was filed`);
   flight.fly([row.id, row.reviewOf ?? row.id], () => startFiledReview(d, row, () => { d.start(taskId, row.brief, asMode(row.mode), from); }));
   return ok(`task #${taskId} is checking changes before restarting from ${from.from}, as it was filed`);
 };
