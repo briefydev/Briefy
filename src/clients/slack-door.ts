@@ -64,10 +64,12 @@ export const heardOf = (raw: string): Heard => {
   return e.data.envelope_id === undefined ? { kind: 'other', id: null } : payloadOf(e.data.envelope_id, e.data.type, e.data.payload);
 };
 
-/** Slack reads three characters as its own markup; each is written the way Slack asks for it. */
-export const escaped = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+/** Slack reads three characters as its own markup, even in a message's notification text; each is written the way
+ *  Slack asks for it. */
+const escaped = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-const section = (text: string): Record<string, unknown> => ({ type: 'section', text: { type: 'mrkdwn', text: escaped(text) } });
+/** As plain text: words a model wrote, or a path with `*` or `_` in it, never turn into formatting or a mention. */
+const section = (text: string): Record<string, unknown> => ({ type: 'section', text: { type: 'plain_text', text, emoji: false } });
 /** The words as sections, nothing left out — past what one message holds, the last says how many are not there. */
 const sections = (text: string): readonly Record<string, unknown>[] =>
   firstOf(partsOf(text, SECTION_CHARS), SECTIONS, { unit: 'parts of this message', more: 'the whole of it is in Briefy' }).map(section);
@@ -77,13 +79,13 @@ const sections = (text: string): readonly Record<string, unknown>[] =>
 export const messageOf = (out: Outbound): { readonly text: string; readonly blocks: readonly Record<string, unknown>[] } => {
   const buttons = out.options === undefined || out.questionId === undefined ? [] : [{ type: 'actions', elements: out.options.map((o, i) => ({ type: 'button', text: { type: 'plain_text', text: answerLabel(o) }, action_id: `answer-${String(i)}`, value: `${out.questionId ?? ''}|${o}` })) }];
   const text = secretsHidden(out.text);
-  return { text, blocks: [...sections(text), ...buttons] };
+  return { text: escaped(text), blocks: [...sections(text), ...buttons] };
 };
 
 /** The card once answered: its words, the answer under them, no buttons left to press. */
 export const answeredOf = (text: string, answer: string): { readonly text: string; readonly blocks: readonly Record<string, unknown>[] } => {
   const said = `${text}\n→ ${answerLabel(answer)}`;
-  return { text: said, blocks: sections(said) };
+  return { text: escaped(said), blocks: sections(said) };
 };
 
 /** The app, as Slack's own manifest: a bot that may write and read its direct messages, on a socket, with buttons —

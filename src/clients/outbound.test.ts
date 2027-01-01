@@ -44,6 +44,32 @@ describe('relay mapping', () => {
     expect(card({ questionId: 'q1', text: 'run: ls', options: ['allow', 'deny'], here: true })).toEqual({ text: `run: ls\n${CARD_HERE}`, questionId: 'q1' });
   });
 
+  // The order the terminal and a phone draw: the plain line first, the CLI's own words after the command.
+  describe('a card that says what its call does', () => {
+    const asked = { questionId: 'q4', text: 'run: rm -rf dist', options: ['allow', 'deny'], consequences: { allow: 'dist is gone' } };
+    const words = { plain: 'Delete the build folder', said: { by: 'the agent', text: 'clearing *old* <@U1> output' } };
+    const doors = `allow — dist is gone`;
+
+    it('reads the same from its event as from the open cards a door reads after it reconnects', () => {
+      const event = { type: 'question.asked' as const, seq: 1, at: 1, ...asked, cardWords: words };
+      expect(outbound(event)).toEqual(card({ ...asked, cardWords: words }));
+    });
+
+    it('leads with the plain line and puts the CLI’s words and the reach after the command', () => {
+      expect(card({ ...asked, cardWords: words }).text).toBe(`Delete the build folder\nrun: rm -rf dist\n${doors}\nthe agent says: “clearing *old* <@U1> output”`);
+      expect(card({ ...asked, cardWords: words, detail: { reach: 'worktree', reversible: true } }).text).toBe(`Delete the build folder · can be undone\nrun: rm -rf dist\n${doors}\nthe agent says: “clearing *old* <@U1> output”\nReaches: worktree`);
+    });
+
+    it('says the CLI’s words alone, with no reach, where there is no plain line', () => {
+      expect(card({ ...asked, cardWords: { said: words.said }, detail: { reach: 'worktree', reversible: true } }).text).toBe(`run: rm -rf dist\n${doors}\nthe agent says: “clearing *old* <@U1> output”`);
+    });
+
+    it('reads as before without those words, and adds nothing to a secret', () => {
+      expect(card({ ...asked, detail: { reach: 'worktree', reversible: true } }).text).toBe(`run: rm -rf dist\n${doors}`);
+      expect(card({ ...asked, options: ['skip'], consequences: {}, secret: true, cardWords: words }).text).toBe('run: rm -rf dist\na secret: answer it in Briefy, where it shows as dots — never type it here');
+    });
+  });
+
   it('parses callback data and ignores junk', () => {
     expect(inboundAnswer('q1|allow')).toEqual({ questionId: 'q1', answer: 'allow' });
     expect(inboundAnswer('|x')).toBeNull();

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { inboundAnswer } from './outbound.js';
-import { answeredOf, escaped, heardOf, MANIFEST_URL, messageOf } from './slack-door.js';
+import { answeredOf, heardOf, MANIFEST_URL, messageOf } from './slack-door.js';
 
 const dm = (event: Record<string, unknown>): string => JSON.stringify({ type: 'events_api', envelope_id: 'e1', payload: { event: { type: 'message', channel_type: 'im', channel: 'D1', user: 'U1', text: 'what is running', ...event } } });
 
@@ -26,14 +26,15 @@ describe('what Slack\'s socket says', () => {
 });
 
 describe('what Briefy says in Slack', () => {
-  it('draws a card with its answers as buttons that carry the card back, and escapes Slack\'s own markup', () => {
-    const m = messageOf({ text: 'push <main> & tag?', options: ['allow', 'deny'], questionId: 'q3' });
+  it('draws a card as plain text, with its answers as buttons that carry the card back, and escapes Slack\'s markup in its notice', () => {
+    const m = messageOf({ text: 'push <main> & *tag* <@U1>?', options: ['allow', 'deny'], questionId: 'q3' });
+    expect(m.text).toBe('push &lt;main&gt; &amp; *tag* &lt;@U1&gt;?');
     expect(m.blocks).toEqual([
-      { type: 'section', text: { type: 'mrkdwn', text: 'push &lt;main&gt; &amp; tag?' } },
+      { type: 'section', text: { type: 'plain_text', text: 'push <main> & *tag* <@U1>?', emoji: false } },
       { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'allow' }, action_id: 'answer-0', value: 'q3|allow' }, { type: 'button', text: { type: 'plain_text', text: 'deny' }, action_id: 'answer-1', value: 'q3|deny' }] },
     ]);
     expect(messageOf({ text: 'task #7 done' }).blocks).toHaveLength(1);
-    expect(answeredOf('git push?', 'allow').blocks).toEqual([{ type: 'section', text: { type: 'mrkdwn', text: escaped('git push?\n→ allow') } }]);
+    expect(answeredOf('git push?', 'allow').blocks).toEqual([{ type: 'section', text: { type: 'plain_text', text: 'git push?\n→ allow', emoji: false } }]);
   });
 
   it('reads Yes and No on a card answered with a letter, whose press still sends the letter', () => {
@@ -43,7 +44,7 @@ describe('what Briefy says in Slack', () => {
   });
 
   it('hides a secret in the words, in the notice and on the card', () => {
-    expect(messageOf({ text: `met ghp_${'a'.repeat(36)}` })).toEqual({ text: 'met [secret hidden]', blocks: [{ type: 'section', text: { type: 'mrkdwn', text: 'met [secret hidden]' } }] });
+    expect(messageOf({ text: `met ghp_${'a'.repeat(36)}` })).toEqual({ text: 'met [secret hidden]', blocks: [{ type: 'section', text: { type: 'plain_text', text: 'met [secret hidden]', emoji: false } }] });
   });
 
   // A section takes 3000 characters: a longer card ended in "…" and its question with it.
@@ -58,7 +59,7 @@ describe('what Briefy says in Slack', () => {
     // Past the 50 blocks one message holds, the last section says how many parts are not there, and where they are.
     const most = messageOf({ text: 'x'.repeat(2900 * 60) }).blocks;
     expect(most).toHaveLength(50);
-    expect(most.at(-1)).toEqual({ type: 'section', text: { type: 'mrkdwn', text: '[49 of 60 parts of this message shown; the whole of it is in Briefy]' } });
+    expect(most.at(-1)).toEqual({ type: 'section', text: { type: 'plain_text', text: '[49 of 60 parts of this message shown; the whole of it is in Briefy]', emoji: false } });
   });
 
   it('makes the app in one link: a bot that reads and writes its direct messages, on a socket, with buttons — nothing in any channel', () => {
