@@ -183,7 +183,7 @@ export const railCells = (step: LiveStep): readonly Cell[] => {
 /** A finished task's change, as much as a glance takes (task row 62): the file and its first changed lines, from the
  *  same `task.hunks` answer the diff pane reads. `files` counts every file the task changed; `totals` is the whole
  *  change, where the answer listed every file git changed (absent, the client was not told). */
-export type Peek = { readonly file: string; readonly files: number; readonly lines: readonly string[]; readonly totals?: ChangeTotals; /** Its lock files, out of the counts, in the one line every surface says them in (`changes.ts lockSaid`). */ readonly locks?: string };
+export type Peek = { readonly file: string; readonly files: number; readonly lines: readonly string[]; readonly totals?: ChangeTotals; /** Its lock files, out of the counts, in the one line every surface says them in (`changes.ts lockSaid`). */ readonly locks?: string; /** What `/merge` would meet, as the daemon said it (`land-fix.ts conflictsAhead`); '' or absent for nothing. */ readonly conflicts?: string };
 
 /** The changed lines a peek keeps out of a hunk: what was added and what was taken, never the context. */
 const PEEK_LINES = 3;

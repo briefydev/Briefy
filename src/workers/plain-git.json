@@ -29,7 +29,6 @@
   "src/harness/init-repo.ts": 3,
   "src/harness/inspect.ts": 2,
   "src/harness/kept-saved.ts": 1,
-  "src/harness/land-fix.ts": 1,
   "src/harness/made-back.ts": 14,
   "src/harness/merge-stash.ts": 1,
   "src/harness/pr-auto.ts": 3,

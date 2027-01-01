@@ -9,7 +9,8 @@ import { err, ok } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { createBus } from '../core/events.js';
 import { tempDir } from '../workers/fixture.js';
-import { conflictsIn, createLandFix, type LandFixDeps } from './land-fix.js';
+import { conflictsAhead, createLandFix, type LandFixDeps } from './land-fix.js';
+import { conflictsIn, mergePreview } from '../workers/merge-preview.js';
 import { reclaimSpent } from './reclaim.js';
 import { mergeTask, reportOf, revertMerge, withBranch } from './results.js';
 import { board, branchOf, filedTask, git, readyTask, type Ready } from './task-fixture.js';
@@ -281,6 +282,28 @@ describe('a merge into your branch that conflicts', () => {
     const head = git(r.repo, ['rev-parse', 'HEAD']);
     expect([...(await conflictsIn(r.repo, 'main', branchOf(r)))].sort()).toEqual(['WORK.md', 'a.txt']);
     expect([git(r.repo, ['rev-parse', 'HEAD']), git(r.repo, ['status', '--porcelain'])]).toEqual([head, '']);
+  });
+
+  // The merge card says it before anyone merges, in the refusal's words, and names what `/merge` would then do.
+  it('is said on the card before the merge, and git is read again only once a tip moves', async () => {
+    const r = await clashing();
+    const preview = mergePreview(), merges = (): number => gitRan().filter((a) => a.includes('merge-tree')).length;
+    expect(await conflictsAhead(r.store, r.repo, r.id, preview)).toBe(`it conflicts with main in WORK.md, a.txt · /merge ${r.id} files a task that brings main into it and keeps both sides`);
+    await conflictsAhead(r.store, r.repo, r.id, preview);
+    expect(merges()).toBe(1);
+    writeFileSync(join(r.repo, 'b.txt'), 'more of yours\n');
+    git(r.repo, ['add', 'b.txt']);
+    git(r.repo, ['commit', '-q', '-m', 'your branch moved']);
+    await conflictsAhead(r.store, r.repo, r.id, preview);
+    expect(merges()).toBe(2);
+  });
+
+  it('is not said for a goal’s task, which lands with its goal, nor through the merge queue, whose tip is origin’s', async () => {
+    const goal = await clashing();
+    goal.store.updateTask(goal.id, { goalId: 'g1' });
+    const queued = await clashing();
+    git(queued.repo, ['config', 'briefy.queue', 'on']);
+    expect([await conflictsAhead(goal.store, goal.repo, goal.id, mergePreview()), await conflictsAhead(queued.store, queued.repo, queued.id, mergePreview())]).toEqual(['', '']);
   });
 
   it('gets its fix — cut from the work’s tip, bringing yours in — and a fix spent on the same tip of yours leaves it yours', async () => {

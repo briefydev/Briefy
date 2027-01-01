@@ -10,12 +10,9 @@
 // a fix: no loop. A fix that lands carries the work it was cut from, if that work has not moved since; work that lands
 // another way ends its open fixes. A repo that lands by rebase is told the conflict is its own: a fix that merges your
 // branch in cannot be rebased on it.
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import type { EventBus, Stamped } from '../core/events.js';
 import { parseBriefLine } from '../core/intent.js';
 import { log } from '../core/log.js';
-import { tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { STOPPED_BY_BRIEFY } from '../core/words.js';
 import { taskIn, taskRows, type Origin, type Store, type TaskRow } from '../memory/store.js';
@@ -23,10 +20,10 @@ import { filedAs, isFrom } from '../memory/work-origin.js';
 import type { TaskControls } from '../tools/types.js';
 import { fixBrief } from './integrate.js';
 import { idsOf, TERMINAL } from './landing.js';
-import { finishedForMerge, label, markMerged, stillMerging, sweptOnto, whileMerging, workOf, type Landable, type Work } from './landed.js';
-import { tipOf } from '../workers/branch-history.js';
+import { finishedForMerge, git, label, markMerged, stillMerging, sweptOnto, whileMerging, workOf, type Landable, type Work } from './landed.js';
+import { tipOf } from '../workers/branch-history.js'; import { conflictsIn, type Preview } from '../workers/merge-preview.js';
 import { ABORTED } from './merge-into.js';
-import { wayFor } from './merge-way.js';
+import { wayFor } from './merge-way.js'; import { viaQueue } from './merge-queue.js'; import { landingOf } from './lands-on.js';
 import { WATCHED } from './pr-outside.js';
 import { rowWait } from './row-wait.js';
 import { moveTask, rowSaved } from './task-row.js';
@@ -34,22 +31,12 @@ import { endedForStop, taskStopRevision } from './task-stop.js';
 import { fileChild } from './accounting-parent.js';
 import { saveFinal } from './kept-saved.js';
 
-const run = promisify(execFile);
 const SHOWN = 8;
 /** Fixes for one work at most: past them, what still conflicts is yours. */
 const FIX_LIMIT = 3;
 const SHORT = 12;
 type Of<K extends Stamped['type']> = Extract<Stamped, { readonly type: K }>;
 
-/** **Every path `branch` conflicts in against `onto`**, read without touching a checkout (`git merge-tree`): the refusal
- *  kept git's last two lines, and named one file of the four that conflicted. Exit 1 is a conflict; its first line is
- *  the tree, the rest are the paths. */
-export const conflictsIn = async (repo: string, onto: string, branch: string): Promise<readonly string[]> => {
-  const r = await tryCatch(() => run('git', ['-C', repo, 'merge-tree', '--write-tree', '--name-only', '--no-messages', onto, branch]));
-  if (r.ok) return [];
-  const out: unknown = Object.fromEntries(Object.entries(r.error))['stdout'];
-  return [...new Set((typeof out === 'string' ? out : '').split('\n').slice(1).map((l) => l.trim()).filter((l) => l !== ''))];
-};
 
 /** A fix's first words, for its worker: what it is, and the work it is for, are its row's origin (`fileFix`). */
 const markerOf = (row: Landable): string => `Bring your branch into this work (${label(row)})`;
@@ -97,10 +84,22 @@ export const refusedLanding = async (deps: { readonly store: Store; readonly bus
   const [tip, from] = await Promise.all([tipOf(repo, onto), tipOf(repo, row.branch)]);
   // Kept on a rebase too: a boot with both tips unchanged waits on it, never merging and saying it again.
   deps.bus.emit({ type: 'merge.conflicted', workId: row.id, into: onto, files: [...files], tip, from, ...(yours ? { yours: true as const } : {}) });
-  if (files.length === 0) return said;
-  const head = `${label(row)} did not merge — it conflicts with ${onto} in ${pathsSaid(files)}`;
-  if (yours) return `${head} · this repo lands work by rebase, so it is yours: \`git rebase ${onto}\` on ${row.branch}, then /merge ${row.id}`;
-  return `${head} · ${settledBy(work, onto, nextFix(deps.store, work, tip))}`;
+  return files.length === 0 ? said : `${label(row)} did not merge — ${await conflictSaid(deps.store, { repo, onto, tip, before: false }, work, files)}`;
+};
+
+/** **A conflict and what settles it, one way on the card and the refusal**: the repo's rebase, a fix on its way, one `/merge` would file (`before`), or yours. */
+const conflictSaid = async (store: Store, at: { readonly repo: string; readonly onto: string; readonly tip: string; readonly before: boolean }, work: Work, files: readonly string[]): Promise<string> => {
+  const head = `it conflicts with ${at.onto} in ${pathsSaid(files)}`, next = nextFix(store, work, at.tip);
+  if ((await wayFor(at.repo, work)) === 'rebase') return `${head} · this repo lands work by rebase, so it is yours: \`git rebase ${at.onto}\` on ${work.branch}, then /merge ${work.id}`;
+  return `${head} · ${at.before && next.kind === 'file' ? `/merge ${work.id} files a task that brings ${at.onto} into it and keeps both sides` : settledBy(work, at.onto, next)}`;
+};
+
+/** **What `/merge` would meet, for its card**: a conflict on the branch it lands on, as this checkout has it; '' for a goal's task (it lands with its goal) and through the queue (origin's tip counts, never fetched for a card). */
+export const conflictsAhead = async (store: Store, repo: string, id: string, preview: (repo: string, into: string, branch: string) => Promise<Preview>): Promise<string> => {
+  const work = workOf(store, id);
+  if (work === null || typeof taskIn(store, id)?.goalId === 'string') return '';
+  const landing = await landingOf({ store, repo }, work), seen = landing.ok && !(await viaQueue(git, repo, landing.value)) ? await preview(repo, landing.value, work.branch) : null;
+  return !landing.ok ? '' : seen?.kind === 'conflicts' ? conflictSaid(store, { repo, onto: landing.value, tip: seen.onto, before: true }, work, seen.files) : '';
 };
 
 export type LandFixDeps = {

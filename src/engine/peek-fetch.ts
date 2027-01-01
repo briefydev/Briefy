@@ -13,6 +13,11 @@
 // a project since left goes into that project's cache, and the call is the one the diff pane waits on when both read
 // the same task at once (`effects.ts`, `attached-reads.ts sharedCalls`). Peeks stay only while that project's
 // retained conversation or cards name their task, including when a delayed answer reaches its cache.
+//
+// **What `/merge` would meet rides on the peek** (`task.conflicts`, `land-fix.ts conflictsAhead`): asked once the peek is
+// in, and again for the same cards when the set of cards waiting on a merge changes (a merge moved a branch) or the
+// terminal takes focus back (a commit made beside Briefy), never on a timer. An answer that fails, a daemon too old to
+// know the method included, draws no line.
 import type { Client } from '../ui/client.js';
 import type { Extra } from '../ui/live.js';
 import { reviewAnswer } from '../ui/review-wire.js';
@@ -21,13 +26,16 @@ import { totalsOf } from '../ui/screens/diff.js';
 import { lockSaid } from '../core/changes.js';
 import { peekOf, readyTasks, runningTasks } from '../ui/screens/task-card.js';
 import { askedFrom, oncePerAttachment, type Routed } from './attached-reads.js';
+import { z } from 'zod';
+
+const conflictAnswer = z.object({ said: z.string() });
 
 /** The cards read on one attachment, newest first: the ones a person is looking at. */
 const PEEKS_READ = 3;
 
 type Deps = Pick<Routed<Extra>, 'setExtra' | 'asked'> & {
   readonly client: Pick<Client, 'call'>;
-  readonly state: () => { readonly screen: Screen; readonly attached_seq: number; readonly extra: Extra; readonly attached: { readonly repo: string } };
+  readonly state: () => { readonly screen: Screen; readonly attached_seq: number; readonly extra: Extra; readonly attached: { readonly repo: string }; /** The terminal's focus: taken back, the cards' conflicts are asked again. */ readonly ui?: { readonly focused: boolean } };
   readonly changed: () => void;
 };
 
@@ -46,6 +54,21 @@ export const peeksKept = (peeks: Extra['peeks'], screen: Screen, repo: string): 
 export const peekEffect = (d: Deps): (() => void) => {
   const attachment = (): number => d.state().attached_seq;
   // An answer lands where it was asked for: on screen, in the cache of the project left, or nowhere after a reconnect.
+  /** The conflict line onto a peek already held: '' clears one a moved tip settled. */
+  const asks = new Map<string, number>();
+  const conflicts = (taskId: string): void => {
+    // The newest ask wins: an older answer arriving after it would put back a conflict since settled, or drop one.
+    const to = askedFrom(d), mine = (asks.get(taskId) ?? 0) + 1;
+    asks.set(taskId, mine);
+    void d.client.call('task.conflicts', { taskId }).then((r) => {
+      const said = conflictAnswer.safeParse(r.ok ? r.value : null);
+      if (!said.success || asks.get(taskId) !== mine) return;
+      if (to.put((x) => {
+        const peek = x.peeks[taskId];
+        return peek === undefined || peek.conflicts === said.data.said ? x : { ...x, peeks: { ...x.peeks, [taskId]: { ...peek, conflicts: said.data.said } } };
+      })) d.changed();
+    }, () => undefined);
+  };
   const read = (taskId: string): void => {
     const to = askedFrom(d);
     void d.client.call('task.hunks', { taskId }).then((r) => {
@@ -61,11 +84,21 @@ export const peekEffect = (d: Deps): (() => void) => {
         const now = d.state();
         return { ...x, peeks: to.here() ? peeksKept(peeks, now.screen, now.attached.repo) : peeks };
       })) d.changed();
+      conflicts(taskId);
     });
   };
   const fetch = oncePerAttachment({ seq: attachment, wanted: () => readyTasks(d.state().screen.lines).slice(-PEEKS_READ), read });
   let previous: { readonly screen: Screen; readonly peeks: Extra['peeks'] } | null = null;
+  let asked = { ready: '', focused: true };
+  /** The cards' conflicts asked again where the cards waiting on a merge changed or the terminal took focus back. */
+  const askAgain = (): void => {
+    const { screen, extra, ui } = d.state();
+    const ready = readyTasks(screen.lines).slice(-PEEKS_READ), now = { ready: ready.join(' '), focused: ui?.focused ?? true };
+    if (now.ready !== asked.ready || (now.focused && !asked.focused)) for (const taskId of ready) if (extra.peeks[taskId] !== undefined) conflicts(taskId);
+    asked = now;
+  };
   return () => {
+    askAgain();
     const { screen, extra, attached } = d.state();
     if (previous?.screen !== screen || previous.peeks !== extra.peeks) {
       const peeks = peeksKept(extra.peeks, screen, attached.repo);

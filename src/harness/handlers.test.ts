@@ -147,6 +147,7 @@ const PATHS: Readonly<Record<string, string>> = {
   'profile.confirm': 'Shift+Tab, then ↵ on full-auto: the dial moves and the switch is taken in one act, with no card — the only way shadow ends',
   'task.timeline': 'a pane on a worker — click its row in the sidebar\'s crew, or ^A 1-9 to its tab: its calls read back from the store when the pane opens (2026-09-25)',
   'task.hunks': '^G on a worker: the review pane, which walks them',
+  'task.conflicts': 'the merge card of a finished task: the files its merge would conflict in, and what /merge would then do',
   'task.reject': '^G on a worker, then r on a hunk: it comes back as a commit of yours',
   // Pass 4 §1 / S155: dismiss keeps its typed command as well as the finding's x.
   'task.dismiss': '^G on a worker, then x on a finding, and the reason in the composer · /dismiss, typed (S155)',

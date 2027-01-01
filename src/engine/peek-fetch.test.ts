@@ -23,11 +23,20 @@ const done = (taskId: string, seq: number) => asStamped({ type: 'task.done', tas
 
 /** A client whose answers wait until `answer()` lets them go, so a switch can land in between. */
 const stand = (lines: readonly Keyed[]) => {
-  const calls: string[] = [];
+  // The peek's reads, and apart from them what `/merge` would meet (`task.conflicts`), which follows each.
+  const calls: string[] = [], conflicts: string[] = [];
   const held: (() => void)[] = [];
+  // `held`: each answer waits in `waiting` until the test lets it go, in any order.
+  let said: Result<unknown, string> | 'held' = ok({ said: '' });
+  const waiting: ((r: Result<unknown, string>) => void)[] = [];
   const client = {
     ...fakeClient(() => null).client,
     call: (method: string, params?: unknown) => {
+      if (method === 'task.conflicts') {
+        conflicts.push(JSON.stringify(params));
+        const now = said;
+        return now === 'held' ? new Promise<Result<unknown, string>>((resolve) => { waiting.push(resolve); }) : Promise.resolve(now);
+      }
       calls.push(`${method} ${JSON.stringify(params)}`);
       return new Promise<Result<unknown, string>>((resolve) => { held.push(() => { resolve(ok(ANSWER)); }); });
     },
@@ -44,7 +53,7 @@ const stand = (lines: readonly Keyed[]) => {
     for (const go of held.splice(0)) go();
     await new Promise((r) => setTimeout(r, 0));
   };
-  return { s, show, run, calls, extra: () => s.state().extra, answer, attach: () => { s.reattach(attachment('/a')); show({ lines }); } };
+  return { s, show, run, calls, conflicts, says: (r: Result<unknown, string> | 'held') => { said = r; }, waiting, extra: () => s.state().extra, answer, attach: () => { s.reattach(attachment('/a')); show({ lines }); } };
 };
 
 const started = (lines: readonly Keyed[] = [finished('1', 1)]) => {
@@ -78,7 +87,7 @@ describe('the card\'s peek', () => {
     await s.answer();
     expect(s.calls).toEqual(['task.hunks {"taskId":"1"}']);
     // Changed on purpose (2026-10-22): the peek keeps the whole change's totals, what the decision to merge it says.
-    expect(s.extra().peeks['1']).toEqual({ file: 'slug.sh', files: 1, lines: ['-old', '+new'], totals: { files: 1, added: 1, removed: 1 } });
+    expect(s.extra().peeks['1']).toEqual({ file: 'slug.sh', files: 1, lines: ['-old', '+new'], totals: { files: 1, added: 1, removed: 1 }, conflicts: '' });
   });
 
   // The developer drive, 2026-12-10: a fix round ran #13 again, and its second offer said the first finish's `+118 −2`.
@@ -218,5 +227,63 @@ describe('the card\'s peek', () => {
     await h.answer();
     expect(h.extra().peeks['1']?.file).toBe('slug.sh');
     expect(h.calls).toHaveLength(2);
+  });
+});
+
+// The card's conflict line rides on its peek: asked once the peek is in, again when the cards waiting on a merge change or
+// the terminal takes focus back, and never on a redraw. A daemon that does not know the method draws nothing.
+describe('what /merge would meet, on the card', () => {
+  const line = 'it conflicts with main in a b.ts · /merge 1 files a task that brings main into it and keeps both sides';
+  /** The cards' peeks read, and their conflicts asked once, the daemon answering `said`. */
+  const peeked = async (said: Result<unknown, string> | 'held', lines: readonly Keyed[] = [finished('1', 1)]): Promise<ReturnType<typeof stand>> => {
+    const h = stand(lines);
+    h.says(said);
+    h.run();
+    await h.answer();
+    return h;
+  };
+  /** The terminal's focus lost or taken back, and the effect run on it. */
+  const focus = (h: ReturnType<typeof stand>, to: 'in' | 'out'): void => {
+    h.s.set({ ui: { ...h.s.state().ui, focused: to === 'in' } });
+    h.run();
+  };
+  it('is asked after the peek, kept on it, and not asked again on a redraw', async () => {
+    const h = await peeked(ok({ said: line }));
+    expect([h.conflicts, h.extra().peeks['1']?.conflicts]).toEqual([['{"taskId":"1"}'], line]);
+    h.run();
+    h.run();
+    expect(h.conflicts).toHaveLength(1);
+  });
+
+  it('is asked again when the terminal takes focus back, or a card waiting on a merge goes, and cleared when settled', async () => {
+    const h = await peeked(ok({ said: line }), [finished('1', 1), finished('2', 2)]);
+    const asked = h.conflicts.length;
+    focus(h, 'out');
+    expect(h.conflicts).toHaveLength(asked);
+    h.says(ok({ said: '' }));
+    focus(h, 'in');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.conflicts).toHaveLength(asked + 2);
+    expect(h.extra().peeks['1']?.conflicts).toBe('');
+    h.show({ lines: [finished('1', 1), finished('2', 2), merged('2', 3)] });
+    h.run();
+    expect(h.conflicts).toHaveLength(asked + 3);
+  });
+
+  it('keeps the newest ask’s answer where an older one arrives after it', async () => {
+    const h = await peeked('held');
+    focus(h, 'out');
+    focus(h, 'in');
+    const [older, newer] = h.waiting;
+    newer?.(ok({ said: '' }));
+    older?.(ok({ said: line }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect([h.waiting.length, h.extra().peeks['1']?.conflicts]).toEqual([2, '']);
+  });
+
+  it('draws nothing where the daemon does not know the method', async () => {
+    const h = await peeked({ ok: false, error: 'unknown method: task.conflicts' });
+    expect(h.extra().peeks['1']).toBeDefined();
+    expect(h.extra().peeks['1']?.conflicts).toBeUndefined();
   });
 });

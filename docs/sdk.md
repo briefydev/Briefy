@@ -240,6 +240,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `task.merge` · `task.pr` · `task.revert` | `taskId` | merges it into the branch kept with it (see `task.into`) · opens or updates its pull request · takes a merge back; `task.pr` refuses a task that belongs to planned work and names `/pr <goalId>` to publish that work's branch instead |
 | `task.review` | `taskId`, `again?` | reviews it (again) |
 | `task.hunks` | `taskId`, `file?`, `all?` | its change, hunk by hunk; `uncommitted` names the files its checkout holds that no commit has, where its branch is what is shown |
+| `task.conflicts` | `taskId` | what merging it would meet, for its merge card: `{said}`, the files its branch conflicts in against the branch it lands on and what `/merge` would then do, or `''` for a clean merge, one that could not be read, a goal's task, or a merge through the merge queue |
 | `task.reject` | `taskId`, `file`, `lines` | takes a hunk back as a commit of yours |
 | `task.dismiss` | `taskId`, `at`, `why` | sets a review finding aside, with the reason; `at` counts from 1. A refusal (no reason, no such finding) comes back as a `result` sentence, not an `error` |
 | `decision.reverse` | `taskId` | takes back an answer Briefy gave a worker in your place |
