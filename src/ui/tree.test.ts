@@ -339,18 +339,20 @@ describe('the stage on the row (fix 5)', () => {
   it('a review priced while the checks run leaves the row on its checks', () => {
     const verifying: Stamped = { type: 'task.verifying', taskId: '5', checks: ['test', 'lint'], seq: 2, at, repo: '' };
     const priced: Stamped = { type: 'review.priced', taskId: '5', reviewTaskId: '6', ms: 0, costUsd: 0, tokens: 0, seq: 3, at, repo: '' };
-    expect(stage([verifying, priced].reduce(reduceTree, filed()))).toEqual(['verify', ['test', 'lint']]);
+    // Checks run on started work only.
+    const begun = (): Tree => reduceTree(filed(), { type: 'task.started', taskId: '5', workerId: 'w-5', adapter: 'a', cwd: '/x', rulesHash: '', cardHash: '', reason: '', light: false, seq: 1, at, repo: '' });
+    expect(stage([verifying, priced].reduce(reduceTree, begun()))).toEqual(['verify', ['test', 'lint']]);
     // The finish clears it: an early review the end does not take never holds the row on `review` (the end's own
     // `review.priced` says when it waits on one, `harness/review.ts oneCall`).
     const done: Stamped = { type: 'task.done', taskId: '5', summary: 'done', confidence: 1, workerId: 'w-5', kept: { facts: 0, decisions: 0 }, branch: 'b', firstDone: false, reviewOf: null, seq: 4, at, repo: '' };
     const verdict: Stamped = { type: 'task.reviewed', taskId: '5', reviewTaskId: '6', adapter: 'a', blockers: 0, blocking: 0, fixTaskId: '', findings: [], seq: 5, at, repo: '' };
-    expect(stage([verifying, priced, done].reduce(reduceTree, filed()))).toEqual(['', []]);
+    expect(stage([verifying, priced, done].reduce(reduceTree, begun()))).toEqual(['', []]);
     const atEnd: Stamped = { ...priced, reviewTaskId: '', seq: 6 };
-    expect(stage([verifying, priced, done, atEnd].reduce(reduceTree, filed()))).toEqual(['review', []]);
-    expect(stage([verifying, priced, done, atEnd, { ...verdict, seq: 7 }].reduce(reduceTree, filed()))).toEqual(['', []]);
+    expect(stage([verifying, priced, done, atEnd].reduce(reduceTree, begun()))).toEqual(['review', []]);
+    expect(stage([verifying, priced, done, atEnd, { ...verdict, seq: 7 }].reduce(reduceTree, begun()))).toEqual(['', []]);
     // A review that read nothing ends the stage too: its row says so, and no verdict is coming.
     const unread: Stamped = { type: 'task.alert', taskId: '5', kind: 'declared', detail: reviewMissing({ taskId: '5', reviewTaskId: '', why: 'no model is signed in' }), seq: 7, at, repo: '' };
-    expect(stage([verifying, priced, done, atEnd, unread].reduce(reduceTree, filed()))).toEqual(['', []]);
+    expect(stage([verifying, priced, done, atEnd, unread].reduce(reduceTree, begun()))).toEqual(['', []]);
   });
 
   // S137: a must-fix no fix task took reached no row on a watched dial; it was first said by `/merge`.
@@ -397,6 +399,7 @@ describe('the row wears what the conversation no longer says (UITodo C, R29 live
   const at = 0;
   it('keeps a refused gate through a live row, and clears it when the task starts', () => {
     let t = reduceTree(emptyTree(), { type: 'task.created', taskId: '12', brief: 'x', compiled: null, seq: 1, at, repo: '' });
+    t = reduceTree(t, { type: 'task.started', taskId: '12', workerId: 'w12', adapter: 'raw-openai', cwd: '/w', rulesHash: 'a', cardHash: 'b', reason: '', light: false, seq: 1, at, repo: '' });
     t = reduceTree(t, { type: 'task.verified', taskId: '12', passed: false, checks: [{ name: 'npm test', ok: true, evidence: '', rule: '' }, { name: 'test -f deps.md', ok: false, evidence: 'missing', rule: 'deps' }], seq: 2, at, repo: '' });
     expect(t.tasks['12']?.lastAction).toBe('gate refused test -f deps.md');
     t = reduceTree(t, { type: 'task.row', taskId: '12', row: boardRow(11, 'running'), seq: 3, at, repo: '' });
@@ -410,7 +413,8 @@ describe('the row wears what the conversation no longer says (UITodo C, R29 live
   it('says what went back once as that, and a refusal where any red of it is the project’s', () => {
     const once = { name: 'committed', ok: false, evidence: 'uncommitted: ?? c.txt', rule: '', once: true as const }, red = { name: 'test', ok: false, evidence: '1 failed', rule: '' };
     const worn = (checks: readonly (typeof once | typeof red)[]): string | undefined => reduceTree(
-      reduceTree(emptyTree(), { type: 'task.created', taskId: '12', brief: 'x', compiled: null, seq: 1, at, repo: '' }),
+      reduceTree(reduceTree(emptyTree(), { type: 'task.created', taskId: '12', brief: 'x', compiled: null, seq: 1, at, repo: '' }),
+        { type: 'task.started', taskId: '12', workerId: 'w12', adapter: 'raw-openai', cwd: '/w', rulesHash: 'a', cardHash: 'b', reason: '', light: false, seq: 1, at, repo: '' }),
       { type: 'task.verified', taskId: '12', passed: false, checks: [...checks], seq: 2, at, repo: '' },
     ).tasks['12']?.lastAction;
     expect([worn([once]), worn([once, red])]).toEqual(['went back once for committed', 'gate refused committed · test']);
@@ -730,8 +734,9 @@ describe('the tree set against the daemon’s board (S208)', () => {
 describe('a task.row', () => {
   const live = (row: BoardRow | null, id = '7'): Stamped => ({ type: 'task.row', taskId: id, row, seq: 9, at: 900 });
   it('moves a held row on and keeps the clock its events started', () => {
-    const started = reduceTree(emptyTree(), { type: 'task.created', taskId: '7', brief: 'b', compiled: null, seq: 1, at: 100 });
-    const verifying = reduceTree(started, { type: 'task.verifying', taskId: '7', checks: ['unit'], seq: 2, at: 200 });
+    const filed = reduceTree(emptyTree(), { type: 'task.created', taskId: '7', brief: 'b', compiled: null, seq: 1, at: 100 });
+    const started = reduceTree(filed, { type: 'task.started', taskId: '7', workerId: 'w-7', adapter: 'a', cwd: '/x', rulesHash: '', cardHash: '', reason: '', light: false, seq: 2, at: 100 });
+    const verifying = reduceTree(started, { type: 'task.verifying', taskId: '7', checks: ['unit'], seq: 3, at: 200 });
     const running = reduceTree(verifying, live({
       ...boardRow(6, 'running'), ...BOARD_FACTS, lastAction: 'reading src/new.ts', at: 50, updatedAt: 700,
     }));

@@ -16,7 +16,10 @@ export const taskChoices = (s: Session, source: ChoiceSource, command = ''): rea
   Object.values(s.state().tree.tasks).filter((t) => !t.dismissed && (source !== 'room' || openRoom(t)) && (source !== 'queued' || t.row === 'queued') && (source !== 'ready' || t.row === 'done') && offers(command, t))
     .map((t) => ({ value: t.taskId, label: `#${t.taskId} · ${t.name || t.brief}`, description: `${t.state} · ${t.branch}${t.landsOn ? ` → ${t.landsOn}` : ''}` }));
 const localChoices = (s: Session, source: ChoiceSource, command: string): Listed | null => {
-  if (TASK_SOURCES.has(source)) { const listed = taskChoices(s, source, command); return listed.length === 0 ? err(noneOffered(command)) : ok(listed); }
+  if (TASK_SOURCES.has(source)) {
+    const listed = taskChoices(s, source, command), none = listed.length === 0 ? noneOffered(command) : null;
+    return none === null ? ok(listed) : err(none);
+  }
   if (source === 'repo') return ok(s.repos().map((r) => ({ value: r.name, label: r.name, description: `${r.branch} · ${r.repo}${r.attached ? ' · here' : ''}` })));
   const front = frontChoices(s, source);
   return front === null ? null : ok(front);

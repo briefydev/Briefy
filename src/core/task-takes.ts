@@ -20,7 +20,8 @@ const own = (t: TaskFacts): boolean => t.goal === '' && t.branch !== '';
 
 const TAKES: Readonly<Record<string, Takes>> = {
   '/kill': { takes: (t) => !WORK_ENDED.has(t.row), none: 'No task here is still going, so there is nothing to stop.' },
-  '/pause': { takes: (t) => t.room || among('queued', 'running', 'verifying', 'paused', 'blocked')(t), none: 'No task here can be paused: none is queued or running.' },
+  // A typed pause of a paused or blocked row is refused: no worker is running it (`harness/tasks.ts askWorker`).
+  '/pause': { takes: (t) => t.room || among('queued', 'running', 'verifying')(t), none: 'No task here can be paused: none is queued or running.' },
   // Done and merged work is resumed by typing its id; it is not offered (`harness/task-stop.ts resumeTaskRow`).
   '/resume': { takes: among('paused', 'blocked', 'failed', 'dropped'), none: 'No task here is paused, blocked or failed, so there is nothing to resume.' },
   // A finished task takes a message only where its session was kept, which the client cannot see: it is offered.
@@ -39,5 +40,6 @@ const KNOWN: ReadonlySet<string> = new Set(Object.keys(LIFECYCLE.task.moves));
 
 /** Whether `command`'s picker offers this task: every task for a command the table does not name. */
 export const offers = (command: string, t: TaskFacts): boolean => !KNOWN.has(t.row) || (TAKES[command]?.takes(t) ?? true);
-/** What `command`'s picker says when it offers nothing. */
-export const noneOffered = (command: string): string => TAKES[command]?.none ?? 'No task here to choose.';
+/** What `command`'s picker says when it offers nothing; null for a command the table does not name, whose own answer
+ *  to an empty list stands (`engine/command-run.ts choicesMessage`). */
+export const noneOffered = (command: string): string | null => TAKES[command]?.none ?? null;
