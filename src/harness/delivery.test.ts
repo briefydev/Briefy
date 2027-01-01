@@ -1,11 +1,15 @@
 // Front-door E6: what Briefy's own work took to deliver, off the store. The scenario is written out by hand, so every
 // number below is the scenario's, not the code's.
 import { describe, expect, it } from 'vitest';
-import { deliveryLines, deliveryOf, studyGet, unitsOf } from './delivery.js';
+import { deliveryLines, deliveryOf, deliveryText, placesIn, studyGet, unitsOf, type Metrics } from './delivery.js';
 import { freshStore } from './fixture.js';
-import type { Stamped } from '../core/events.js';
+import { stampedSchema, type Stamped } from '../core/events.js';
+import { forRepo } from '../memory/store-repo.js';
+import { idleLine } from './slot-idle.js';
+import { UP } from './up-marks.js';
 
 const HOUR = 3_600_000;
+const isMetrics = (v: unknown): v is Metrics => typeof v === 'object' && v !== null && 'slots' in v && 'reviews' in v;
 const row = (id: string, at: number, o: { readonly mode?: string; readonly reviewOf?: string; readonly goalId?: string } = {}): Parameters<typeof unitsOf>[0][number] => ({ id, at, mode: o.mode ?? 'implement', reviewOf: o.reviewOf ?? null, state: 'done', goalId: o.goalId ?? null });
 const base = { repo: '' } as const;
 const merged = (taskId: string, at: number, seq: number): Stamped => ({ type: 'task.merged', taskId, branch: 'b', files: [], auto: false, at, seq, ...base });
@@ -61,11 +65,37 @@ describe('what Briefy\'s own work took to deliver', () => {
     expect('senders' in counted.touches ? counted.touches.senders : '').toContain('2026-10-27');
     expect(deliveryOf([{ id: '4', filedAt: HOUR, mergedAt: null, dropped: false, touches: 1, machine: 0 }])).toMatchObject({ filed: 1, open: 1, lead: { unavailable: 'nothing landed yet' }, touches: { unavailable: 'nothing landed yet' } });
     const store = freshStore();
-    const get = studyGet(store, '/repo');
+    const get = studyGet({ store, repo: '/repo', places: placesIn(store) });
     const week = await get({ days: 3 }, undefined);
     expect(week.ok ? week.value : week).toMatchObject({ version: 1, repo: '/repo', window: { days: 3 }, delivery: { filed: 0 }, slots: { slotMs: 0 } });
     expect((await get({ days: 0 }, undefined)).ok).toBe(false);
     store.close();
+  });
+
+  // An attached repo's store reads its own repo's events alone, and the daemon's up marks carry none. The daemon was up
+  // for the last 2 h, beating every 10 minutes, with one of its 2 slots taken by repo /b's work the whole time, and no
+  // review place taken of 2: 4 slot-hours up, half free; the other 166 h of the week it was not known up. Read through
+  // /a's view, /study would find the daemon never up and every slot record another repo's.
+  it('counts the daemon’s places in an attached repo off the whole log, in /study and study.get alike', async () => {
+    const shared = freshStore();
+    const since = Date.now() - 2 * HOUR;
+    shared.appendEvent(stampedSchema.parse({ type: 'wip.changed', taken: 1, waiting: 0, limit: 2, reviews: { taken: 0, waiting: 0, limit: 2 }, at: since, seq: 1, repo: '/b' }));
+    for (let beat = 0; beat <= 12; beat += 1) shared.appendEvent(stampedSchema.parse({ type: 'daemon.up', since, at: since + beat * UP.beatMs, seq: 10 + beat, repo: '' }));
+    const view = forRepo(shared, '/a');
+    const d = { store: view, repo: '/a', places: placesIn(shared) };
+    const text = deliveryText(d);
+    expect(text).toContain('slot time, last 7 days: 50% free of 4.0 slot-hours — 0% while work waited, 50% with nothing waiting · 166.0 h the daemon was down or not known up, unavailable');
+    expect(text).toContain('review place time, last 7 days: 100% free of 4.0 slot-hours');
+    expect(deliveryText({ ...d, places: placesIn(view) })).toContain('slot time, last 7 days: unavailable — no time up with a slot record and a cap above 0 · 168.0 h the daemon was down or not known up');
+    const got = await studyGet(d)(undefined, undefined);
+    if (!got.ok || !isMetrics(got.value)) throw new Error('study.get answered no numbers');
+    const { slots, reviews } = got.value;
+    if ('unavailable' in slots || 'unavailable' in reviews) throw new Error('places unavailable');
+    expect(text.split('\n').slice(-2)).toEqual([idleLine(slots, 7, 'slot time'), idleLine(reviews, 7, 'review place time')]);
+    // Only numbers come out of the daemon's door, split by what held the work: no task, repo or name of another.
+    expect(Object.keys(slots).sort()).toEqual(['downMs', 'freeMs', 'noCapMs', 'overMs', 'slotMs', 'unknownMs', 'waitedMs', 'why']);
+    expect(JSON.stringify(got.value)).not.toContain('/b');
+    shared.close();
   });
 
   // A goal is one piece: g1, filed at 1 h, plans tasks 7 and 8 (and a review of 8, #9) and lands by `goal.merged` at

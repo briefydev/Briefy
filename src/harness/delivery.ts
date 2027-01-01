@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { err, ok, type Result } from '../core/result.js';
 import { P50, percentile } from '../core/stats.js';
 import { taking, type Handler } from './taking.js';
-import { goalRows, taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { goalRows, taskRows, type Store } from '../memory/store.js';
 import { laneFor, type Lane } from '../core/semaphore.js';
 import { byMachine } from './front-actions.js';
 import { hours, idleLine, idleOf, type Idle } from './slot-idle.js';
@@ -168,8 +168,9 @@ const READS: readonly string[] = ['task.merged', 'task.dismissed', 'goal.merged'
 /** The slot record and the daemon's up marks (`up-marks.ts`): slot time counts only while the daemon was up. */
 const SLOTS: readonly string[] = ['wip.changed', 'daemon.up'];
 
-/** The daemon's places over the window, every repo's, as one semaphore serves them all: the workers' and the reviews'. */
-const placesOf = (store: Pick<Store, 'recent'>, rows: readonly TaskRow[], from: number, now: number): Pick<Metrics, 'slots' | 'reviews'> => {
+/** **The daemon's places over the window, every repo's**, as one semaphore serves them all, read off its whole log (an
+ *  attachment's store sees only its repo's events; up marks carry none). Only the two lines' numbers come out. */
+export const placesIn = (store: Pick<Store, 'recent' | 'tasks'>) => (from: number, now: number): Pick<Metrics, 'slots' | 'reviews'> => {
   const before = SLOTS.flatMap((type) => [store.recent([type], 1, undefined, { until: from })].flatMap((r) => (r.ok ? r.value : [])));
   const moves = store.recent(SLOTS, READ, undefined, { at: from });
   // The waits, from a window's length before it: a wait opened earlier and still open holds at its start.
@@ -177,7 +178,7 @@ const placesOf = (store: Pick<Store, 'recent'>, rows: readonly TaskRow[], from: 
   const said = [moves, waits].flatMap((r) => (r.ok ? [] : [{ unavailable: r.error.message }]))[0];
   if (said !== undefined) return { slots: said, reviews: said };
   const events = [moves, waits].flatMap((r) => (r.ok ? r.value : []));
-  const reviews = new Set(rows.filter((r) => laneFor(r.mode) === 'review').map((r) => r.id));
+  const reviews = new Set(taskRows(store).filter((r) => laneFor(r.mode) === 'review').map((r) => r.id));
   const of = (lane: Lane): Idle => idleOf(events, { from, to: now }, before, { lane, laneOf: (id) => (reviews.has(id) ? 'review' : 'work') });
   return { slots: of('work'), reviews: of('review') };
 };
@@ -188,7 +189,7 @@ const placesOf = (store: Pick<Store, 'recent'>, rows: readonly TaskRow[], from: 
 const METRICS_VERSION = 1;
 export type Metrics = { readonly version: typeof METRICS_VERSION; readonly repo: string; readonly window: { readonly from: number; readonly to: number; readonly days: number }; readonly delivery: Delivery; readonly slots: Idle | Unavailable; readonly reviews: Idle | Unavailable };
 
-type Read = { readonly store: Pick<Store, 'recent' | 'tasks' | 'goals'>; readonly repo: string };
+type Read = { readonly store: Pick<Store, 'recent' | 'tasks' | 'goals'>; readonly repo: string; readonly places: ReturnType<typeof placesIn> };
 
 /** This repo's own work over the last `days`, and the daemon's slots over the same; or why the store could not say. */
 const metricsOf = (d: Read, o: { readonly now?: number; readonly days?: number } = {}): Result<Metrics, string> => {
@@ -199,7 +200,7 @@ const metricsOf = (d: Read, o: { readonly now?: number; readonly days?: number }
   const from = now - days * DAY_MS;
   const all = taskRows(d.store);
   const filed = goalRows(d.store).filter((g) => g.repo === d.repo);
-  return ok({ version: METRICS_VERSION, repo: d.repo, window: { from, to: now, days }, delivery: deliveryOf(unitsOf(all.filter((r) => r.repo === d.repo), read.value, from, filed)), ...placesOf(d.store, all, from, now) });
+  return ok({ version: METRICS_VERSION, repo: d.repo, window: { from, to: now, days }, delivery: deliveryOf(unitsOf(all.filter((r) => r.repo === d.repo), read.value, from, filed)), ...d.places(from, now) });
 };
 
 /** `/study`'s first lines: the numbers `study.get` answers, in words. */
@@ -216,5 +217,5 @@ const MOST_DAYS = 30;
 const studyParams = z.object({ days: z.number().int().min(1).max(MOST_DAYS).optional() }).optional();
 
 /** `study.get {days?}`: `/study`'s numbers as data for a script — this repo's, over the last `days` (7 unless said). */
-export const studyGet = (store: Read['store'], repo: string): Handler =>
-  taking(studyParams, `study.get needs {days?: a whole number from 1 to ${String(MOST_DAYS)}}`, (p) => metricsOf({ store, repo }, p?.days === undefined ? {} : { days: p.days }));
+export const studyGet = (d: Read): Handler =>
+  taking(studyParams, `study.get needs {days?: a whole number from 1 to ${String(MOST_DAYS)}}`, (p) => metricsOf(d, p?.days === undefined ? {} : { days: p.days }));

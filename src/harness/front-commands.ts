@@ -264,7 +264,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/done': (o, _front, rest) => o.tasks.done(taskWord(rest[0]), o.off),
   // A turn is its number, after the room's task; with none it is the one room open.
   '/turns': (o, _front, rest) => o.tasks.turns(taskWord(rest[0]), rest[1] ?? ''),
-  '/study': (o) => studyText({ store: o.store, repo: o.repo }),
+  '/study': (o) => studyText({ store: o.store, repo: o.repo, places: o.elsewhere.places }),
   '/failures': (o, _front, rest) => (rest[0] === 'days' ? failuresByDay(o.store, o.repo, Date.now()) : rest[0] === 'sizes' ? sizesText(taskRows(o.store), o.repo) : failuresText(taskRows(o.store), o.repo)),
   '/undo': (o, _front, rest) => o.tasks.undo(taskWord(rest[0]), rest[1] ?? ''),
   '/again': (o, _front, rest) => o.tasks.again(rest[0] ?? '', taskWord(rest[1]), rest[2] ?? '', o.asPerson),

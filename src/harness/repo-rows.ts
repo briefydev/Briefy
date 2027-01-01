@@ -17,6 +17,7 @@ import type { Store } from '../memory/store.js';
 import type { Config } from '../core/config.js';
 import { heldCheckouts, type Held } from './repo-holdings.js';
 import { chatStart } from './chat-start.js';
+import { placesIn } from './delivery.js';
 
 /** One repo's crew at a glance: how many tasks sit in each column (a card that is up counts under the state it
  *  interrupted — the asker does not know tasks), and whether a client is attached to it now. */
@@ -60,6 +61,8 @@ export type Elsewhere = {
   readonly held: () => readonly Held[];
   /** Where a folder's conversation starts now (task row 104): what leaving writes into `repo.left`, for `^Z`. */
   readonly chatFrom: (repo: string) => number;
+  /** The daemon's places over a window, every repo's as one semaphore serves them all: what `/study` counts slot time by. */
+  readonly places: ReturnType<typeof placesIn>;
 };
 
 /** The shared store and the live config, which is everything these answers are made of. `home` is only ever
@@ -90,6 +93,7 @@ export const createElsewhere = (d: ElsewhereDeps): Elsewhere => ({
   held: () => heldCheckouts(d.store),
   chatted: () => chattedIn(d),
   chatFrom: (repo) => chatStart(d.store, repoKey(repo)),
+  places: placesIn(d.store),
 });
 
 /** How many of the newest chat lines the folders are read off: weeks of use, in one bounded read. */

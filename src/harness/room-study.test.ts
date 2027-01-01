@@ -8,6 +8,7 @@ import { stampedSchema, type EventBus, type Stamped } from '../core/events.js';
 import { bootHarness } from './fixture.js';
 import { createRoomMarks, grantTake, roundClosed, streakOf, studyText, takesItself, type Earned } from './room-study.js';
 import { UP } from './up-marks.js';
+import { placesIn } from './delivery.js';
 
 const MINUTE = ROOM_AUTONOMY.minuteMs;
 const YES = 'yes, small clean ones';
@@ -103,7 +104,7 @@ describe('/study', () => {
     w.bus.emit({ type: 'wip.changed', taken: 1, waiting: 0, limit: 2, reviews: { taken: 0, waiting: 0, limit: 2 } });
     const since = Date.now() - 2 * 60 * MINUTE;
     for (let beat = 0; beat <= 12; beat += 1) w.store.appendEvent(stampedSchema.parse({ type: 'daemon.up', since, at: since + beat * UP.beatMs, seq: 1000 + beat, repo: '' }));
-    const text = studyText(w);
+    const text = studyText({ ...w, places: placesIn(w.store) });
     expect(text).toContain('slot time, last 7 days: 50% free of 4.0 slot-hours — 0% while work waited, 50% with nothing waiting · 166.0 h the daemon was down or not known up, unavailable');
     expect(text).toContain('review place time, last 7 days: 100% free of 4.0 slot-hours — 0% while work waited, 100% with nothing waiting · 166.0 h');
     expect(text).toContain('agents: 2 merged — 2 by your card, 0 taken by themselves');
@@ -112,6 +113,7 @@ describe('/study', () => {
   });
 
   it('says how to start when nothing merged yet', () => {
-    expect(studyText(world('no'))).toContain('no agent’s work merged yet');
+    const w = world('no');
+    expect(studyText({ ...w, places: placesIn(w.store) })).toContain('no agent’s work merged yet');
   });
 });
