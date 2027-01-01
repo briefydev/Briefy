@@ -98,3 +98,13 @@ export const pausedByUser = (store: Pauses, id: string, doors: { readonly pause:
   const kept = store.updateTask(id, { heldBy: 'user' });
   return kept.ok ? paused : err(`${paused.value}, but Briefy could not keep it as your pause: ${kept.error.message}`);
 };
+
+/** The stop generation a resume is about to clear on this row, or none where it holds no stop. */
+export const stopToClear = (row: { readonly stopReason?: string | undefined; readonly stopRevision?: number | undefined }): number | undefined =>
+  (row.stopReason ?? '') === '' ? undefined : (row.stopRevision ?? 0);
+/** Whether the row stands as the resume that cleared stop generation `cleared` left it: the next generation, no stop since. */
+export const clearedBy = (row: { readonly stopReason?: string | undefined; readonly stopRevision?: number | undefined }, cleared: number | undefined): boolean =>
+  cleared !== undefined && (row.stopRevision ?? 0) === cleared + 1 && (row.stopReason ?? '') === '';
+/** The same, and still queued: that resume's move is the one move, and nothing since took the row out of the queue. */
+export const queuedByClear = (row: { readonly state: string; readonly stopReason?: string | undefined; readonly stopRevision?: number | undefined } | undefined, cleared: number | undefined): boolean =>
+  row !== undefined && clearedBy(row, cleared) && row.state === 'queued';

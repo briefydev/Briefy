@@ -2,7 +2,7 @@
 import { stopWords } from '../core/words.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import type { Store, TaskRow } from '../memory/store.js'; import { refusedResume } from '../memory/held.js'; import type { OwnerResume } from '../tools/types.js';
+import type { Store, TaskRow } from '../memory/store.js'; import { clearedBy, refusedResume } from '../memory/held.js'; import type { OwnerResume } from '../tools/types.js';
 import { TERMINAL } from './landing.js';
 import { moveTask } from './task-row.js';
 
@@ -55,15 +55,15 @@ const resumableStop = (store: Read, id: string, permittedRevision?: number): Res
   return ok(read.value);
 };
 
-/** Ordinary recovery cannot clear stop. The user-facing resume supplies the exact generation it saw. */
+/** Ordinary recovery cannot clear stop. The user-facing resume supplies the exact generation it saw; a row its own clear left, one generation on, is moved only where something since took it out of the queue. */
 export const resumeTaskRow = (o: Writes, id: string, permittedRevision?: number, expectedRevision?: number): Result<void, Error> => {
   const read = resumableStop(o.store, id, permittedRevision);
   if (!read.ok) return read;
   const row = read.value, revision = row.stopRevision ?? 0;
+  if (clearedBy(row, permittedRevision)) return row.state === 'queued' ? ok(undefined) : resumeTaskRow(o, id, undefined, revision);
   const saved = moveTask(o, { id, expectedStopRevision: permittedRevision ?? expectedRevision ?? revision }, { state: 'queued', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked', 'done', 'failed', 'dropped', 'merged'], lastAction: '', ...(permittedRevision === undefined ? {} : { stopReason: '', stopRevision: revision + 1 }) }, { type: 'task.resumed' });
-  if (!saved.ok) return saved;
-  if (permittedRevision !== undefined) failed.get(o.store.close)?.delete(id);
-  return ok(undefined);
+  if (saved.ok) failed.get(o.store.close)?.delete(id);
+  return saved;
 };
 
 /** Only the existing user-facing command/RPC door may supply a stop generation to clear. */
@@ -82,7 +82,6 @@ export const finishTaskStop = (saved: Result<void, Error>, stop: () => Result<st
   if (!saved.ok) return err(saved.error.message);
   return stopped.ok ? stopped.value : err(stopped.error.message);
 };
-
 
 /** Stop clearance and the lift of the user's pause in one admission; the lift first, as the store keeps a held row still. */
 const resumeAuthority = (o: Writes & { readonly store: Store }, row: TaskRow, ownerResume?: OwnerResume): Result<TaskRow, string> => {

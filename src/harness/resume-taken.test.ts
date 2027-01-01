@@ -3,6 +3,7 @@ import { answerLease, answerRunner, switchesOnMove } from './model-fixture.js';
 import { emptyReport } from '../workers/report.js';
 import { resumeControls } from './reopen.js';
 import { taskIn } from '../memory/store.js';
+import { requestTaskStop } from './task-stop.js';
 import { fakeDone } from './completion-fixture.js';
 // A resume taken (row 41, 2026-10-01). `/resume N` wrote nothing on the row until a worker started — a slot, a compile
 // and a boot later — so the board, every client and the one wait `briefy say --wait` and `briefy mcp` share read the
@@ -176,6 +177,20 @@ describe('a resume taken (row 41)', () => {
     const r = await b.front.run('/resume 1');
     expect(r.ok ? r.value.filed : r.error).toEqual(['1']);
     await over;
+    await b.stop();
+  });
+
+  // One resume is one move: lifting the user's stop queues the row, and the runner's own requeue does not move it again.
+  it.each(['their /resume', 'their yes on the card', 'a pause alone'] as const)('says task.resumed once for %s', async (door) => {
+    const { b, seen, over } = await stopped('paused');
+    const before = taskIn(b.store, '1');
+    if (before === undefined) throw new Error('no task 1');
+    if (door !== 'a pause alone') expect(requestTaskStop({ store: b.store, bus: b.bus }, before, 'stopped from the board').ok).toBe(true);
+    const row = taskIn(b.store, '1');
+    const authority = door === 'their yes on the card' ? { stop: row?.stopRevision ?? 0, hold: row?.heldRevision ?? 0 } : true;
+    expect((await b.tasks.resume('1', '', undefined, authority)).ok).toBe(true);
+    await over;
+    expect(seen.filter((e) => e.type === 'task.resumed' && e.taskId === '1')).toHaveLength(1);
     await b.stop();
   });
 
