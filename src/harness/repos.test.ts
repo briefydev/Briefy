@@ -23,6 +23,7 @@ import { scheduleCommand } from './every.js';
 import { forRepo } from '../memory/store-repo.js';
 import * as bootDeps from './boot.js';
 import * as logDeps from '../core/log.js';
+import * as repoDeps from '../core/repo.js';
 import * as checkpointDeps from './checkpoints.js';
 import { openStore } from '../memory/store.js';
 import { ownedAttachment, ownsWork } from './work-owner.js';
@@ -1025,11 +1026,33 @@ describe('an attachment nobody uses', () => {
     });
   });
 
+  /** A second folder attached, then released on its own clock; `first` runs between the two. */
+  const releasedNear = async (i: Idling, first: (near: string) => Promise<void> = () => Promise.resolve()): Promise<string> => {
+    const near = await rootOf(madeRepo()), held = await attachedTo(i.stood, near);
+    await first(near);
+    i.runOut();
+    await vi.waitFor(() => { expect(foldersOf(i)).not.toContain(held.folder); });
+    return near;
+  };
+
+  // The disk is looked at before the lists are read: a folder released while the look is out is asleep by then.
+  it('counts a folder released while it looks at the disk', async () => {
+    await letGo(async (i) => {
+      const look = Promise.withResolvers<boolean>();
+      let asked = Promise.resolve(0);
+      await releasedNear(i, async (near) => {
+        await scheduling([{ folder: near, when: halfADayOff(), line: 'the nightly line', last: 0 }]);
+        vi.spyOn(repoDeps, 'goneFromDisk').mockImplementation(() => look.promise);
+        asked = i.stood.repos.scheduled(1000);
+      });
+      look.resolve(false);
+      expect(await asked).toBe(1);
+    });
+  });
+
   it('still counts a released folder that is there beside one that is gone', async () => {
     await letGo(async (i, overdue) => {
-      const near = await rootOf(madeRepo()), held = await attachedTo(i.stood, near);
-      i.runOut();
-      await vi.waitFor(() => { expect(foldersOf(i)).not.toContain(held.folder); });
+      const near = await releasedNear(i);
       rmSync(i.other, { recursive: true });
       await scheduling([overdue, { ...overdue, folder: near }]);
       expect(await i.stood.repos.scheduled(1000)).toBe(1);

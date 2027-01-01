@@ -396,10 +396,10 @@ export const createRepos = (o: ReposOptions): Repos => {
     of: (repo) => attached.get(repo) ?? (repo === '' ? first : null),
     offer: o.shared.offer,
     prepare: o.shared.prepare,
-    // A released folder gone from disk holds nothing: its wake is asked again, and it holds once it is back.
+    // A released folder gone from disk holds nothing. Waits before lists: one released meanwhile counts as there.
     scheduled: async (afterMs) => {
-      const there = (await Promise.all([...asleep].map(async (f) => ((await goneFromDisk(f)) ? [] : [f])))).flat();
-      return dueWithin(((await schedulesKept())?.running ?? []).filter((s) => [...attached.keys(), ...there, ...[...attached.keys()].map((k) => bootedIn.get(k) ?? k)].some((k) => sameKey(k, s.folder))), afterMs, Date.now());
+      const [kept, gone] = await Promise.all([schedulesKept(), Promise.all([...asleep].map(async (f) => ((await goneFromDisk(f)) ? [f] : [])))]);
+      return dueWithin((kept?.running ?? []).filter((s) => [...attached.keys(), ...[...asleep].filter((f) => !gone.flat().includes(f)), ...[...attached.keys()].map((k) => bootedIn.get(k) ?? k)].some((k) => sameKey(k, s.folder))), afterMs, Date.now());
     },
     all: () => [...attached.values()], moving: () => [...[...attaching].map(([ends, at]) => ({ at, ends })), ...[...stopping].map(([at, { done: ends }]) => ({ at, ends }))],
     release,
