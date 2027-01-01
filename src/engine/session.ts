@@ -217,6 +217,8 @@ export const createSession = (props: ClientProps, size: Size): Session => {
    *  prose off the edge. */
   // The cockpit bleeds to both edges, so the rows it plans are the terminal's own columns.
   const drawCols = (): number => st.size.cols;
+  /** The rows of conversation the dock has: what a statement at its end fits itself to (`statement-fit.ts`). */
+  const talkRoom = (): number => talkRowsAt(dockRowsOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui }));
   const width = (): number => Math.max(1, planCols() - MARGIN);
   const dockRows = (): number => dockRowsIn(frame());
 
@@ -236,12 +238,11 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     const offer = st.ui.dial || (st.ui.picking && st.extra.fronts !== null) ? [] : offers();
     const shown = offerShown({ ui: st.ui, focus: d.focus, busy: st.screen.busy, popup: d.popup, chips: offer, editor: st.editor });
     // The chips are part of the key (T19 row 2): a task landing changes what the latest reply offers.
-    const next = { screen: st.screen, width: talkCols(dockFieldOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), reveal: st.motion.reveal, flow: flowOf(), theme: st.theme, alive: alive(), room: talkRowsAt(dockRowsOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), live: `${liveKeyOf({ lines: st.screen.lines, now: st.now, watched: st.watched, tree: st.tree })}|${outKeyOf(st.screen, st.now)}|${offer.map((chip) => chip.key + chip.line).join('|')}|${String(shown.on)}|${String(shown.letters)}|${String(shown.numbers)}|${welcome.key}`, folds: st.ui.callFolds, peeks: st.extra.peeks, images: st.images };
+    const next = { screen: st.screen, width: talkCols(dockFieldOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), reveal: st.motion.reveal, flow: flowOf(), theme: st.theme, alive: alive(), room: talkRoom(), open: st.ui.details, live: `${liveKeyOf({ lines: st.screen.lines, now: st.now, watched: st.watched, tree: st.tree })}|${outKeyOf(st.screen, st.now)}|${offer.map((chip) => chip.key + chip.line).join('|')}|${String(shown.on)}|${String(shown.letters)}|${String(shown.numbers)}|${welcome.key}`, folds: st.ui.callFolds, peeks: st.extra.peeks, images: st.images };
     if (!sameFields(paneFor, next)) {
       // A room just moved to has no wrap of its own to compare with.
-      const was = paneFor === null ? { ...paneTalk, value: [] } : paneTalk;
       // A `path:line` links to the file only where the file is on this machine (`briefy --host`: it is not).
-      paneTalk = rewrapped(was, withDue(() => transcriptRows(st.screen, Math.max(1, next.width), welcome.lines, { look: look(), images: next.images, titled: (id) => titleOf(id, { tasks: st.tree.tasks, goals: st.screen.names }), reveal: st.motion.reveal, flow: next.flow, live: liveRowsOf({ ...st, questions: st.screen.questions }), ...(props.there === undefined ? { repoPath: st.attached.folder } : {}), offer, offerOn: shown.on, offerLetters: shown.letters, offerNumbers: shown.numbers, folds: st.ui.callFolds, peeks: st.extra.peeks, now: st.now, alive: next.alive, elsewhere: elsewhereOf(st.tree), reviewing: reviewingOf(st.tree), room: next.room })));
+      paneTalk = rewrapped(paneFor === null ? { ...paneTalk, value: [] } : paneTalk, withDue(() => transcriptRows(st.screen, Math.max(1, next.width), welcome.lines, { look: look(), images: next.images, titled: (id) => titleOf(id, { tasks: st.tree.tasks, goals: st.screen.names }), reveal: st.motion.reveal, flow: next.flow, live: liveRowsOf({ ...st, questions: st.screen.questions }), ...(props.there === undefined ? { repoPath: st.attached.folder } : {}), offer, offerOn: shown.on, offerLetters: shown.letters, offerNumbers: shown.numbers, folds: st.ui.callFolds, peeks: st.extra.peeks, now: st.now, alive: next.alive, elsewhere: elsewhereOf(st.tree), reviewing: reviewingOf(st.tree), room: next.room, details: next.open })));
       paneFor = next;
     } else clockDue(paneTalk.asked);
     return paneTalk.value;
@@ -348,7 +349,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
       cwd: basename(st.attached.folder),
       repoPath: st.attached.folder, ...(props.there === undefined ? {} : { elsewhere: true }),
       live: liveInput(tick),
-      conversation: { screen: st.screen, loginPick: st.ui.loginPick, width: width(), now: st.now, turnStartedAt: st.extra.turnStartedAt, queue: st.extra.queue.map((q) => q.text), waiting: st.extra.waiting, sent: st.extra.sent, welcome: welcomeNow(d).lines, look: look(), alive: alive(), estimate: estimateOf(st), cardHidden: st.ui.cardHidden },
+      conversation: { screen: st.screen, loginPick: st.ui.loginPick, width: width(), now: st.now, turnStartedAt: st.extra.turnStartedAt, queue: st.extra.queue.map((q) => q.text), waiting: st.extra.waiting, sent: st.extra.sent, welcome: welcomeNow(d).lines, look: look(), alive: alive(), estimate: estimateOf(st), cardHidden: st.ui.cardHidden, room: talkRoom() },
       wrapped: d.wrapped,
       talk: paneLines(welcomeNow(d), d), talkRetired: paneTalk.retired,
       ui: st.ui,

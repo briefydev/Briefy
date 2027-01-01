@@ -12,7 +12,7 @@ import type { Fault } from '../../core/fault.js';
 import { faultOf } from '../../harness/fault.js';
 import { wrapHung } from '../markdown.js';
 import { cellsWide } from '../paint/lay.js';
-import { moreCells } from './parts.js';
+import { GLYPHS, moreCells } from './parts.js';
 import { bold, c, owned, p, row, widthOf, type Cell, type Ink, type Row, type RowHit } from '../paint/model.js';
 import { GLYPH } from '../../core/glyphs.js';
 import { edgeAt, FOOT, GLASS_SIDE, LINE_SIDE as LEFT, LINE_SIDE as RIGHT, RIM } from './glass.js';
@@ -63,7 +63,7 @@ const kept = (lines: readonly string[], rows: number): Kept => (lines.length <= 
 const linesOf = (text: string, width: number, rows: number): Kept => (text === '' ? { lines: [], hidden: 0 } : kept(wrapHung(text, Math.max(1, width)).map((l) => l.trimEnd()), rows));
 
 const under = (): Cell => p(' '.repeat(UNDER));
-const foldRows = (k: Kept): Rows => (k.hidden === 0 ? [] : [[under(), ...moreCells(k.hidden)]]);
+const foldRows = (k: Kept): Rows => (k.hidden === 0 ? [] : [[under(), ...moreCells(k.hidden, `${GLYPHS.fold} ctrl+o`)]]);
 
 /** A card's rows, and whether any part of it folded lines away behind `+N ▸`. */
 type Laid = { readonly rows: Rows; readonly folded: boolean };
@@ -95,12 +95,12 @@ const faultIn = (message: string, made: Fault | undefined): Fault => {
 /** `corner`: the short form the dock's corner draws; `whole`: every line, for a reading with no fold to press (the
  *  transcript) or a fold pressed open; `times`: the same failure said again while it stood, as the corner counts it
  *  (`dock-above.ts counted`); `fault`: what its maker said of it (`core/fault.ts`), where it said anything. */
-type CardOptions = { readonly corner?: boolean; readonly whole?: boolean; readonly times?: number; readonly fault?: Fault | undefined };
+type CardOptions = { readonly corner?: boolean; readonly whole?: boolean; readonly times?: number; readonly fault?: Fault | undefined; /** Each part kept to the corner's rows, at the card's own width. */ readonly tight?: boolean };
 
 /** **The card**, `room - MARGIN` columns: the conversation's always, the corner's at most. */
 const laidCard = (message: string, room: number, o: CardOptions): Laid => {
   const f = faultIn(message, o.fault);
-  const fit = o.whole === true ? WHOLE : o.corner === true ? CORNER : f.whole === true ? WHOLE : KEPT;
+  const fit = o.whole === true ? WHOLE : o.corner === true || o.tight === true ? CORNER : f.whole === true ? WHOLE : KEPT;
   const times = (o.times ?? 1) > 1 ? `  ×${String(o.times)}` : '';
   const most = room - MARGIN;
   if (most < NARROWEST) return wordRows(f, room - UNDER, { fit, times });
@@ -134,13 +134,14 @@ const taskHit = (cells: readonly Cell[], task: string | undefined): RowHit | nul
  *  Where it folds anything, every row is the fold's press — a call's hit, keyed by `id`, as slice 4's `+N ▸` under a
  *  call is (`tool-rows.ts under`) — so the press that opens it shuts it again (`engine/presses.ts foldCall`, R7). A card
  *  that folds nothing has nothing to press. A failed task's card (`task`) keeps the task's own press on its title. */
-export const faultRows = (message: string, room: number, fold: { readonly id: string; readonly open: boolean; readonly task?: string; readonly fault?: Fault }): readonly Row[] => {
-  const shut = laidCard(message, room, { fault: fold.fault });
+export const faultRows = (message: string, room: number, fold: { readonly id: string; readonly open: boolean; readonly task?: string; readonly fault?: Fault; /** The rows the chat has: a card taller keeps each part to fewer. */ readonly rows?: number | undefined }): readonly Row[] => {
+  const kept = laidCard(message, room, { fault: fold.fault });
+  const shut = fold.rows !== undefined && kept.rows.length > fold.rows ? laidCard(message, room, { fault: fold.fault, tight: true }) : kept;
   const drawn = fold.open ? laidCard(message, room, { whole: true, fault: fold.fault }) : shut;
   const hit: RowHit = { kind: 'call', id: fold.id, open: fold.open };
   return drawn.rows.map((cells) => {
     const named = taskHit(cells, fold.task) ?? (shut.folded ? hit : null);
-    return named === null ? row('base', cells) : owned(row('base', cells), named);
+    return { ...(named === null ? row('base', cells) : owned(row('base', cells), named)), role: 'plain' as const };
   });
 };
 

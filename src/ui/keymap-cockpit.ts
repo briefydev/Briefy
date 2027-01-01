@@ -15,7 +15,7 @@ import { keysCall } from '../core/rpc.js';
 import { shut } from './capsule.js';
 import { inDirection } from './screens/cockpit-panes.js';
 import { layout, type Rect, type Rects } from './screens/layout.js';
-import { boardFits, boardTabOf, closePane, DIFF_PANE, DOCK_PANE, drawnTree, focusPane, foldDock, gotoTab, newTab, nextRegion, pinnedNext, resize, scrolled, selectTab, sizedOf, split, stepTab, swapDir, tabOf, workerInFront, workerOfTab, zoom, zoomDock, type Cockpit, type DiffPin, type PaneRoom } from './cockpit-tree.js';
+import { boardFits, boardTabOf, closePane, DIFF_PANE, DOCK_PANE, drawnTree, focusPane, foldDock, gotoTab, newTab, nextRegion, pinnedNext, resize, scrolled, shownBack, selectTab, sizedOf, split, stepTab, swapDir, tabOf, workerInFront, workerOfTab, zoom, zoomDock, type Cockpit, type DiffPin, type PaneRoom } from './cockpit-tree.js';
 import { paneRects } from './screens/cockpit-panes.js';
 import { keyBytes } from './key-bytes.js';
 import { LEAVE } from './keymap-config.js';
@@ -137,12 +137,16 @@ export const keysOpened = (ui: Pick<Ui, 'cockpit' | 'selected'> & Partial<Pick<U
 /** The two letters that mean something on an empty draft and nothing else: `?` opens the keys, and `y` copies
  *  the pane's selection (T18 row 7) — vim's own word for it, on a key the composer has no other use for while
  *  it is empty. Null for every other key, which the draft takes. */
-export const emptyDraftKey = (c: Pick<KeyContext, 'input' | 'key' | 'editor' | 'ui' | 'focus' | 'busy' | 'popup' | 'chips'>): Command[] | null => {
+export const emptyDraftKey = (c: Pick<KeyContext, 'input' | 'key' | 'editor' | 'ui' | 'focus' | 'busy' | 'popup' | 'chips' | 'panes'>): Command[] | null => {
   if (c.editor.text !== '' || c.key.ctrl || c.key.meta) return null;
   if (c.input === '?') return [keysOpened(c.ui, c.focus)];
   if (c.input === 'y' && c.ui.selection !== null) return [{ type: 'copy-selection' }];
-  return chipKey(c) ?? decisionKey(c);
+  return inView(c, chipKey(c) ?? decisionKey(c));
 };
+
+/** An option scrolled out of sight is never taken: the press brings the offer into view, and the next one takes it. */
+const inView = (c: Pick<KeyContext, 'ui' | 'panes'>, taken: Command[] | null): Command[] | null =>
+  taken === null || c.panes[DOCK_PANE]?.keys !== false ? taken : [patch({ cockpit: shownBack(c.ui.cockpit, DOCK_PANE, 0, c.panes[DOCK_PANE]) })];
 
 /** Whether the keys are in the dock rather than in a pane of the tab's tree. */
 const onDock = (c: Cockpit): boolean => tabOf(c).focused === DOCK_PANE;

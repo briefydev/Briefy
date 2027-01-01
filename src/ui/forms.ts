@@ -138,18 +138,23 @@ const NO_BLOCKERS = 'no blockers';
 
 /** The review pair's second row: the verdict, under the `⏺ review #23 → #26` that `review.priced` drew. */
 const reviewed = (e: Extract<Stamped, { type: 'task.reviewed' }>): Pair =>
-  ({ ...pair({ ...reviewRow(e), verb: 'review', task: e.taskId, result: verdictSaid(e), right: e.adapter }), ...(verdictClear(e) ? { clear: true as const } : {}) });
+  ({ ...pair({ ...reviewRow(e), verb: 'review', task: e.taskId, result: verdictSaid(e), right: e.adapter }), ...(verdictClear(e) ? { clear: true as const } : {}), ...unaskedOf(e) });
+/** The change nobody asked for as a part of its own, and the verdict without it, for a card that folds them apart. */
+const unaskedOf = (e: Extract<Stamped, { type: 'task.reviewed' }>): { readonly unasked?: { readonly said: string; readonly rest: string } } => {
+  const said = unaskedSaid(e.findings, e.taskId);
+  return said === '' ? {} : { unasked: { said, rest: verdictSaid(e, { unasked: false }) } };
+};
 
 /** Nothing in the review's way, and all of it read: what its sign says. */
 export const verdictClear = (e: Pick<Extract<Stamped, { type: 'task.reviewed' }>, 'blocking' | 'blockers' | 'findings' | 'unread'>): boolean => blockingOf(e) === 0 && e.unread === undefined;
 
 /** **A review's verdict in the words every surface says it in** — the review row, the decision to merge
  *  (`offer-card.ts`) and `/report`'s **Review** (walk 2, 2026-11-28): read off the reviewer's own `task.reviewed`. */
-export const verdictSaid = (e: Pick<Extract<Stamped, { type: 'task.reviewed' }>, 'taskId' | 'blocking' | 'blockers' | 'findings' | 'fixTaskId' | 'inSession' | 'unread'>): string => {
+export const verdictSaid = (e: Pick<Extract<Stamped, { type: 'task.reviewed' }>, 'taskId' | 'blocking' | 'blockers' | 'findings' | 'fixTaskId' | 'inSession' | 'unread'>, o: { readonly unasked: boolean } = { unasked: true }): string => {
   // The blocking set, not the fix-task count: a `must-fix` the reviewer raised stands in the way whether or not
   // a fix task took it, and this row said `no blockers` over four of them (T57 row 1).
   const blocking = blockingOf(e);
-  const nits = notesLeft(e.findings, blocking), unasked = unaskedSaid(e.findings, e.taskId);
+  const nits = notesLeft(e.findings, blocking), unasked = o.unasked ? unaskedSaid(e.findings, e.taskId) : '';
   // Only claim a fix is coming when one was actually filed: the round is spent after the first (R29). Where they go back
   // into the writer's own session (`inSession`, the sixth walk, 2026-11-29) no fix task is filed and none is yours, and
   // the session's own line says where they went (`fix-line.ts fixInSession`): said here too, it was said twice.

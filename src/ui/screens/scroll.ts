@@ -22,6 +22,8 @@ const backMax = (v: Pick<View, 'total' | 'shown'>): number => Math.max(0, v.tota
  *  place of its own is drawn from — the board, while its list follows its lit row — so the first notch moves on
  *  from the picture on screen and not from the region's opening position. */
 export type Room = Pick<View, 'total' | 'shown'> & {
+  /** The dock: every option of its open offer is on screen. */
+  readonly keys?: boolean;
   readonly wide?: number;
   readonly from?: number;
 };
