@@ -33,7 +33,8 @@ const unread = (why: Unread | Unknown, brief: string): string => {
 };
 /** Whether a review was wanted and did not come whole, by why none came: the rest are decisions that none was needed. */ const WANTED: Readonly<Record<Unread, boolean>> = { waived: false, off: false, unchanged: false, quiet: false, kind: false, unread: true };
 const RETURN = '^A a';
-const NO_CHANGE_READ = 'nothing read this: there was no change to review';
+// Reached only where git could not say what the branch holds, so it is not known clean and always asks.
+const NO_CHANGE_READ = 'nothing read this: its review found no change, and git could not say what its branch holds';
 
 export type VerdictDeps = {
   readonly d: DoneDeps;
@@ -91,7 +92,7 @@ export const roomVerdicts = (o: VerdictDeps): Verdicts => {
     if (e.type === 'task.reviewed') carded(e.taskId, { by: e.adapter, findings: e.findings, blocking: blockingOf(e), found: e.found, unread: e.unread });
     else if (e.type === 'task.unreviewed') carded(e.taskId, { none: unread(e.why, o.rowOf(e.taskId)?.brief ?? ''), wanted: isUnknown(e.why) || WANTED[e.why] });
     // A word on the reviewed task came first and carded it; this cards only a room that got none.
-    else if (e.type === 'task.failed') carded(o.rowOf(e.taskId)?.reviewOf ?? '', e.noChanges === true ? { none: NO_CHANGE_READ, wanted: false } : { none: `the review did not finish: ${e.message}`, wanted: true });
+    else if (e.type === 'task.failed') carded(o.rowOf(e.taskId)?.reviewOf ?? '', e.noChanges === true ? { none: NO_CHANGE_READ, wanted: true } : { none: `the review did not finish: ${e.message}`, wanted: true });
   });
   return { done, card, close };
 };
