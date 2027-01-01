@@ -12,7 +12,7 @@ import { forRepo, keptHere, toldFor, onlyWork } from './store-repo.js';
 import { saidHere } from './store-memories.js';
 import { taskStore } from './store-tasks.js';
 import { SCOPES } from './store-events.js';
-import { createBus, type Stamped } from '../core/events.js';
+import { createBus, stampedSchema, type Stamped } from '../core/events.js';
 import type { Result } from '../core/result.js';
 import { boardHandlers } from '../harness/board-list.js';
 
@@ -729,5 +729,90 @@ describe('the store showing one piece of work alone', () => {
     expect([shown.tasks(), shown.goals(), shown.goalTasks(goal), shown.events(mine, 9), shown.events(other, 9), shown.recent(['task.failed', 'turn.started'], 9)].map(count)).toEqual([1, 0, 0, 1, 0, 1]);
     expect([shown.task(mine), shown.task(other), shown.goal(goal)].map((r) => r.ok && r.value !== null)).toEqual([true, false, false]);
     whole.close();
+  });
+  // The filter the view had, asked of every event of the whole log: the task an event names decides, or its goal where it
+  // names no task. Each read through the view must be exactly that, cut to the limit after it, never before.
+  const before = (of: (id: string) => boolean) => (e: Stamped): boolean => { const id = ('taskId' in e ? e.taskId : undefined) ?? ('goalId' in e ? e.goalId : undefined); return typeof id === 'string' && of(id); };
+  const filed = (made: Result<string, Error>): string => { if (!made.ok) throw made.error; return made.value; };
+  const values = <T>(read: Result<T, Error>): T => { if (!read.ok) throw read.error; return read.value; };
+  const LOG = 400;
+
+  // Tasks 1–6 and goals g1, g2: the person's are 2 and g1. Their two events come first, then 300 of other work's, a goal
+  // event naming only g1, one naming g2 with the person's task 2 (the task decides: kept), one naming g1 with task 3 (not
+  // kept), chat lines naming no work, and events of a task id no row holds.
+  it('reads exactly the events the old filter kept from the whole log, with the limit after the filter', () => {
+    const store = freshStore();
+    const tasks = [1, 2, 3, 4, 5, 6].map(() => filed(store.addTask('work', 'implement')));
+    const [g1, g2] = [filed(store.addGoal('a goal')), filed(store.addGoal('another goal'))];
+    const [, two, three] = tasks;
+    if (two === undefined || three === undefined) throw new Error('no tasks');
+    const mine = new Set([two, g1]);
+    let asked = 0;
+    const of = (id: string): boolean => { asked += 1; return mine.has(id); };
+    let seq = 0;
+    const put = (e: Record<string, unknown>): void => { seq += 1; store.appendEvent(stampedSchema.parse({ ...e, seq, at: seq })); };
+    put({ type: 'task.failed', taskId: two, message: 'first' });
+    put({ type: 'goal.merged', goalId: g1, branch: 'goal/g1' });
+    for (let i = 0; i < 300; i += 1) put({ type: 'task.failed', taskId: tasks[(i % 4) + 2], message: `other ${String(i)}` });
+    put({ type: 'goal.waiting', goalId: g2, taskId: two, reason: 'r', words: 'w' });
+    put({ type: 'goal.waiting', goalId: g1, taskId: three, reason: 'r', words: 'w' });
+    put({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'words' });
+    put({ type: 'task.failed', taskId: 'ghost', message: 'no row' });
+    const shown = onlyWork(store, of);
+    const TYPES = ['task.failed', 'goal.merged', 'goal.waiting', 'turn.started'];
+    // Both roads: a read that came back short (400 of 306 events, g1's 2, t1's 1) or dropped nothing (the oldest 2) is
+    // whole as filtered; the newest 5 and 1, the oldest 2 from seq 2 and the 5 before 100 came back full and lost rows,
+    // and are read again with the ids; a caller's own `about` is asked of alone.
+    const asks: readonly { readonly limit: number; readonly from?: Parameters<Store['recent']>[3] }[] = [
+      { limit: 5 }, { limit: 1 }, { limit: LOG }, { limit: 2, from: { order: 'oldest' } }, { limit: 2, from: { seq: 2, order: 'oldest' } },
+      { limit: 5, from: { until: 100 } }, { limit: 5, from: { goalId: g1 } }, { limit: 5, from: { about: [two, three] } }, { limit: 5, from: { turns: ['t1'] } },
+    ];
+    const expected = ({ limit, from }: (typeof asks)[number]): readonly number[] => {
+      const { about, ...window } = from ?? {};
+      const kept = values(store.recent(TYPES, LOG, undefined, window)).filter(before(of)).filter((e) => about === undefined || before((id) => about.includes(id))(e));
+      return (from?.order === 'oldest' ? kept.slice(0, limit) : kept.slice(-limit)).map((e) => e.seq);
+    };
+    const got = asks.map((a) => values(shown.recent(TYPES, a.limit, undefined, a.from)).map((e) => e.seq));
+    expect(got).toEqual(asks.map(expected));
+    // Written out for the newest five: task 2's first event, g1's merge, and task 2 beside g2 — behind 300 others.
+    expect(got[0]).toEqual([1, 2, 303]);
+    // `of` is asked no more than once an id: 7 ids in the 306 rows of a short read (tasks 2–6, g1, the ghost), 2 in a
+    // full read that dropped none, and in the newest 5 the 4 ids read (task 6, 2, 3, the ghost), then tasks 1, 4, 5 and
+    // both goals: 9, once each.
+    const countOf = (limit: number, from?: Parameters<Store['recent']>[3]): number => { asked = 0; shown.recent(TYPES, limit, undefined, from); return asked; };
+    expect([countOf(LOG), countOf(2, { order: 'oldest' }), countOf(5)]).toEqual([7, 2, 9]);
+    // A row that stops being theirs during the turn is gone from the next read, and one that becomes theirs is in it.
+    mine.delete(two);
+    mine.add(three);
+    expect(values(shown.recent(TYPES, 5, undefined)).map((e) => e.seq)).toEqual(expected({ limit: 5 }));
+    // No work of theirs at all reads nothing, never every event.
+    mine.clear();
+    expect(values(shown.recent(TYPES, LOG, undefined))).toEqual([]);
+  });
+
+  it('holds a list of a thousand ids and more in one read', () => {
+    const store = freshStore();
+    const ids = Array.from({ length: 1200 }, () => filed(store.addTask('work', 'implement')));
+    ids.forEach((taskId, i) => { store.appendEvent({ type: 'task.failed', taskId, message: 'm', seq: i + 1, at: i + 1 }); });
+    expect(values(onlyWork(store, () => true).recent(['task.failed'], 2000, undefined)).length).toBe(1200);
+  });
+
+  // Sixty tasks in a repo, the person's the 3rd and the 57th: a page of one was cut first, then filtered, so the first
+  // page came back empty with a next page promised.
+  it('pages only their tasks, a full page each, with no next after the last', () => {
+    const store = freshStore();
+    const ids = Array.from({ length: 60 }, () => filed(store.addTask('work', 'implement')));
+    for (const id of ids) store.updateTask(id, { repo: A });
+    const theirs = new Set([ids[2], ids[56]]);
+    let asked = 0;
+    const shown = onlyWork(forRepo(store, A), (id) => { asked += 1; return theirs.has(id); });
+    const first = values(shown.tasksIn(A, { limit: 1 }));
+    // The first page held the 1st task, not theirs, with more after it: the 60 rows are asked once each.
+    expect(asked).toBe(60);
+    const second = values(shown.tasksIn(A, { limit: 1, after: first.next ?? undefined }));
+    expect([first.rows.map((r) => r.id), first.next === null, second.rows.map((r) => r.id), second.next]).toEqual([[ids[2]], false, [ids[56]], null]);
+    expect(values(shown.tasksIn(A, { limit: 50, ids: [ids[56] ?? '', ids[0] ?? ''] })).rows.map((r) => r.id)).toEqual([ids[56]]);
+    theirs.clear();
+    expect(values(shown.tasksIn(A))).toEqual({ rows: [], next: null });
   });
 });

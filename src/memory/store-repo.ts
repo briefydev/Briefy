@@ -3,8 +3,8 @@
 // everywhere; v15 stamps them once — with the single repo the store served, or with none when it served several
 // and nothing could honestly say whose they were — so nothing is shown to an attachment it has nothing to do
 // with, and nothing is guessed either (§13).
-import { mapOk, ok, type Result } from '../core/result.js';
 import type { Stamped } from '../core/events.js';
+import { mapOk, ok, type Result } from '../core/result.js';
 import type { Memory, Store } from './store.js';
 import type { FlowRow } from './store-flows.js';
 import { saidHere } from './store-memories.js';
@@ -84,22 +84,64 @@ export const forRepo = (store: Store, repo: string, stamp: string = repo, mayOpe
   };
 };
 
+/** `of`, asked once an id within one read: a goal's part reads its goal and every task of it to answer. */
+const askedOnce = (of: (id: string) => boolean): ((id: string) => boolean) => {
+  const said = new Map<string, boolean>();
+  return (id) => {
+    const known = said.get(id);
+    if (known !== undefined) return known;
+    const now = of(id);
+    said.set(id, now);
+    return now;
+  };
+};
+/** The work an event is about: the task it names, or its goal where it names no task. */
+const namedBy = (e: Stamped): unknown => ('taskId' in e ? e.taskId : undefined) ?? ('goalId' in e ? e.goalId : undefined);
+const idsOf = <T extends { readonly id: string }>(rows: Result<readonly T[], Error>, mine: (id: string) => boolean): Result<readonly string[], Error> => (rows.ok ? ok(rows.value.map((r) => r.id).filter(mine)) : rows);
+
 /** **The same store, showing only the work `of` says yes to**: its rows, and the events about it. What a turn the chat takes
- *  by itself for the person reads (`harness/front.ts`), by whichever tool or command. */
+ *  by itself for the person reads (`harness/front.ts`), by whichever tool or command. `of` says yes only to rows this
+ *  store shows, as a row it cannot read leads back to nobody.
+ *
+ *  A read is filtered as it comes back. Only a read that came back full and lost rows to the filter can have missed older
+ *  ones: that read is made again with the ids of their work in it, before its limit. `of` is asked at each read, so a row
+ *  that stops being theirs during a turn is gone from the next one. */
 export const onlyWork = (store: Store, of: (id: string) => boolean): Store => {
   const some = <T extends { readonly id: string }>(rows: Result<readonly T[], Error>): Result<readonly T[], Error> => (rows.ok ? ok(rows.value.filter((r) => of(r.id))) : rows);
-  const about = (e: Stamped): boolean => { const id = ('taskId' in e ? e.taskId : undefined) ?? ('goalId' in e ? e.goalId : undefined); return typeof id === 'string' && of(id); };
+  const recent: Store['recent'] = (types, limit, repo, from = {}) => {
+    const mine = askedOnce(of);
+    if (from.about !== undefined) return store.recent(types, limit, repo, { ...from, about: from.about.filter(mine) });
+    const read = store.recent(types, limit, repo, from);
+    if (!read.ok) return read;
+    const kept = read.value.filter((e) => { const id = namedBy(e); return typeof id === 'string' && mine(id); });
+    if (read.value.length < limit || kept.length === read.value.length) return ok(kept);
+    const tasks = idsOf(store.tasks(), mine), goals = idsOf(store.goals(), mine);
+    if (!tasks.ok) return tasks;
+    return goals.ok ? store.recent(types, limit, repo, { ...from, about: [...tasks.value, ...goals.value] }) : goals;
+  };
+  const tasksIn: Store['tasksIn'] = (repo, page = {}) => {
+    const mine = askedOnce(of);
+    if (page.ids !== undefined) return store.tasksIn(repo, { ...page, ids: page.ids.filter(mine) });
+    const read = store.tasksIn(repo, page);
+    if (!read.ok) return read;
+    const rows = read.value.rows.filter((r) => mine(r.id));
+    if (read.value.next === null || rows.length === read.value.rows.length) return ok({ ...read.value, rows });
+    // The rows from this page on, asked once each, and the page read again with those that are theirs.
+    const rest = store.tasksIn(repo, { after: page.after }), ids = idsOf(rest.ok ? ok(rest.value.rows) : rest, mine);
+    return ids.ok ? store.tasksIn(repo, { ...page, ids: ids.value }) : ids;
+  };
   return {
     ...store,
+    workOnly: true,
     tasks: () => some(store.tasks()),
-    tasksIn: (repo, page) => { const read = store.tasksIn(repo, page); return read.ok ? ok({ ...read.value, rows: read.value.rows.filter((r) => of(r.id)) }) : read; },
+    tasksIn,
     goalTasks: (goalId) => some(store.goalTasks(goalId)),
     goals: () => some(store.goals()),
     task: (id) => (of(id) ? store.task(id) : ok(null)),
     goal: (id) => (of(id) ? store.goal(id) : ok(null)),
     goalDone: (goalId) => (of(goalId) ? store.goalDone(goalId) : ok(null)),
     events: (id, ...how) => (of(id) ? store.events(id, ...how) : ok([])),
-    recent: (...asked) => { const read = store.recent(...asked); return read.ok ? ok(read.value.filter(about)) : read; },
+    recent,
   };
 };
 

@@ -384,5 +384,8 @@ export type EventWindow = {
    *  project made or set up for it (`made.key`, `setup.line`), and its undo (`line`). Like `kind`, for a read a person
    *  asks for. */
   readonly line?: string;
+  /** Only events about this work, applied before the limit: the task an event names, or its goal where it names no
+   *  task. An empty list reads nothing. */
+  readonly about?: readonly string[];
   readonly order?: 'oldest' | 'newest';
 };
