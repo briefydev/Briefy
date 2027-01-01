@@ -20,12 +20,15 @@ import type { Guess } from './fix-guess.js';
 import { reviewOut } from './screens/board-waits.js';
 import { noMergeToOffer } from '../core/board-row.js';
 import { madeAsk, madeIn, type MadeHeld } from '../core/made.js';
+import { heldWhy } from './confirm.js';
 import type { NewsAbout } from '../core/events.js';
 
 export type Chip = {
   readonly key: string;
   readonly label: string;
   readonly line: string;
+  /** Why the work waits on you, as the daemon said it (`confirm.ts heldWhy`): said on the card the chip asks. */
+  readonly why?: string;
   /** The reply that offers it, by its line's `seq`: what Esc puts away (`ui.offerShut`). Unset off the latest reply. */
   readonly at?: number;
 };
@@ -38,7 +41,7 @@ export type OfferInput = {
   /** Where `said` is the daemon's news: what each of its lines is about, as the daemon sent it (`turn.started.news`). */
   readonly news?: readonly NewsAbout[];
   /** The board's rows, as the tree holds them: the state decides the chip. */
-  readonly tasks: readonly { readonly taskId: string; readonly state: string; readonly paused: boolean; /** The branch it lands on (task row 123), '' or absent where not said. */ readonly landsOn?: string; /** The goal it belongs to, which lands it; '' or absent for a task of its own. */ readonly goal?: string; /** What its review counted (`board-row.ts rowReview`); absent where none read it. */ readonly review?: { readonly blocking: number; readonly other: number }; /** The fix task its review filed (`task.reviewed` `fixTaskId`): its findings are that task's now. */ readonly fixedBy?: string; /** The mode it was filed in ('' unknown), and the files its branch changed: together, whether it has anything to merge (`board-row.ts noMergeToOffer`). */ readonly mode?: string; readonly change?: { readonly files: number }; /** It changed nothing (`board-row.ts`): there is nothing in it to merge or to read. */ readonly unchanged?: true | undefined; /** **Its take, as you are asked it**, where it made a file (`core/made.ts madeAsk`): `Your film is ready — … Keep it as final?`. */ readonly ask?: string; /** Its review is out now (`stage` `review`, as the sidebar reads it): what it finds is not in yet. */ readonly reviewing?: boolean; /** No plain resume carries it on (`words.ts resumeHold`). */ readonly held?: boolean; /** A stop you made (`words.ts stoppedByYou`): no resume is offered under it. */ readonly stopped?: boolean; /** A fix bringing the landing branch into it is on its way (`harness/land-fix.ts`): that task lands both. */ readonly carried?: true }[];
+  readonly tasks: readonly { readonly taskId: string; readonly state: string; readonly paused: boolean; /** The branch it lands on (task row 123), '' or absent where not said. */ readonly landsOn?: string; /** The goal it belongs to, which lands it; '' or absent for a task of its own. */ readonly goal?: string; /** What its review counted (`board-row.ts rowReview`); absent where none read it. */ readonly review?: { readonly blocking: number; readonly other: number }; /** The fix task its review filed (`task.reviewed` `fixTaskId`): its findings are that task's now. */ readonly fixedBy?: string; /** The mode it was filed in ('' unknown), and the files its branch changed: together, whether it has anything to merge (`board-row.ts noMergeToOffer`). */ readonly mode?: string; readonly change?: { readonly files: number }; /** It changed nothing (`board-row.ts`): there is nothing in it to merge or to read. */ readonly unchanged?: true | undefined; /** **Its take, as you are asked it**, where it made a file (`core/made.ts madeAsk`): `Your film is ready — … Keep it as final?`. */ readonly ask?: string; /** Its review is out now (`stage` `review`, as the sidebar reads it): what it finds is not in yet. */ readonly reviewing?: boolean; /** No plain resume carries it on (`words.ts resumeHold`). */ readonly held?: boolean; /** A stop you made (`words.ts stoppedByYou`): no resume is offered under it. */ readonly stopped?: boolean; /** The fix on its way that brings the landing branch into it and lands both (`harness/land-fix.ts`). */ readonly carrier?: Carrier; /** Its last merge met a conflict naming paths. */ readonly conflicted?: true; /** Why full-auto did not take it, as the daemon said it. */ readonly notTaken?: string }[];
   readonly selected: string | null;
   /** The reply is memory's answer (`state.ts memoryTurn`): its `#13` is a kept line's number, never a task's. */
   readonly memory?: boolean;
@@ -104,7 +107,7 @@ export const forTask = (id: string, row: OfferInput['tasks'][number]): readonly 
   // A goal's task lands with its goal, never by itself. Where it lands, on the chip that lands it: `Merge into main?
   // [m]`. Nor is work merged that lands elsewhere — a plan, a review (`board-waits.ts landsElsewhere`, the board's own
   // rule) — or work whose review is still out.
-  if (row.state === 'done') return merges(row) ? [{ key: 'm', label: row.landsOn === undefined || row.landsOn === '' ? 'Merge?' : `Merge into ${row.landsOn}?`, line: `/merge ${id}` }, ...diff] : diff;
+  if (row.state === 'done') return [...saidWhy(merges(row) ? [{ key: 'm', label: mergeLabel(row), line: `/merge ${id}` }] : carrierChips(row), row.notTaken), ...diff];
   // `state === 'paused'` is the task itself stopped — a restart's rows, and a pause you took — and carries on
   // with the same line as a failed one (the drive's row 3).
   if (row.state === 'failed' || row.state === 'paused') return resumeOf(id, row, diff);
@@ -116,16 +119,30 @@ export const forTask = (id: string, row: OfferInput['tasks'][number]): readonly 
   return [];
 };
 
-type Merging = Pick<OfferInput['tasks'][number], 'state' | 'goal' | 'mode' | 'change' | 'reviewing' | 'unchanged' | 'carried'>;
+type Merging = Pick<OfferInput['tasks'][number], 'state' | 'goal' | 'mode' | 'change' | 'reviewing' | 'unchanged' | 'carrier' | 'conflicted' | 'notTaken'>;
 const inGoal = (row: Pick<Merging, 'goal'>): boolean => (row.goal ?? '') !== '';
-/** Whether finished work is yours to merge now: your own change, not a goal's part, with no review still out on it and no
- *  fix on its way that lands it (its merge refused it, and `/merge` would again). */
-const merges = (row: Omit<Merging, 'state'>): boolean => !inGoal(row) && !noMergeToOffer(row) && row.reviewing !== true && row.carried !== true;
-/** States a fix is over in: merged with its work, or ended without it. */
+/** Whether `/merge` would land it: not while a fix from its refused merge is on its way to land both, nor after a conflict
+ *  the daemon said why of, which `/merge` meets again. A conflict with no reason read keeps the merge: unknown is as ever. */
+const mergeable = (row: Omit<Merging, 'state'>): boolean => row.carrier === undefined && (row.conflicted !== true || (row.notTaken ?? '') === '');
+/** Whether finished work is yours to merge now: your own change, not a goal's part, with no review still out on it. */
+const merges = (row: Omit<Merging, 'state'>): boolean => !inGoal(row) && !noMergeToOffer(row) && row.reviewing !== true && mergeable(row);
+const mergeLabel = (row: Pick<OfferInput['tasks'][number], 'landsOn'>, id = ''): string => `Merge${id === '' ? '' : ` #${id}`}${row.landsOn === undefined || row.landsOn === '' ? '' : ` into ${row.landsOn}`}?`;
+/** The fix's own move in the refused work's place: its merge once it is done, its report while it is still going. */
+const carrierChips = (row: Pick<OfferInput['tasks'][number], 'carrier' | 'landsOn' | 'goal'>): readonly Chip[] => {
+  if (row.carrier === undefined || inGoal(row)) return [];
+  const { id, done } = row.carrier;
+  return [done ? { key: 'm', label: mergeLabel(row, id), line: `/merge ${id}` } : { key: 'o', label: `Report of #${id}?`, line: `/report ${id}` }];
+};
+const saidWhy = (chips: readonly Chip[], why: string | undefined): readonly Chip[] => (why === undefined || why === '' ? chips : chips.map((c, i) => (i === 0 ? { ...c, why } : c)));
+/** A fix filed from a refused merge of the work (`harness/land-fix.ts`): ends merged with it, or without it. */
+export type Carrier = { readonly id: string; readonly done: boolean };
 const FIX_OVER: ReadonlySet<string> = new Set(['merged', 'failed', 'blocked']);
-/** Whether a fix filed from a refused merge of `taskId` is on its way (`harness/land-fix.ts onItsWay`). */
-export const carriedIn = (tasks: Readonly<Record<string, { readonly state: string; readonly origin?: { readonly kind: string; readonly ref?: string | undefined } | undefined }>>, taskId: string): boolean =>
-  Object.values(tasks).some((t) => t.origin?.kind === 'land' && t.origin.ref === taskId && !FIX_OVER.has(t.state));
+type Filed = Readonly<Record<string, { readonly state: string; readonly origin?: { readonly kind: string; readonly ref?: string | undefined } | undefined }>>;
+/** The fix of `taskId` still able to land it: queued, going, waiting on you or done and not merged (`land-fix.ts onItsWay`). */
+export const carrierIn = (tasks: Filed, taskId: string): Carrier | undefined => {
+  const [id, fix] = Object.entries(tasks).find(([, t]) => t.origin?.kind === 'land' && t.origin.ref === taskId && !FIX_OVER.has(t.state)) ?? [];
+  return id === undefined || fix === undefined ? undefined : { id, done: fix.state === 'done' };
+};
 /** **Whether a merge is the next move on this work**: the chip's rule (`forTask`), which the report's footer keeps too
  *  (`opened-wire.ts`) — a merged task's report offered "m merge it" (the fifth walk, 2026-11-29). */
 export const waitsOnMerge = (row: Merging): boolean => row.state === 'done' && merges(row);
@@ -172,15 +189,23 @@ export const offersOf = (i: OfferInput): readonly Chip[] => {
   return oneKeyEach(about.flatMap((id) => offersFor(i, id).map((chip) => named(id, chip)))).filter((chip) => chip.line !== asked);
 };
 
-/** `carried` where the row says so (a board row, read alone) or a fix of it is on its way in `tasks`. */
-const carriedOf = (tasks: Parameters<typeof carriedIn>[0] & Readonly<Record<string, { readonly carried?: true }>>, taskId: string): { readonly carried?: true } =>
-  (tasks[taskId]?.carried === true || carriedIn(tasks, taskId) ? { carried: true } : {});
+type Landing = Filed & Readonly<Record<string, { readonly carrier?: Carrier; readonly conflicted?: true | undefined; readonly lastAction?: string }>>;
+/** The fix on its way that lands the work, and its conflict: off the whole tree, or as a board row read alone brings them. */
+export const landingFacts = (tasks: Landing, taskId: string): Pick<OfferInput['tasks'][number], 'carrier' | 'conflicted'> => {
+  const t = tasks[taskId], carrier = t?.carrier ?? carrierIn(tasks, taskId);
+  return { ...(carrier === undefined ? {} : { carrier }), ...(t?.conflicted === true ? { conflicted: true } : {}) };
+};
+/** What stands between the work and its merge, and why full-auto did not take it. */
+const mergeFacts = (tasks: Landing, taskId: string): Pick<OfferInput['tasks'][number], 'carrier' | 'conflicted' | 'notTaken'> => {
+  const why = heldWhy({ lastAction: tasks[taskId]?.lastAction ?? '' });
+  return { ...landingFacts(tasks, taskId), ...(why === '' ? {} : { notTaken: why }) };
+};
 /** A task as the chips read it: its state, and whether a card is holding its clock. */
-export const offerRow = (tree: { readonly tasks: Readonly<Record<string, Pick<TaskNode, 'state' | 'paused' | 'landsOn' | 'goal' | 'review' | 'mode' | 'stage' | 'summary'> & Partial<Pick<TaskNode, 'fixedBy' | 'change' | 'unchanged' | 'origin'>> & { readonly carried?: true }>> }, taskId: string, made?: MadeHeld): OfferInput['tasks'][number] => {
+export const offerRow = (tree: { readonly tasks: Readonly<Record<string, Pick<TaskNode, 'state' | 'paused' | 'landsOn' | 'goal' | 'review' | 'mode' | 'stage' | 'summary'> & Partial<Pick<TaskNode, 'fixedBy' | 'change' | 'unchanged' | 'origin' | 'conflicted' | 'lastAction'>> & { readonly carrier?: Carrier }>> }, taskId: string, made?: MadeHeld): OfferInput['tasks'][number] => {
   const t = tree.tasks[taskId];
   if (t === undefined) return { taskId, state: '', paused: false, landsOn: '', goal: '' };
   const ask = madeAsk(madeIn(made, taskId));
-  return { taskId, state: t.state, paused: t.paused.open > 0, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...(t.change === undefined ? {} : { change: t.change }), unchanged: t.unchanged, reviewing: reviewOut(t), ...carriedOf(tree.tasks, taskId), ...(t.state === 'failed' && stoppedByYou(t.summary) ? { stopped: true } : {}), ...(t.review?.state === 'reviewed' ? { review: t.review } : {}), ...(t.fixedBy === undefined ? {} : { fixedBy: t.fixedBy }), ...(ask === null ? {} : { ask }) };
+  return { taskId, state: t.state, paused: t.paused.open > 0, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...(t.change === undefined ? {} : { change: t.change }), unchanged: t.unchanged, reviewing: reviewOut(t), ...mergeFacts(tree.tasks, taskId), ...(t.state === 'failed' && stoppedByYou(t.summary) ? { stopped: true } : {}), ...(t.review?.state === 'reviewed' ? { review: t.review } : {}), ...(t.fixedBy === undefined ? {} : { fixedBy: t.fixedBy }), ...(ask === null ? {} : { ask }) };
 };
 
 /** What the daemon's news that asked was about, as it sent it: nothing for a line of yours. */

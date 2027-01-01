@@ -74,7 +74,7 @@ export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 're
   readonly state: TaskState;
   readonly workers: readonly string[];
   /** `fixedBy`: the fix task its latest review filed, '' where it filed none (`task.reviewed` `fixTaskId`). */
-  readonly summary: string; readonly fixedBy?: string;
+  readonly summary: string; readonly fixedBy?: string; /** Its last merge met a conflict naming paths (`merge.conflicted`), until new work of its is done. */ readonly conflicted?: true | undefined;
   readonly startedAt: number;
   readonly endedAt: number | null;
   /** What was injected, so "which rules did this run with" is one glance (pain 10): short rules/card hashes. */
@@ -281,7 +281,7 @@ const ended = (t: Tree, e: Extract<TaskEvent, { type: 'task.done' | 'task.failed
   // client that replayed the event and the one that only read the board say the same thing. Its worker is done
   // with it, not failed by it.
   // A finish from before the merge the row already holds stays merged (`tree-board.ts doneState`).
-  const task = e.type === 'task.done' ? withTask(t, e.taskId, { state: doneState(t.tasks[e.taskId], e.at), summary: e.summary, endedAt: e.at, branch: e.branch, reviewOf: e.reviewOf, lastAction: '', stage: '', checks: [] }) : e.type === 'task.paused' ? withTask(t, e.taskId, { state: 'paused', summary: pausedSummary(e), endedAt: e.at, lastAction: pausedSummary(e), stage: '', checks: [] }) : withTask(t, e.taskId, { state: 'failed', summary: e.message, endedAt: e.at, lastAction: '', stage: '', checks: [] });
+  const task = e.type === 'task.done' ? withTask(t, e.taskId, { state: doneState(t.tasks[e.taskId], e.at), summary: e.summary, endedAt: e.at, branch: e.branch, reviewOf: e.reviewOf, lastAction: '', conflicted: undefined, stage: '', checks: [] }) : e.type === 'task.paused' ? withTask(t, e.taskId, { state: 'paused', summary: pausedSummary(e), endedAt: e.at, lastAction: pausedSummary(e), stage: '', checks: [] }) : withTask(t, e.taskId, { state: 'failed', summary: e.message, endedAt: e.at, lastAction: '', stage: '', checks: [] });
   const state = e.type === 'task.failed' ? 'failed' : 'done';
   // Whatever it was holding is over with the task: a `resuming` left on a failed row read as a live one (R20 review).
   const closed = last === '' ? task : withWorker(task, last, { state, held: '', running: 0 }, e.at);
@@ -502,7 +502,7 @@ const rowed = (t: Tree, { taskId, row }: Extract<Stamped, { type: 'task.row' }>)
   return withTask(t, taskId, row === null ? { dismissed: true } : livePatch(was, row));
 };
 
-const reduceRest = (t: Tree, e: Stamped): Tree => (e.type === 'task.row' ? rowed(t, e) : isHeldEvent(e) ? reduceHeld(t, e) : t);
+const reduceRest = (t: Tree, e: Stamped): Tree => (e.type === 'task.row' ? rowed(t, e) : e.type === 'merge.conflicted' ? withTask(t, e.workId, { conflicted: e.files.length > 0 ? true : undefined }) : isHeldEvent(e) ? reduceHeld(t, e) : t);
 
 const reduced = (t: Tree, e: Stamped): Tree => {
   // An approved plan is what tells the tree which tasks belong together (A1).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carriedIn, forTask, guessOf, offerRow, offersOf } from './offer.js';
+import { carrierIn, forTask, guessOf, landingFacts, offerRow, offersOf, type Chip } from './offer.js';
 import { knownIn } from './derive.js';
 import { decisionOf } from './screens/offer-card.js';
 import type { Keyed } from './state.js';
@@ -229,23 +229,62 @@ describe('work whose request mentions a pull request', () => {
   });
 });
 
-// A merge refused by a conflict files a fix that lands both: `/merge` on the refused task would only be refused again.
-describe('work a fix from its refused merge carries', () => {
-  const rowOf = (state: 'done' | 'running' | 'merged' | 'failed', origin?: { readonly kind: 'land'; readonly ref: string }): Parameters<typeof offerRow>[0]['tasks'][string] =>
-    ({ state, summary: '', paused: { open: 0, since: null, ms: 0 }, landsOn: 'main', goal: '', mode: 'implement', stage: '', ...(origin === undefined ? {} : { origin }) });
-  const linesWith = (fix: 'done' | 'running' | 'merged' | 'failed'): readonly string[] => {
-    const tree = { tasks: { 3: rowOf('done'), 10: rowOf(fix, { kind: 'land', ref: '3' }) } };
-    return offersOf({ reply: 'task #3 is ready', said: '', tasks: [offerRow(tree, '3')], selected: '3' }).map((c) => c.line);
-  };
+// What a finished task offers, state by state, against what would really land it: `/merge` on a conflict is refused again,
+// a fix that lands both takes its place, and why full-auto held work back is said on the card in the daemon's words.
+describe('the merge a finished task offers, and why it waits', () => {
+  type Row = Parameters<typeof offerRow>[0]['tasks'][string];
+  const PAUSED = { open: 0, since: null, ms: 0 };
+  const task = (state: Row['state'], more: Partial<Row> = {}): Row => ({ state, summary: '', paused: PAUSED, landsOn: 'main', goal: '', mode: 'implement', stage: '', ...more });
+  const fix = (state: Row['state']): Row => task(state, { origin: { kind: 'land', ref: '3' } });
+  const CONFLICT = 'not taken — task #3 did not merge — it conflicts with main in README.md · task #10 brings main into it and keeps both sides — /merge 10 lands both once it is checked and reviewed';
+  const YOURS = 'not taken — task #3 did not merge — it conflicts with main in README.md · it is yours: `git merge feat/three` in your checkout and keep both sides — /diff 3 reads it';
+  const UNREAD = 'not taken — not reviewed: the reviewer could not read book.xlsx';
+  const DIRTY = 'not taken — forecast/ is uncommitted in your checkout · Briefy tries the merge again by itself once your changes are committed';
+  const why = (said: string): string => said.slice('not taken — '.length);
+  const TABLE: readonly (readonly [string, Readonly<Record<string, Row>>, readonly string[], string | undefined])[] = [
+    ['1 review still out', { 3: task('done', { stage: 'review' }) }, ['/review 3'], undefined],
+    ['2 reviewed, full-auto about to merge', { 3: task('done') }, ['/merge 3', '/review 3'], undefined],
+    ['3 conflict, its fix still going', { 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('running') }, ['/report 10', '/review 3'], why(CONFLICT)],
+    ['3 conflict, its fix waiting on you', { 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('paused') }, ['/report 10', '/review 3'], why(CONFLICT)],
+    ['3 conflict, its fix done', { 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('done') }, ['/merge 10', '/review 3'], why(CONFLICT)],
+    ['4 conflict, yours', { 3: task('done', { conflicted: true, lastAction: YOURS }) }, ['/review 3'], why(YOURS)],
+    ['4 conflict, its fix failed', { 3: task('done', { conflicted: true, lastAction: YOURS }), 10: fix('failed') }, ['/review 3'], why(YOURS)],
+    ['5 review unread', { 3: task('done', { lastAction: UNREAD }) }, ['/merge 3', '/review 3'], why(UNREAD)],
+    ['5 checkout not clean', { 3: task('done', { lastAction: DIRTY }) }, ['/merge 3', '/review 3'], why(DIRTY)],
+    ['6 must-fix, its fix filed', { 3: task('done', { fixedBy: '9', lastAction: UNREAD }) }, ['/merge 3', '/review 3'], why(UNREAD)],
+    ['7 manual, nothing held', { 3: task('done') }, ['/merge 3', '/review 3'], undefined],
+    ['8 conflict with no reason read', { 3: task('done', { conflicted: true }) }, ['/merge 3', '/review 3'], undefined],
+    ['merged, by hand or not', { 3: task('merged') }, ['/report 3'], undefined],
+  ];
+  const offered = (tasks: Readonly<Record<string, Row>>): readonly Chip[] => forTask('3', offerRow({ tasks }, '3'));
 
-  it('offers no merge while the fix is on its way, and offers it again once the fix ended without it', () => {
-    expect([linesWith('running'), linesWith('done')].flat()).not.toContain('/merge 3');
-    expect(linesWith('failed')).toContain('/merge 3');
+  it.each(TABLE)('%s', (_state, tasks, lines, reason) => {
+    const chips = offered(tasks);
+    expect(chips.map((c) => c.line)).toEqual(lines);
+    expect(chips.find((c) => c.why !== undefined)?.why).toBe(reason);
   });
 
-  it('is the same on a board row read alone, which carries the fact', () => {
-    expect(forTask('3', offerRow({ tasks: { 3: { ...rowOf('done'), carried: true } } }, '3')).map((c) => c.line)).not.toContain('/merge 3');
-    expect(carriedIn({ 3: rowOf('done'), 10: rowOf('merged', { kind: 'land', ref: '3' }) }, '3')).toBe(false);
+  // The offer reads no profile: each row stands on every dial. Only a review still out, whose verdict brings the card, and
+  // merged work offer no way on.
+  it('always leaves finished, unmerged work a way on screen to land it', () => {
+    for (const [state, tasks] of TABLE.filter(([, t]) => t[3]?.state === 'done' && t[3].stage !== 'review')) {
+      const chips = offered(tasks);
+      expect(chips.some((c) => c.line.startsWith('/merge ') || c.why !== undefined), state).toBe(true);
+    }
+  });
+
+  it('puts the keep card’s question on the same rule, with the reason on it', () => {
+    const ask = 'Your workbook is ready — saved as a draft: Exports/Drafts/plan.xlsx. Keep it as final?';
+    const row = { ...offerRow({ tasks: { 3: task('done', { lastAction: DIRTY }) } }, '3'), ask };
+    const keep = offersOf({ reply: 'task #3 is ready', said: '', tasks: [row], selected: '3' }).find((c) => c.line === '/merge 3');
+    expect([keep?.label, keep?.why]).toEqual([ask, why(DIRTY)]);
+    const carried = { ...offerRow({ tasks: { 3: task('done', { conflicted: true, lastAction: CONFLICT }), 10: fix('running') } }, '3'), ask };
+    expect(offersOf({ reply: 'task #3 is ready', said: '', tasks: [carried], selected: '3' }).map((c) => c.line)).not.toContain('/merge 3');
+  });
+
+  it('brings the fix and the conflict to a board row read alone', () => {
+    expect(landingFacts({ 3: task('done', { conflicted: true }), 10: fix('done') }, '3')).toEqual({ carrier: { id: '10', done: true }, conflicted: true });
+    expect(carrierIn({ 3: task('done'), 10: fix('merged') }, '3')).toBeUndefined();
   });
 });
 

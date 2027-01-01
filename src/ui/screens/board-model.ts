@@ -8,7 +8,7 @@
 import { columnOf } from '../../core/board.js';
 import { followsItsWork, landsElsewhere, nothingOfYours, readyKind, reviewOut, waitsOn } from './board-waits.js';
 import { executionFor } from '../verification.js';
-import { carriedIn, forTask, offerRow, type Chip } from '../offer.js';
+import { forTask, landingFacts, offerRow, type Carrier, type Chip } from '../offer.js';
 import { heldDue } from '../paint/living.js';
 import { c, widthOf, type Cell, type Ink } from '../paint/model.js';
 import { BOARD_PANE, DIFF_PANE, tabOf } from '../cockpit-tree.js';
@@ -190,7 +190,7 @@ const worded = (input: RowInput): Pick<BoardRow, 'word' | 'reasoned' | 'wordDue'
 };
 
 type RowInput = {
-  readonly task: InspectorTask & Pick<TaskNode, 'brief' | 'state' | 'summary' | 'lastAction' | 'wait' | 'stage' | 'checks' | 'landsOn' | 'goal' | 'review' | 'mode' | 'change'> & { readonly carried?: true };
+  readonly task: InspectorTask & Pick<TaskNode, 'brief' | 'state' | 'summary' | 'lastAction' | 'wait' | 'stage' | 'checks' | 'landsOn' | 'goal' | 'review' | 'mode' | 'change'> & Partial<Pick<TaskNode, 'conflicted'>> & { readonly carrier?: Carrier };
   readonly inspector: InspectorInput;
   readonly kind: Kind;
   readonly placement: Pick<BoardRow, 'section' | 'kind' | 'loud'>;
@@ -228,7 +228,7 @@ const rowInput = (f: FrameInput, t: TaskNode, kind: Kind, w: WorkerNode | undefi
   const worker = w ?? lastWorkerOf(f.live.tree, t.taskId) ?? undefined, facts = boardFacts(f, t, kind);
   return {
     task: { taskId: t.taskId, startedAt: t.startedAt, endedAt: t.endedAt, paused: t.paused, inQueue: t.inQueue,
-      brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, wait: t.wait, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...whereSaid(t), ...(carriedIn(f.live.tree.tasks, t.taskId) ? { carried: true as const } : {}) },
+      brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, wait: t.wait, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...whereSaid(t), ...landingFacts(f.live.tree.tasks, t.taskId) },
     inspector: inspectorInput(f, t, worker), kind, placement: placement(t, kind), facts,
     // Your name, then what you asked; unnamed, its title (`work-title.ts boardTitle`).
     title: boardTitle(t.taskId, { tasks: f.live.tree.tasks, goals: f.conversation.screen.names }), word: facts.redOnMerge === true ? 'merge red' : wordText(t, kind, worker),

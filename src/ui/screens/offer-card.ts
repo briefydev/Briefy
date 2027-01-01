@@ -106,6 +106,8 @@ const decisionRows = (d: NonNullable<ReturnType<typeof decisionOf>>, o: { readon
     row('base', [lead(), c('plan', '─'.repeat(room))]),
     ...wrapRuns([bold(c('plan', titleOf(d.question)))], room).map((cells) => row('base', [lead(), ...cells])),
     ...(o.facts.length === 0 ? [] : wrapRuns(o.facts.flatMap((part, i) => i === 0 ? part : [c('t4', FACT_GAP), ...part]), room).map((cells) => row('base', [lead(), ...cells]))),
+    // Why it waits on you, whole and in the daemon's words: the way to land it where the merge is not offered.
+    ...(d.question.why === undefined ? [] : wrapRuns([c('t3', d.question.why)], room).map((cells) => row('base', [lead(), ...cells]))),
     row('base', []),
     ...laid.flatMap((x, i) => optionRows(x, i, { column: Math.min(column, fit + GAP), fit })),
     ...legendRows(legendOf(d.options, on), { room, numbers: o.numbers }),

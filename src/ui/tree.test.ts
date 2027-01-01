@@ -19,6 +19,15 @@ import { BOARD_FACTS, boardRow } from '../evals/board-fixture.js';
 const filedTree = (...ids: readonly string[]): Tree => ids.map((taskId): Stamped => ({ type: 'task.created', taskId, brief: '', compiled: null, seq: 0, at: 0, repo: '' })).reduce(reduceTree, emptyTree());
 
 describe('tree reducer', () => {
+  // A conflict naming paths is what `/merge` meets again; one naming none is not read, and new work of the task clears it.
+  it('keeps a merge’s conflict on its task until new work of it is done', () => {
+    const conflicted = (files: readonly string[]) => (t: Tree): Tree => reduceTree(t, { type: 'merge.conflicted', workId: '3', into: 'main', files: [...files], tip: 'a', from: 'b', seq: 2, at: 2, repo: '' });
+    const done = (t: Tree): Tree => reduceTree(t, { type: 'task.done', taskId: '3', summary: 'done', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: '', firstDone: false, reviewOf: null, seq: 3, at: 3, repo: '' });
+    expect(conflicted(['README.md'])(filedTree('3')).tasks['3']?.conflicted).toBe(true);
+    expect(conflicted([])(filedTree('3')).tasks['3']?.conflicted).toBeUndefined();
+    expect(done(conflicted(['README.md'])(filedTree('3'))).tasks['3']?.conflicted).toBeUndefined();
+  });
+
   it.each([2_000, 20_000])('tracks bounded task changes without enumerating the table at %i rows', (count) => {
     const restored = restoreTree(Array.from({ length: count }, (_, i) => boardRow(i, 'running')));
     let scans = 0;
