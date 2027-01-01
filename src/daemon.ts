@@ -32,7 +32,6 @@ import { afterBoot, clearRunFiles, trimLogs } from './harness/earlier-life.js'; 
 import { clearOldLogins } from './workers/login-sweep.js';
 import { savedThreads } from './providers/codex-saved.js'; import { sweepCliTemp } from './workers/cli-temp.js'; import { readyTurns } from './workers/jail-turn.js'; import { sweepMcpConfigs } from './workers/own-config.js'; import { cursorHook } from './workers/cursor-own.js'; import { lentBack } from './workers/lent-entry.js'; import { leftInKimi } from './workers/kimi-own.js'; import { dropCodeHostBundle } from './workers/code-host-door.js'; import { archiveLeftOpen } from './providers/codex-installed.js';
 import { setRightOnce } from './memory/old-lines.js'; import { sayMovedOnce, sayRulesToldOnce } from './memory/dialog-rules.js';
-import { dueWithin, schedulesKept } from './harness/every.js';
 import { startRelayDial } from './harness/relay-dial.js';
 import { watchRelay } from './harness/relay-keys.js';
 import type { PhoneDoors } from './core/sealed-tokens.js';
@@ -281,7 +280,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
     onClientGone: () => asker.denyAll(), offers: () => offersOf(shared.value.config().scale), opened: () => { void notice.check(); }, once: commands, grace: (ms) => cardsGrace({ ...shared.value.config(), relay: dial.relay() ?? shared.value.config().relay }, ms),
     awake,
     // The file is read first: what holds the daemon is then asked at the moment it decides.
-    holds: async () => ({ schedules: dueWithin((await schedulesKept())?.running ?? [], IDLE_MS, Date.now()), working: awake.holding() || laterRunning().length > 0, waiting: shared.value.slots.state().waiting + shared.value.slots.reviews().waiting, phone: dial.phone(), browser: browserLink()?.status().state === 'connected', learning: learning() }),
+    holds: async () => ({ schedules: await repos.scheduled(IDLE_MS), working: awake.holding() || laterRunning().length > 0, waiting: shared.value.slots.state().waiting + shared.value.slots.reviews().waiting, phone: dial.phone(), browser: browserLink()?.status().state === 'connected', learning: learning() }),
     touch: repos.touch,
     stop: async () => {
       dial.stop();
