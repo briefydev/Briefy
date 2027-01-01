@@ -4,7 +4,7 @@ import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apart, disposeGoal, goalDisposition, type GoalInput } from './dispose-goal.js';
 import { createBus } from '../core/events.js';
-import { err, ok } from '../core/result.js';
+import { err, ok, valuesOf } from '../core/result.js';
 import { goalIn, type Origin, type Store } from '../memory/store.js';
 import { reviewRef } from './review-fixture.js';
 import { freshStore, markRemoved, settled } from './fixture.js';
@@ -446,12 +446,14 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     await disposedAs(part, [[], `not taken — task #${part.task}: ${said} · 1 must-fix is still standing`]);
   });
   it.each([
-    { what: 'a finish after it', then: (store: Store, task: string) => store.nextSeq({ type: 'task.done', taskId: task, summary: 'again', confidence: null, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: 'feat/reports', firstDone: false, reviewOf: null, at: 1 }) },
-    { what: 'a kind no review reads', then: (store: Store, task: string) => store.nextSeq({ type: 'task.unreviewed', taskId: task, why: 'kind', at: 1 }) },
-  ])('holds a goal whose part ended unread with $what, as it held before', async ({ then }) => {
+    { what: 'a finish after it', then: (store: Store, task: string) => fakeDone(store, task, { summary: 'again' }).ok, last: 'task.done' },
+    { what: 'a kind no review reads', then: (store: Store, task: string) => store.nextSeq({ type: 'task.unreviewed', taskId: task, why: 'kind', at: 1 }) !== null, last: 'task.unreviewed' },
+  ])('holds a goal whose part ended unread with $what, as it held before', async ({ then, last }) => {
     const { store, bus, goal, task } = reportsPart();
     unreadBy(store, task, 'waived');
-    expect(then(store, task)).not.toBeNull();
+    expect(then(store, task)).toBe(true);
+    // The part's newest ending is that later word, after the waived one.
+    expect(valuesOf(store.events(task, 1, ['task.done', 'task.reviewed', 'task.review-accepted', 'task.unreviewed'])).map((e) => e.type)).toEqual([last]);
     expect(fakeGoalDone(store, goal, '').ok).toBe(true);
     await disposedAs({ store, bus, goal }, [[], unreviewedHold(goal, task)]);
   });
