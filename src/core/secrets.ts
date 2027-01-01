@@ -13,6 +13,7 @@ import { constants } from 'node:fs';
 import { lstat, open, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { provenPublic } from './public-file.js';
+import { goneFromDisk } from './repo.js';
 import { attempt, tryCatch } from './result.js';
 
 /** `bulk` is not dangerous, it is just enormous: the directories that make a first commit take minutes and a
@@ -187,10 +188,7 @@ const filesHolding = (cwd: string, paths: readonly string[], sought: Sought): Pr
   }, Promise.resolve([]));
 
 /** Whether `path` is gone, so all git can take of it is its removal. A path that cannot be looked at counts as there. */
-const gone = async (path: string): Promise<boolean> => {
-  const seen = await tryCatch(() => lstat(path));
-  return !seen.ok && 'code' in seen.error && (seen.error.code === 'ENOENT' || seen.error.code === 'ENOTDIR');
-};
+const gone = (path: string): Promise<boolean> => goneFromDisk(path, lstat);
 
 /** A file a commit must not take unasked, and why, in words for the person; `held` where it holds a key Briefy holds, so
  *  it stays out whatever the card says. */

@@ -4,7 +4,7 @@
 import { basename } from 'node:path';
 import { attachRepo, type Booted, type BootOptions, type Shared } from './boot.js';
 import type { Offer, Prepare } from './offer-init.js';
-import { repoIdOf, repoRoot } from '../core/repo.js';
+import { goneFromDisk, repoIdOf, repoRoot } from '../core/repo.js';
 import { folderKey, insidePath, repoKey, sameKey } from '../core/same-path.js';
 import { err, ok, type Result } from '../core/result.js';
 import { log } from '../core/log.js';
@@ -168,10 +168,7 @@ export const createRepos = (o: ReposOptions): Repos => {
     idle?.forget(key);
     if (stale === first) first = null;
     if (stale.repo === '') retireBareAttachment(o.shared.store, stale.folder);
-    const done = (async (): Promise<void> => {
-      await stale.front.idle();
-      await stale.stop();
-    })().finally(() => {
+    const done = stale.front.idle().then(() => stale.stop()).finally(() => {
       retiringFronts.delete(done);
       if (stopping.get(key)?.stale === stale) stopping.delete(key);
     });
@@ -207,8 +204,7 @@ export const createRepos = (o: ReposOptions): Repos => {
   // or a worker runs in a repo no screen can name (red-team, 2026-09-15). Heard here, where the config is.
   o.shared.bus.subscribe((e) => {
     if (e.type !== 'task.created' || e.repo === undefined || e.repo === '') return;
-    const archived = o.shared.config().archived.some((a) => sameKey(a, e.repo ?? ''));
-    if (!archived) return;
+    if (!o.shared.config().archived.some((a) => sameKey(a, e.repo ?? ''))) return;
     void elsewhere.restore(e.repo).then(() => {
       o.shared.bus.emit({ type: 'repo.joined', path: e.repo ?? '', name: basename(e.repo ?? '') || (e.repo ?? ''), why: 'work' });
     });
@@ -235,8 +231,7 @@ export const createRepos = (o: ReposOptions): Repos => {
 
   /** The attachment at a folder, by the key it is held under. */
   const heldAt = (folder: string): { readonly key: string; readonly b: Booted } | null => {
-    const key = [...attached.keys()].find((k) => sameKey(k, folder));
-    const b = key === undefined ? undefined : attached.get(key);
+    const [key, b] = [...attached].find(([k]) => sameKey(k, folder)) ?? [];
     return key === undefined || b === undefined ? null : { key, b };
   };
   /** **A repo nobody uses lets go of what it keeps**: its front and its looks, through the drop above, once nothing has
@@ -254,8 +249,7 @@ export const createRepos = (o: ReposOptions): Repos => {
     for (const k of asleep) if (sameKey(k, folder)) asleep.delete(k);
     const held = heldAt(folder);
     if (held !== null) void drop(held.key, held.b);
-    const key = [...stopping.keys()].find((k) => sameKey(k, folder));
-    const retiring = key === undefined ? undefined : stopping.get(key);
+    const [key, retiring] = [...stopping].find(([k]) => sameKey(k, folder)) ?? [];
     if (key === undefined || retiring === undefined) return;
     stopping.set(key, { ...retiring, final: true });
     await gate(retiring);
@@ -275,7 +269,8 @@ export const createRepos = (o: ReposOptions): Repos => {
     due: async (folder) => {
       const kept = await schedulesKept(folder);
       if (!asleep.has(folder) || kept?.all.length === 0) return null;
-      return dueWithin(kept?.running ?? [], afterMs, Date.now()) > 0;
+      // Gone, as on a drive unplugged for a while: asked again after the wait, and woken once it is back.
+      return !(await goneFromDisk(folder)) && dueWithin(kept?.running ?? [], afterMs, Date.now()) > 0;
     },
     boot: async (folder) => {
       const woken = await attach(folder);
@@ -401,7 +396,11 @@ export const createRepos = (o: ReposOptions): Repos => {
     of: (repo) => attached.get(repo) ?? (repo === '' ? first : null),
     offer: o.shared.offer,
     prepare: o.shared.prepare,
-    scheduled: async (afterMs) => dueWithin(((await schedulesKept())?.running ?? []).filter((s) => [...attached.keys(), ...asleep, ...[...attached.keys()].map((k) => bootedIn.get(k) ?? k)].some((k) => sameKey(k, s.folder))), afterMs, Date.now()),
+    // A released folder gone from disk holds nothing. Waits before lists: one released meanwhile counts as there.
+    scheduled: async (afterMs) => {
+      const [kept, gone] = await Promise.all([schedulesKept(), Promise.all([...asleep].map(async (f) => ((await goneFromDisk(f)) ? [f] : [])))]);
+      return dueWithin((kept?.running ?? []).filter((s) => [...attached.keys(), ...[...asleep].filter((f) => !gone.flat().includes(f)), ...[...attached.keys()].map((k) => bootedIn.get(k) ?? k)].some((k) => sameKey(k, s.folder))), afterMs, Date.now());
+    },
     all: () => [...attached.values()], moving: () => [...[...attaching].map(([ends, at]) => ({ at, ends })), ...[...stopping].map(([at, { done: ends }]) => ({ at, ends }))],
     release,
     touch,

@@ -1012,8 +1012,8 @@ typed or said yes to, and it is never the acceptance a task's work is judged by,
   task's whole. A command still waiting behind another on the same task or checkout when its sender leaves is not run,
   and the chat says so in one row; a `/merge` runs all the same.
 - **Work that arrives by itself.** `/every night <line>` runs a line on a clock, once you say yes on its card. It runs from
-  Briefy's background process: with no window open, that process stays up for a schedule due before its next idle check,
-  and otherwise closes after 15 minutes with no window and no work. A time that passes while it is closed, or not open in
+  Briefy's background process: with no window open, that process stays up for a schedule due before its next idle check
+  in a folder opened since it started, and otherwise closes after 15 minutes with no window and no work. A time that passes while it is closed, or not open in
   that folder, runs once when Briefy is next opened there; one that passes while the computer sleeps with that folder
   open runs once soon after waking; never once per time missed. `/linear` turns labelled
   Linear issues into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
