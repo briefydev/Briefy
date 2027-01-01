@@ -208,7 +208,7 @@ describe('createRepos', () => {
       if (first === undefined) throw new Error('no initial attachment');
       const goal = first.store.addGoal('work paused by you');
       if (!goal.ok) throw goal.error;
-      first.store.updateGoal(goal.value, { state: 'awaiting', summary: 'paused by you — /resume to continue' });
+      first.store.updateGoal(goal.value, { state: 'awaiting', summary: 'paused by you — /resume to continue', heldBy: 'user' });
       const before = first.store.goal(goal.value);
       const duplicate = await attachRepo(stood.shared, { cwd: first.folder, db: ':memory:', auth: first.auth, workers: 'none', preferred: null });
       expect(duplicate.ok).toBe(false);
@@ -325,7 +325,7 @@ describe('createRepos', () => {
       });
       const goal = stood.shared.store.addGoal('work paused by you');
       if (!goal.ok) throw goal.error;
-      expect(stood.shared.store.updateGoal(goal.value, { state: 'awaiting', summary: 'paused by you — /resume to continue' }).ok).toBe(true);
+      expect(stood.shared.store.updateGoal(goal.value, { state: 'awaiting', summary: 'paused by you — /resume to continue', heldBy: 'user' }).ok).toBe(true);
       const before = stood.shared.store.goal(goal.value);
       const closeShared = stood.shared.close;
       const close = vi.spyOn(stood.shared, 'close').mockImplementation(async () => {

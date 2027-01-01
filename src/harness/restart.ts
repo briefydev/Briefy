@@ -17,7 +17,7 @@ import { pinFromRepo } from '../workers/daemon-git.js';
 import type { Pool } from '../workers/pool.js';
 import { fenceIn, THIS_FENCE, type Fence } from '../workers/owned.js';
 import { everyEvent } from '../memory/every-event.js';
-import { goalRows, taskIn, taskRows, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
+import { goalRows, taskIn, taskRows, type Store, type TaskPatch, type TaskRow } from '../memory/store.js'; import { BY_YOU } from '../tools/types.js';
 import { pausedOutcome, requeue } from './legs.js';
 import { notResumed, shutFor } from './goal-waits.js';
 import type { Pause } from './park.js';
@@ -41,7 +41,7 @@ const repair = (o: { readonly store: Store; readonly bus: EventBus }, r: TaskRow
   rowSaved(o.bus, r.id, moveTask(o, { id: r.id, expectedState: r.state }, patch, event));
 
 /** A task held for an update keeps that hold; any other task was only interrupted. */
-const interrupted = (r: TaskRow): Pause => heldForUpdate(r) ? { why: FOR_AN_UPDATE, lift: resumeLift(r.id) } : (r.ownerToken ?? '') !== '' ? claimPause(r.id) : { why: BY_A_RESTART, lift: resumeLift(r.id) };
+const interrupted = (r: TaskRow): Pause => r.heldBy === 'user' ? { why: BY_YOU, lift: resumeLift(r.id) } : heldForUpdate(r) ? { why: FOR_AN_UPDATE, lift: resumeLift(r.id) } : (r.ownerToken ?? '') !== '' ? claimPause(r.id) : { why: BY_A_RESTART, lift: resumeLift(r.id) };
 
 /** Filed by a line typed before the folder had a repo: what it forks from never existed, so the line is asked
  *  for again rather than resumed. */
@@ -98,7 +98,7 @@ const paused = (store: Store, bus: EventBus, r: TaskRow, left: readonly string[]
   const was = interrupted(r);
   // …and the decisions its cards were waiting on, said where the pause is (front-door E4, `cards-left.ts`).
   const p = was.why === BY_A_RESTART ? { ...was, why: leftWhy(was.why, r.id, left) } : was;
-  return repair({ store, bus }, r, { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: heldForUpdate(r) ? r.summary : pausedLine(p.why, p.lift) }, { type: 'task.paused', why: p.why, lift: p.lift });
+  return repair({ store, bus }, r, { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: heldForUpdate(r) && r.heldBy !== 'user' ? r.summary : pausedLine(p.why, p.lift) }, { type: 'task.paused', why: p.why, lift: p.lift });
 };
 
 /** **What a checkout the board handed back waits on** (front-door E4, D18): a resume into it starts its worker only once

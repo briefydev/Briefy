@@ -138,7 +138,7 @@ describe('immutable accepted goal parts', () => {
       expect(f.store.updateGoal(f.id, { owner: 'Import is still required, and must preserve checksums.' }).ok).toBe(true);
       expect(filePlanTasks(f.o, f.id, PLAN).ok).toBe(false);
       expect(f.store.tasks()).toEqual(ok([]));
-      expect(f.store.updateGoal(f.id, { state: 'awaiting', summary: 'paused by you' }).ok).toBe(true);
+      expect(f.store.updateGoal(f.id, { state: 'awaiting', summary: 'paused by you', heldBy: 'user' }).ok).toBe(true);
       expect(filePlanTasks(f.o, f.id, PLAN).ok).toBe(false);
       expect(f.seen).toEqual([]);
       expect(f.pin).toHaveBeenCalledTimes(0);
@@ -381,11 +381,11 @@ describe('immutable accepted goal parts', () => {
     const f = fixture();
     try {
       approve(f);
-      expect(f.store.updateGoal(f.id, { state: 'awaiting', summary: 'paused by you' }).ok).toBe(true);
+      expect(f.store.updateGoal(f.id, { state: 'awaiting', summary: 'paused by you', heldBy: 'user' }).ok).toBe(true);
       const held = fileGoalAddition(f, f.id, 'new work', { mode: 'implement', dependsOn: [] });
       if (!held.ok) throw new Error(held.error);
       expect([requiredTask(f.store, held.value).state, goal(f.store, f.id).state, requireGoalParts(f.store, goal(f.store, f.id)).length]).toEqual(['queued', 'awaiting', 2]);
-      expect(f.store.updateGoal(f.id, { state: 'running', summary: '' }).ok).toBe(true);
+      expect(f.store.updateGoal(f.id, { state: 'running', summary: '', heldBy: '' }).ok).toBe(true);
       const inherited = fileGoalAddition(f, f.id, 'Internal repair', { mode: 'implement', dependsOn: [] });
       if (!inherited.ok) throw new Error(inherited.error);
       const internal = requiredTask(f.store, inherited.value);

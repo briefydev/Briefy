@@ -3,7 +3,9 @@
 import type { z } from 'zod';
 import type { JoinTask } from '../harness/goal-stack.js';
 import type { Off } from '../core/cut-off.js';
-import type { AsPerson, ByPhone, PlanFrom } from '../memory/work-origin.js';
+import type { AsPerson, ByPhone, PlanFrom } from '../memory/work-origin.js'; import type { HeldBy } from '../memory/held.js';
+/** The user's own resume: `true` at their own door, which lifts a stop too; `'hold'` where their typed line opened the chat's turn, which lifts their pause only. */
+export type OwnerResume = true | 'hold';
 import type { Mode } from '../core/intent.js';
 import type { Job } from '../core/job.js';
 import type { Plan } from '../core/goal.js';
@@ -64,6 +66,8 @@ type Cost = 'free' | 'io' | 'llm';
  *  runner because more than one surface writes a pause, and a row that says "by you" about a park no person
  *  made is the one sentence this item cannot afford (R7, R29). */
 export const BY_YOU = 'by you';
+/** The chat's own pause, on a turn nobody typed: Briefy's, so Briefy may carry it on. */
+export const BY_CHAT = 'by the chat';
 
 export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review, 'reviewMode' | 'setReviewMode' | 'reviewing'> & {
   /** The loop's door, after the review on record is read against the branch as it stands (`findings.ts reviewRead`). */
@@ -98,7 +102,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly notHere: () => { readonly why: string; readonly installed: readonly AdapterId[] } | null;
   /** `settled`: what holds now, said to the worker as it goes on (plan step 3: a brief Briefy got wrong, put right).
    *  `by: 'briefy'` when Briefy wrote those words, as for `tell`: only the person's own ride above the brief (S97). */
-  readonly resume: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: true) => Promise<Result<string, string>>;
+  readonly resume: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: OwnerResume) => Promise<Result<string, string>>;
   /** `by`: whose words they are where they are not the person's as typed. The worker reads them all the same. */
   readonly tell: (taskId: string, text: string, by?: TellBy) => Result<string, string>;
   /** A running worker's real terminal, as data (M17 17.2): the rows, the cursor, the size, the last line said.
@@ -118,7 +122,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly resize: (taskId: string, size: Size) => Result<string, string>;
   /** Stop after the next checkpoint, resumable by id. `why` is who asked, said in the row it leaves behind:
    *  the developer by default, or the goal or update that paused it. */
-  readonly pause: (taskId: string, why?: string) => Result<string, string>;
+  readonly pause: (taskId: string, why?: string, by?: HeldBy) => Result<string, string>;
   /** Whether a pause was asked of its worker and has not landed: its row says `running` until the checkpoint. */
   readonly pausing?: (taskId: string) => boolean;
   /** `door` is the command the kill came through (`/kill`), named in the row's reason; none is the board. */

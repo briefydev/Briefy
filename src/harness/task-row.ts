@@ -4,7 +4,7 @@
 import type { Event, EventBus, PendingEvent, Stamped } from '../core/events.js';
 import { log } from '../core/log.js';
 import { ok, type Result } from '../core/result.js';
-import type { Store } from '../memory/store.js';
+import type { Store } from '../memory/store.js'; import { HeldRefused } from '../memory/held.js';
 import type { TaskPatch } from '../memory/store-tasks.js';
 
 /** An event of the task being moved; `repo` is what it falls back to where its row names none. */
@@ -26,9 +26,9 @@ export const moveTask = (o: TaskMoves, at: string | Held, patch: TaskPatch, even
 /** A refused row write is news, never a successful lifecycle event. Callers stop before publishing or continuing. */
 export const rowSaved = <T>(bus: Pick<EventBus, 'emit'> | undefined, id: string, saved: Result<T, Error>): saved is { readonly ok: true; readonly value: T } => {
   if (saved.ok) return true;
-  const detail = `could not save work state: ${saved.error.message}`;
-  log(`${id}: ${detail}`);
-  bus?.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail }, { onPersistError: 'deliver' });
+  const quiet = saved.error instanceof HeldRefused, detail = quiet ? saved.error.message : `could not save work state: ${saved.error.message}`;
+  log(`${id}: ${detail}`); // a move the user's hold refused lost nothing: logged, never alerted
+  if (!quiet) bus?.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail }, { onPersistError: 'deliver' });
   return false;
 };
 

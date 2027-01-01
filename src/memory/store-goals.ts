@@ -9,6 +9,7 @@ import { taskIn, type TaskRow, type TaskStore } from './store-tasks.js';
 import type { RowHead, RowWork } from './rows.js';
 import { rowHead, rowWork, str } from './rows.js';
 import { guardLifecycle, lifecycleSources, LIFECYCLE, type LifecyclePatch } from '../core/lifecycle.js';
+import { GOAL_HELD_SUMMARY, GOAL_HELD_WHERE, HELD_SET, heldArguments, heldIn, heldRefusal, type HeldBy } from './held.js';
 
 /** The id is 'g1', 'g2', … — never a task id, so `/diff g1` and `/diff 1` can never mean the same thing. */
 export type GoalRow = RowHead &
@@ -28,9 +29,11 @@ export type GoalRow = RowHead &
     readonly owner: string;
     /** The door it was filed through and the turn that filed it there (`work-origin.ts`); absent where none was kept. */
     readonly origin?: Origin;
+    /** Who paused it with a pause (`held.ts`); absent where none holds it. */
+    readonly heldBy?: HeldBy;
   };
 
-export type GoalPatch = Partial<Pick<GoalRow, 'state' | 'plan' | 'summary' | 'worktree' | 'branch' | 'base' | 'report' | 'repo' | 'landed' | 'gated' | 'owner'>> & LifecyclePatch;
+export type GoalPatch = Partial<Pick<GoalRow, 'state' | 'plan' | 'summary' | 'worktree' | 'branch' | 'base' | 'report' | 'repo' | 'landed' | 'gated' | 'owner' | 'heldBy'>> & LifecyclePatch;
 
 export type GoalStore = {
   /** Files a goal with where it came from: the door every goal takes (`test-policy.test.ts`). */
@@ -109,11 +112,13 @@ const goalRow = (row: Record<string, unknown>): GoalRow => ({
   base: str(row['base']),
   repo: str(row['repo']),
   owner: str(row['owner']) ?? '',
-  ...originIn(row),
+  ...originIn(row), ...heldIn(row),
 });
 
 /** The columns a patch may set, in the order the update names them. */
 const PATCHED = ['state', 'plan', 'summary', 'worktree', 'branch', 'base', 'report', 'repo', 'landed', 'gated', 'owner'] as const;
+/** The held clause on `summary` takes its own arguments just before the summary's. */
+const SUMMARY_AT = PATCHED.indexOf('summary');
 
 /** The `upkeep` mark holding the highest goal number ever made, as `short-jobs.ts TASK_HIGH` does for tasks: a goal's
  *  rows gone never hand its id to the next one. */
@@ -132,7 +137,7 @@ export const goalStore = (db: Db): GoalStore => {
   const nextId = db.prepare(`SELECT MAX(COALESCE(MAX(CAST(SUBSTR(id, 2) AS INTEGER)), 0), COALESCE((SELECT value FROM upkeep WHERE name = '${GOAL_HIGH}'), 0)) + 1 AS next FROM goals WHERE id GLOB 'g[0-9]*'`);
   const select = db.prepare(`${selectWithOrigin(db, 'goal')} ORDER BY w.at ASC`), origins = originWriter(db);
   const selectOne = db.prepare(`${selectWithOrigin(db, 'goal')} WHERE w.id = ?`);
-  const update = db.prepare('UPDATE goals SET state = COALESCE(?, state), plan = COALESCE(?, plan), summary = COALESCE(?, summary), worktree = COALESCE(?, worktree), branch = COALESCE(?, branch), base = COALESCE(?, base), report = COALESCE(?, report), repo = COALESCE(?, repo), landed = COALESCE(?, landed), gated = COALESCE(?, gated), owner = COALESCE(?, owner), updated_at = ? WHERE id = ? AND (? IS NULL OR state IN (SELECT value FROM json_each(?)))');
+  const update = db.prepare(`UPDATE goals SET ${HELD_SET}, state = COALESCE(?, state), plan = COALESCE(?, plan), ${GOAL_HELD_SUMMARY}, worktree = COALESCE(?, worktree), branch = COALESCE(?, branch), base = COALESCE(?, base), report = COALESCE(?, report), repo = COALESCE(?, repo), landed = COALESCE(?, landed), gated = COALESCE(?, gated), owner = COALESCE(?, owner), updated_at = ? WHERE id = ? AND (? IS NULL OR state IN (SELECT value FROM json_each(?))) ${GOAL_HELD_WHERE}`);
   const read = (id: string): GoalRow | null => {
     const row = selectOne.get(id);
     return row === undefined ? null : goalRow(row);
@@ -150,9 +155,9 @@ export const goalStore = (db: Db): GoalStore => {
       attempt(() => {
         const allowed = lifecycleSources('goal', p.state, p.fromStates);
         const sources = allowed === null ? null : JSON.stringify(allowed);
-        if (Number(update.run(...PATCHED.map((k) => p[k] ?? null), Date.now(), id, sources, sources).changes) === 0) {
+        if (Number(update.run(...heldArguments(p), ...PATCHED.slice(0, SUMMARY_AT).map((k) => p[k] ?? null), ...heldArguments(p), ...PATCHED.slice(SUMMARY_AT).map((k) => p[k] ?? null), Date.now(), id, sources, sources, ...heldArguments(p)).changes) === 0) {
           const row = read(id);
-          guardLifecycle('goal', row?.state ?? LIFECYCLE.goal.initial, p.state, p.fromStates);
+          guardLifecycle('goal', row?.state ?? LIFECYCLE.goal.initial, p.state, p.fromStates); heldRefusal(id, row, p);
           if (row !== null) throw new Error(`goal ${id} changed during its update`);
         }
       }),

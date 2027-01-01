@@ -104,10 +104,11 @@ onHost('pauses what a call that outlasted the cut then filed, and not work the u
   const late = files?.({}, phone.signal), other = files?.({}, new AbortController().signal), reading = reads?.({ taskId: known }, phone.signal);
   phone.abort();
   await cuts.asks();
-  expect(pause.mock.calls).toEqual([[known]]);
+  // The phone's pause is the user's own: it asks for their hold.
+  expect(pause.mock.calls).toEqual([[known, undefined, 'user']]);
   slow.resolve(undefined);
   const [filedLate] = await Promise.all([late, other, reading]);
-  expect(pause.mock.calls.slice(1)).toEqual([[filedLate?.ok === true ? z.object({ taskId: z.string() }).parse(filedLate.value).taskId : '']]);
+  expect(pause.mock.calls.slice(1)).toEqual([[filedLate?.ok === true ? z.object({ taskId: z.string() }).parse(filedLate.value).taskId : '', undefined, 'user']]);
   await b.stop();
 });
 
@@ -256,7 +257,7 @@ onHost('makes the pause of a phone’s work that is paused already the user’s,
 
 it('lists a goal the user paused before as paused, and marks it', async () => {
   const store = freshStore(), there = forRepo(store, '/work/closed'), goal = idOf(there.addGoalFrom(PHONE, 'ship retries'));
-  there.updateGoal(goal, { state: 'awaiting', summary: ownerPaused(goal) });
+  there.updateGoal(goal, { state: 'awaiting', summary: ownerPaused(goal), heldBy: 'user' });
   const said = listed(await cutsOn({ store }).asks());
   expect([said, marksOf(store, goal)]).toEqual([[[goal, expect.stringContaining(`paused — /resume ${goal}`)]], 1]);
   expect(said[0]?.[1]).not.toContain('not paused');
@@ -324,6 +325,9 @@ it.each([true, false])('pauses a phone’s task that waits behind the user’s i
   if (cut) {
     expect([taskIn(g.h.store, g.theirs)?.state, goalStateIn(g.h), goalSummaryIn(g.h)]).toEqual(['paused', 'awaiting', expect.stringContaining(`/resume ${g.theirs}`)]);
     g.h.bus.emit({ type: 'turn.started', turnId: 'l9', kind: 'command', input: `/resume ${g.theirs}`, typed: 'window' });
+    // The phone's pause is the user's: their `/resume` lifts it at its admission (`task-stop.ts resumeAuthority`), then goes back to the goal.
+    expect(taskIn(g.h.store, g.theirs)?.heldBy).toBe('user');
+    expect(g.h.store.updateTask(g.theirs, { heldBy: '' }).ok).toBe(true);
     expect(g.s.goals.relaunch(g.theirs)).toContain(`is back in goal ${g.goal}`);
     await g.idle();
     expect(g.started()).toEqual([g.own, g.theirs]);

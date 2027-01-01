@@ -6,7 +6,7 @@ import { FOR_AN_UPDATE, liftSaid } from '../core/words.js';
 import { columnOf } from '../core/board.js';
 import { answerJob } from './worker-answer.js';
 import { attempt, err, ok, orThrow, type Result } from '../core/result.js'; import { placeOf } from '../core/hunks.js';
-import { BY_YOU, type StartTask } from '../tools/types.js';
+import type { StartTask } from '../tools/types.js';
 import { identityOf, sameModel, splitIdentity } from '../workers/adapter.js';
 import { REVIEW_HEAD, reviewedSpec, splitSpec } from './spec.js';
 import { settledScope } from './answers.js';
@@ -24,7 +24,6 @@ import { testsSaid } from './test-files.js';
 import { pinnedNote } from '../workers/check-files.js';
 import { FINDING_CHECK_ASK } from '../workers/review-check.js';
 import { ownsWork } from './work-owner.js';
-import { pausedBy } from './legs.js';
 import { fileChild } from './accounting-parent.js';
 import { dependentWhy, notesOf, type ReviewAnswer } from './review-output.js';
 import { REQUESTED_GUARD_RULE } from './severity.js';
@@ -213,7 +212,7 @@ export const reviewable = (store: Pick<Store, 'events'>, row: TaskRow): boolean 
 export const endLeftShortJobs = (store: Pick<Store, 'task' | 'tasks' | 'writeRowEvent' | 'close'>, bus: Pick<EventBus, 'inject'>, asked: readonly string[] = []): void => {
   const read = orThrow(store.tasks());
   const jobs = read.filter((r) => !ownsWork(store, 'task', r.id) && (shortReview(r) || answerJob(r)));
-  const interrupted = (r: TaskRow): boolean => r.state !== 'paused' || pausedBy(r.summary) !== BY_YOU;
+  const interrupted = (r: TaskRow): boolean => r.state !== 'paused' || r.heldBy !== 'user';
   // A quick review no worker took, of a task whose review nobody asks again (`review-left.ts`), would be paid for and unread.
   const early = (r: TaskRow): boolean => untaken(r) && quickReview(r) && !asked.includes(r.targetId ?? '');
   const left = jobs.filter((r) => interrupted(r) && r.state !== 'dropped' && (!untaken(r) || early(r)) && !['done', 'failed'].includes(columnOf(r.state, { waiting: false, review: true })));
@@ -241,7 +240,7 @@ const inSession = (d: SessionDeps, job: ReviewerJob, brief: string): Promise<Ans
   const paused = (e: { readonly why: string; readonly lift: string }): void => {
     const refusal = reviewerRefusal(id, e.why);
     if (refusal !== null) finish(err(refusal));
-    else if (e.why === BY_YOU && !quickReview(taskIn(d.store, id))) finish(err(`reviewer paused: ${e.why}`));
+    else if (taskIn(d.store, id)?.heldBy === 'user' && !quickReview(taskIn(d.store, id))) finish(err(`reviewer paused: ${e.why}`));
     else if (e.why !== FOR_AN_UPDATE) d.bus.emit({ type: 'task.alert', taskId: job.of?.id ?? id, kind: 'declared', detail: `review waits for its reviewer #${id}: ${e.why} — ${liftSaid(e.lift)}` });
   };
   const off = d.bus.subscribe((e) => {

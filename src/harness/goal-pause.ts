@@ -10,13 +10,13 @@ import { err, ok, type Result } from '../core/result.js';
 import { waitFor } from '../core/wait.js';
 import { isStartingRow, WITH_GOAL } from '../core/words.js';
 import { WORK_OVER, taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
-import type { TaskControls } from '../tools/types.js';
+import type { OwnerResume, TaskControls } from '../tools/types.js'; import { heldSaid, type HeldBy } from '../memory/held.js';
 import { says } from './goal-waits.js';
 import { TERMINAL } from './landing.js';
 import { pausedOutcome } from './legs.js';
 import { workNamed } from './review-name.js';
 import { answerJob } from './worker-answer.js';
-import { goalHeld, ownerPaused, pausedByOwner } from './park.js';
+import { goalHeld, ownerPaused, pausedGoal } from './park.js';
 import { rowSaved } from './task-row.js';
 
 /** A pause landing: the runner ends the leg on its own event, and the task waits — it has not ended (row 8). */
@@ -24,12 +24,11 @@ export const pauseLanded = (e: Stamped): e is Extract<Stamped, { type: 'task.pau
 
 export type OwnerPause = {
   /** `/pause gN`: the goal waits, its queued tasks are held where they stand and its running ones pause at their next
-   *  checkpoint. Refused for a goal that is over or already paused by you. `line`: what its row
-   *  says, where the pause is taken for you (`park.ts tokenPaused`); yours by default. */
-  readonly pause: (goalId: string, line?: string) => Result<string, string>;
+   *  checkpoint. Refused for a goal that is over or already paused by you. `by`: whose pause it is, yours by default. */
+  readonly pause: (goalId: string, by?: HeldBy) => Result<string, string>;
   /** `/resume gN`: the goal carries on, its held tasks wait for a slot again and the ones its pause stopped resume —
-   *  never one you paused yourself. Refused for a goal you did not pause. */
-  readonly unpause: (goalId: string) => Result<string, string>;
+   *  never one you paused yourself. Refused for a goal nobody paused, and for one you paused unless `owner` says the resume is yours. */
+  readonly unpause: (goalId: string, owner?: OwnerResume) => Result<string, string>;
   /** A pause of this task has landed: one the goal's pause asked for, landing after you resumed the goal, resumes. */
   readonly landed: (goalId: string, taskId: string) => boolean;
   /** This task started under a goal you paused — its slot was granted before the pause — so it pauses too. */
@@ -39,7 +38,7 @@ export type OwnerPause = {
 export type OwnerPauseOptions = {
   readonly store: Pick<Store, 'updateGoal' | 'updateTask'>;
   readonly bus: EventBus;
-  readonly rowOf: (goalId: string) => Pick<GoalRow, 'state' | 'summary' | 'line'> | null;
+  readonly rowOf: (goalId: string) => Pick<GoalRow, 'state' | 'summary' | 'line' | 'heldBy'> | null;
   readonly rowsOf: (goalId: string) => readonly TaskRow[];
   /** The goal runner's "asked once" set: a goal you paused leaves it, so no start of its tasks reads as a resume. */
   readonly asked: Set<string>;
@@ -80,28 +79,26 @@ export const pendingPlans = (): {
   };
 };
 
-const pausable = (goal: Pick<GoalRow, 'state' | 'summary' | 'line'>, goalId: string): Result<null, string> => {
+const pausable = (goal: Pick<GoalRow, 'state' | 'heldBy' | 'line'>, goalId: string, by: HeldBy): Result<null, string> => {
   if (WORK_OVER.has(goal.state)) return err(`${workNamed(goalId, goal.line)} is already ${goal.state}; nothing to pause`);
-  if (pausedByOwner(goal)) return err(`${workNamed(goalId, goal.line)} is already paused — /resume ${goalId} to carry it on`);
+  if (pausedGoal(goal) && (goal.heldBy === 'user' || by !== 'user')) return err(`${workNamed(goalId, goal.line)} is already paused — /resume ${goalId} to carry it on`);
   return ok(null);
 };
 
 export const createOwnerPause = (o: OwnerPauseOptions): OwnerPause => {
-  const paused = (goalId: string): boolean => {
-    const goal = o.rowOf(goalId);
-    return goal !== null && pausedByOwner(goal);
-  };
+  const paused = (goalId: string): boolean => { const goal = o.rowOf(goalId); return goal !== null && pausedGoal(goal); };
   const stoppedByGoal = (row: TaskRow, goalId: string): boolean => row.state === 'paused' && row.summary === pausedOutcome(withGoal(goalId));
   return {
-    pause: (goalId, line = ownerPaused(goalId)) => {
+    pause: (goalId, by = 'user') => {
+      const line = ownerPaused(goalId, by);
       const rows = o.rowsOf(goalId);
       const goal = o.rowOf(goalId);
       if (goal === null) return err(`no goal ${goalId}`);
-      const can = pausable(goal, goalId);
+      const can = pausable(goal, goalId, by);
       if (!can.ok) return can;
       // A goal parked at its ceiling is asked it again after your resume; one running past an approved ceiling is not.
       if (goal.state === 'awaiting') o.asked.delete(goalId);
-      if (!rowSaved(o.bus, goalId, o.store.updateGoal(goalId, { state: 'awaiting', fromStates: ['planning', 'awaiting', 'running'], summary: line }))) return err('could not save work state');
+      if (!rowSaved(o.bus, goalId, o.store.updateGoal(goalId, { state: 'awaiting', fromStates: ['planning', 'awaiting', 'running'], summary: line, heldBy: by }))) return err('could not save work state');
       o.bus.emit({ type: 'goal.waiting', goalId, taskId: '', reason: line, words: goal.line });
       const queued = rows.filter((r) => r.state === 'queued');
       // One still on its way to the slot queue is held at the take (`gate.ts goalHold`); its row says so from now.
@@ -111,11 +108,12 @@ export const createOwnerPause = (o: OwnerPauseOptions): OwnerPause => {
       const asked = live.filter((r) => o.tasks.pause(r.id, withGoal(goalId)).ok).length;
       return ok(`${workNamed(goalId, goal.line)} paused: ${String(asked)} running pause at their next checkpoint, ${String(queued.length)} queued held — /resume ${goalId} to carry on`);
     },
-    unpause: (goalId) => {
+    unpause: (goalId, owner) => {
       const goal = o.rowOf(goalId);
       if (goal === null) return err(`no goal ${goalId}`);
       if (!paused(goalId)) return err(`${workNamed(goalId, goal.line)} is not paused by you — /resume a task of it to carry that task on`);
-      if (!rowSaved(o.bus, goalId, o.store.updateGoal(goalId, { state: 'running', fromStates: ['planning', 'awaiting', 'running', 'done', 'failed'], summary: 'resumed by you' }))) return err('could not save work state');
+      if (goal.heldBy === 'user' && owner === undefined) return err(heldSaid({ what: 'paused' }, goalId));
+      if (!rowSaved(o.bus, goalId, o.store.updateGoal(goalId, { state: 'running', fromStates: ['planning', 'awaiting', 'running', 'done', 'failed'], summary: owner === undefined ? 'resumed by Briefy' : 'resumed by you', heldBy: '' }))) return err('could not save work state');
       o.bus.emit({ type: 'goal.resumed', goalId });
       const rows = o.rowsOf(goalId);
       for (const row of rows) if (row.state === 'queued') o.tasks.hold(row.id, '');

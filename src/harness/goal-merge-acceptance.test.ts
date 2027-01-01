@@ -62,6 +62,7 @@ describe('g161 merge acceptance', () => {
   it('WHEN joined work has nothing runnable under a user hold, THE SYSTEM SHALL tell the caller it awaits the user', async () => {
     const summary = ownerPaused('g1');
     const { h, goals, started, original } = awaitingGoal(summary);
+    h.store.updateGoal('g1', { heldBy: 'user' });
     try {
       expect(goals.join('g1', 'record the missing reproduction', 'implement')).toEqual(ok(
         `→ implement #2 on goal g1 · starts from ${BRANCH} once g1 goes on — it awaits you, lands back on it`,

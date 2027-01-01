@@ -11,7 +11,7 @@ import { bootHarness, filedTask, goalRunnerOn, recordedHarness, reportDone, work
 import { startedAre } from './accepted-goal-fixture.js';
 import type { GoalsOptions } from './goals.js';
 import { pausedOutcome } from './legs.js';
-import { ownerPaused, pausedByOwner } from './park.js';
+import { ownerPaused } from './park.js';
 import { cancellationIO, cancellationSignal } from '../core/abort.js';
 
 type Goal = { readonly h: TestHarness; readonly s: GoalSession; readonly gid: string; readonly running: string; readonly queued: string; readonly other: string; readonly calls: string[]; readonly tasks: GoalsOptions['tasks'] };
@@ -181,12 +181,12 @@ describe('/resume gN (S197)', () => {
       return pending;
     });
     const mine = fileIn(h, 'add the logout route', gid, 'paused');
-    h.store.updateTask(mine, { summary: pausedOutcome('by you') });
+    h.store.updateTask(mine, { summary: pausedOutcome('by you'), heldBy: 'user' });
     try {
       s.goals.pause(gid);
       if (lands === 'before') h.store.updateTask(running, { state: 'paused', summary: pausedOutcome(`with goal ${gid}`) });
       calls.length = 0;
-      expect(s.goals.unpause(gid).ok).toBe(true);
+      expect(s.goals.unpause(gid, true).ok).toBe(true);
       if (lands === 'after') {
         h.store.updateTask(running, { state: 'paused', summary: pausedOutcome(`with goal ${gid}`) });
         h.bus.emit({ type: 'task.paused', taskId: running, why: `with goal ${gid}`, lift: `/resume ${running}` });
@@ -224,11 +224,27 @@ describe('/resume gN (S197)', () => {
     expect(s.goals.pause('g1').ok).toBe(true);
     workerStarted(s.h.bus, '3');
     expect(goalRow(s.h, 'g1')).toEqual(PAUSED('g1'));
-    expect(s.goals.unpause('g1').ok).toBe(true);
+    expect(s.goals.unpause('g1', true).ok).toBe(true);
     reportDone(s.h, '2');
     await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toContain('3'); }, WAIT);
     expect(ceilingCards(s.h)).toBe(1);
     s.goals.stop();
+  });
+
+  // Any resume lifted it, the chat's on a turn nobody typed included.
+  it('leaves a goal you paused to your own resume, and lets Briefy carry on the pause the chat took by itself', () => {
+    const { h, s, gid } = goalOf();
+    expect(s.goals.pause(gid).ok).toBe(true);
+    expect(s.goals.unpause(gid)).toEqual({ ok: false, error: `${gid} was paused by the user; /resume ${gid} carries it on` });
+    expect(goalRow(h, gid)).toEqual(PAUSED(gid));
+    expect(s.goals.unpause(gid, 'hold').ok).toBe(true);
+    expect(s.goals.pause(gid, 'briefy').ok).toBe(true);
+    expect(goalRow(h, gid)).toEqual({ state: 'awaiting', summary: ownerPaused(gid, 'briefy') });
+    // Your own pause over the chat's is yours from then on.
+    expect([s.goals.pause(gid).ok, goalRow(h, gid), s.goals.unpause(gid).ok]).toEqual([true, PAUSED(gid), false]);
+    expect(s.goals.unpause(gid, true).ok).toBe(true);
+    expect(s.goals.pause(gid, 'briefy').ok).toBe(true);
+    expect([s.goals.unpause(gid).ok, goalRow(h, gid)]).toEqual([true, { state: 'running', summary: 'resumed by Briefy' }]);
   });
 
   it('refuses a goal you did not pause', () => {
@@ -262,9 +278,5 @@ describe('the retired goal token pause', () => {
       await vi.waitFor(() => { expect(s.started.map((t) => t.taskId)).toContain('3'); }, WAIT);
       expect([goalRow(h, 'g1').state, calls, h.seen.filter((e) => e.type === 'question.asked').length]).toEqual(['running', [], 0]);
     } finally { s.goals.stop(); await s.goals.whenIdle?.(); h.store.close(); }
-  });
-
-  it('still lets your /resume lift a goal that pause paused before it was retired', () => {
-    expect(pausedByOwner({ state: 'awaiting', summary: 'paused at its token pause: 351.0M tokens of its 350.0M pause — /resume g1 to carry on, /kill g1 to stop it' })).toBe(true);
   });
 });

@@ -135,10 +135,13 @@ describe('a review still out holds the task it reads', () => {
       expect(await until(() => job() !== '', WAIT_MS)).toBe(true);
       await settled();
       if (pause) {
-        h.store.updateTask(job(), { state: 'paused' });
+        expect(h.store.updateTask(job(), { state: 'paused', heldBy: 'user' }).ok).toBe(true);
         h.bus.emit({ type: 'task.paused', taskId: job(), why: BY_YOU, lift: `/resume ${job()}` });
         await settled();
-        h.store.updateTask(job(), { state: 'running' });
+        // Nothing but the user's resume takes the job up again: their hold stands through the review's wait.
+        expect(taskIn(h.store, job())).toMatchObject({ state: 'paused', heldBy: 'user' });
+        // The user's resume lifts the hold with its requeue (`task-stop.ts resumeAuthority`, `reopen.ts requeue`).
+        expect(h.store.updateTask(job(), { state: 'queued', fromStates: ['paused'], heldBy: '' }).ok).toBe(true);
         h.bus.emit({ type: 'task.resumed', taskId: job() });
         await settled();
       }
@@ -273,13 +276,14 @@ const quick = async (depth: 'one-call' | 'session' = 'one-call') => {
   return {
     ...w, set, started, reads, verdicts, settle, loop, job,
     pause: async (id = job): Promise<void> => {
-      set(id, { state: 'paused', fromStates: ['queued', 'running'], summary: pausedOutcome(BY_YOU) });
+      set(id, { state: 'paused', fromStates: ['queued', 'running'], summary: pausedOutcome(BY_YOU), heldBy: 'user' });
       w.h.bus.emit({ type: 'task.paused', taskId: id, why: BY_YOU, lift: `/resume ${id}` });
       // The wait was chosen: its word on the row is said where the pause is read, in place of the ending.
       expect(await until(() => w.h.seen.some((e) => e.type === 'task.alert' && e.detail.startsWith(`review waits for its reviewer #${id}: ${BY_YOU}`)), WAIT_MS)).toBe(true);
     },
     answer: (id = job, whole = true): void => {
-      set(id, { state: 'queued', fromStates: ['queued', 'running', 'paused'], lastAction: '' });
+      // From the user's pause, only their resume: it lifts the hold with the requeue (`task-stop.ts resumeAuthority`).
+      set(id, { state: 'queued', fromStates: ['queued', 'running', 'paused'], lastAction: '', heldBy: '' });
       set(id, { workerId: 'reviewer', adapter: 'plan-session', model: 'model-b', report: JSON.stringify(whole ? emptyReport({ summary: 'read the change' }) : { kind: 'report', summary: 'read the change', notes: '{}' }) });
       reportDone(w.h, id);
     },

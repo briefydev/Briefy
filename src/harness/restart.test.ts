@@ -81,7 +81,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 // Scripted adapters need no application server port.
 beforeEach(() => { vi.spyOn(workerEnv, 'freePort').mockResolvedValue(0); });
 
-const filed = (store: Store, brief: string, patch: Partial<Pick<TaskRow, 'state' | 'base' | 'lastAction' | 'goalId' | 'reviewOf' | 'workerId' | 'worktree' | 'room' | 'adapter' | 'summary' | 'repo'>>): string => {
+const filed = (store: Store, brief: string, patch: Partial<Pick<TaskRow, 'state' | 'base' | 'lastAction' | 'goalId' | 'reviewOf' | 'workerId' | 'worktree' | 'room' | 'adapter' | 'summary' | 'repo' | 'heldBy'>>): string => {
   const id = store.addTask(brief, 'implement');
   if (!id.ok) throw id.error;
   const metadata = { repo: REPO, base: 'abc123', ...patch };
@@ -395,7 +395,7 @@ const repairCompletionBoot = (store: Store, path: string, id: string, cut: numbe
 const crashCompletionRun = (path: string, cut: number): void => {
   let store = freshStore(path);
   const id = filed(store, 'fake completion request', { state: 'running', workerId: 'fake-worker', repo: REPO });
-  const held = ['work paused by its owner', 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.'].map((brief) => filed(store, brief, { state: 'paused', summary: 'paused by you; /resume to continue', repo: REPO }));
+  const held = ['work paused by its owner', 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.'].map((brief) => filed(store, brief, { state: 'paused', summary: 'paused by you; /resume to continue', heldBy: 'user', repo: REPO }));
   const ownerPause = held.map((taskId) => store.task(taskId));
   const orphan = filed(store, 'fake ownerless blocked request', { state: 'blocked', repo: REPO });
   const beforeOrphan = rowOf(store, orphan);
@@ -1240,6 +1240,8 @@ describe('rows a restart finds queued', () => {
     const parked = filed(store, 'add a license', { state: 'queued', lastAction: 'not started — .briefy.json does not parse: fix it and commit it, then `/resume 3`' });
     const ofGoal = filed(store, 'step one', { state: 'queued', goalId: goal.value });
     const running = filed(store, 'still going', { state: 'running', workerId: 'w1' });
+    // The user asked this one to pause; the restart came before its checkpoint: the pause it leaves is theirs.
+    const asked = filed(store, 'asked to pause', { state: 'running', workerId: 'w2', heldBy: 'user' });
 
     afterRestart(store, bus, REPO, undefined);
 
@@ -1255,11 +1257,12 @@ describe('rows a restart finds queued', () => {
     // attached afterwards replayed the `task.started` of a worker that had died and drew it as still working.
     expect(rowOf(store, running).summary).toBe(`paused by a restart — /resume ${running}`);
     expect(pauseOf(seen, running)).toEqual({ why: 'by a restart', lift: `/resume ${running}` });
-    expect(alerts(seen)).toEqual([`task.alert:${waiting}`, `task.failed:${beforeRepo}`, `task.paused:${running}`]);
+    expect([rowOf(store, asked).summary, pauseOf(seen, asked)]).toEqual([`paused by you — /resume ${asked}`, { why: 'by you', lift: `/resume ${asked}` }]);
+    expect(alerts(seen)).toEqual([`task.alert:${waiting}`, `task.failed:${beforeRepo}`, `task.paused:${running}`, `task.paused:${asked}`]);
 
     // A second restart says nothing new: the row it finds is `paused`, not `running`.
     afterRestart(store, bus, REPO, undefined);
-    expect(alerts(seen)).toHaveLength(3);
+    expect(alerts(seen)).toHaveLength(4);
   });
 });
 
@@ -1380,10 +1383,10 @@ describe('work a restart interrupted', () => {
     const planner = store.addTask('Read the code and plan goal g188', 'investigate', answerOf('g188'));
     if (!planner.ok) throw planner.error;
     store.updateTask(planner.value, { repo: REPO, base: 'abc123', state: 'paused', summary, workerId: 'w1' });
-    const ownerReview = filed(store, brief, { state: 'paused', reviewOf: reviewed, summary: pausedOutcome('by you') });
+    const ownerReview = filed(store, brief, { state: 'paused', reviewOf: reviewed, summary: pausedOutcome('by you'), heldBy: 'user' });
     const ownerAnswer = store.addTask('Read the code and plan held work', 'investigate', answerOf(null));
     if (!ownerAnswer.ok) throw ownerAnswer.error;
-    store.updateTask(ownerAnswer.value, { repo: REPO, base: 'abc123', state: 'paused', summary: pausedOutcome('by you') });
+    store.updateTask(ownerAnswer.value, { repo: REPO, base: 'abc123', state: 'paused', summary: pausedOutcome('by you'), heldBy: 'user' });
     const held = [ownerReview, ownerAnswer.value].map((id) => store.task(id));
     const cut = afterRestart(store, bus, REPO, undefined);
     expect([rowOf(store, job).state, seen.some((e) => e.type === 'task.failed' && e.taskId === job), rowOf(store, planner.value).state]).toEqual(['failed', true, 'failed']);

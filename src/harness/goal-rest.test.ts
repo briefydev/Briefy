@@ -208,7 +208,7 @@ describe('a goal with nothing left but paused tasks', () => {
     pause(h, '1');
     await idle(s);
     expect([goalStateIn(h), goalSummaryIn(h)]).toEqual(['awaiting', ownerPaused('g1')]);
-    expect(s.goals.unpause('g1').ok).toBe(true);
+    expect(s.goals.unpause('g1', true).ok).toBe(true);
     await idle(s);
     waiting(h, ON_FIRST, 2);
     s.goals.stop();

@@ -3,12 +3,12 @@
 // paste a working key, or sign in again — and `/resume` takes it up. Nothing moves it to another way of paying by
 // itself: plan or key is the user's choice.
 import { createHash } from 'node:crypto';
-import { attempt, err, orThrow, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, tryCatch, type Result } from '../core/result.js'; import { pausedByUser } from '../memory/held.js';
 import type { Report } from '../workers/report.js';
 import { NO_WORKER, type Placement } from './assign.js';
 import type { Failed, Quota } from './quota.js';
 import { causeIn } from '../core/fault.js';
-import { pausedBy, pausedOutcome, waiting, type Progress, type TaskRunnerOptions } from './legs.js';
+import { pausedBy, pausedOnRow, pausedOutcome, waiting, type Progress, type TaskRunnerOptions } from './legs.js';
 import { apiLimits, KEYS } from '../providers/keys.js';
 import type { Asker } from './ask.js';
 import { roleLogins, type LoginRow } from '../providers/native-chat.js';
@@ -16,12 +16,12 @@ import type { AuthStatus } from '../providers/auth.js';
 import { holdsPlan, planStatus } from '../providers/chatgpt-plan.js';
 import { asAdapterId, type WorkerAdapter } from '../workers/adapter.js';
 import { roleOfMode } from './roles.js';
-import { waitFor } from '../core/wait.js';
+import { waitFor } from '../core/wait.js'; import { rowSaved } from './task-row.js'; import { BY_YOU } from '../tools/types.js';
 import { everyEvent } from '../memory/every-event.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { asMode, type Mode } from '../core/intent.js';
 import type { Stamped } from '../core/events.js';
-import { pausedByOwner } from './park.js';
+import { pausedGoal } from './park.js';
 import { goalShut } from './goal-waits.js';
 
 const SAID_CHARS = 120;
@@ -173,7 +173,7 @@ export const createRouteRefusals = (o: HoldOptions): RouteRefusals => {
     const row = orThrow(o.store.task(id));
     if (row?.goalId === null || row === null) return true;
     const goal = orThrow(o.store.goal(row.goalId));
-    return goalShut(goal) === null && (goal === null || !pausedByOwner(goal));
+    return goalShut(goal) === null && (goal === null || !pausedGoal(goal));
   };
   const eligible = (id: string, route: HeldRoute): boolean => {
     if (stillHeld(id, route)) return goalAllows(id);
@@ -231,7 +231,7 @@ export const createRouteRefusals = (o: HoldOptions): RouteRefusals => {
   const answered = (e: Extract<Stamped, { type: 'question.answered' }>): void => {
     if (![...held.values()].some((r) => r.card === e.questionId)) return;
     if (e.answer === 'Check again') recheck(e.questionId);
-    else if (e.answer === 'Keep paused') forgetCard(held, e.questionId, (id) => { waiting(o, id, 'kept paused by you', { wait: waitFor.held('') }); });
+    else if (e.answer === 'Keep paused') forgetCard(held, e.questionId, (id) => pausedByUser(o.store, id, { pause: () => ok(''), onRow: () => { const moved = pausedOnRow(o, id, BY_YOU); rowSaved(o.bus, id, moved); return moved; } }));
   };
   const off = (o.loginEvents ?? o.bus).subscribe((e) => {
     if (e.type === 'goal.resumed') { recheck(); return; }

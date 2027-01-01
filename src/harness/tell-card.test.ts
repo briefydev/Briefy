@@ -10,6 +10,7 @@ import type { Caused } from '../core/fault.js';
 import { checkpointEvent, observe, oneStepWorker, reportEvent, toolEvent, type WorkerAdapter, type WorkerEvent } from '../evals/kit.js';
 import { SCRIPTED, scriptedWorker } from '../evals/scripted.js';
 import { denialOf, type PermissionRequest, type SpawnOptions, type SteeredLine } from '../workers/adapter.js';
+import type { OwnerResume } from '../tools/types.js';
 import { until } from '../workers/fixture.js';
 import { cuttable } from '../workers/parking.js';
 import { CHECKPOINT_PROMPT, emptyReport } from '../workers/report.js';
@@ -452,8 +453,8 @@ describe('whose words the chat’s tell carries', () => {
   // Only the user's own /resume words ride above the brief; the chat's paraphrase of them is Briefy's.
   it('marks a resume’s settled words as a tell’s, and passes an empty one through as it was', async () => {
     const calls: (string | undefined)[] = [];
-    const authority: (true | undefined)[] = [];
-    const tasks = markedTells({ tell: () => ok('told'), resume: (_id: string, _settled?: string, by?: 'briefy', ownerResume?: true) => { calls.push(by); authority.push(ownerResume); return Promise.resolve(ok('resumed')); } }, () => 'resume 279\nTake your option (a), I authorise it');
+    const authority: (OwnerResume | undefined)[] = [];
+    const tasks = markedTells({ tell: () => ok('told'), resume: (_id: string, _settled?: string, by?: 'briefy', ownerResume?: OwnerResume) => { calls.push(by); authority.push(ownerResume); return Promise.resolve(ok('resumed')); } }, () => 'resume 279\nTake your option (a), I authorise it');
     await tasks.resume('279', 'Take your option (a), I authorise it');
     await tasks.resume('279', 'the owner authorised the test edit');
     await tasks.resume('279', 'I authorise it');

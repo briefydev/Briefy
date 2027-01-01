@@ -445,7 +445,7 @@ describe('a paused goal and a paused queued task (S197)', () => {
     const added = store.addGoal('ship the login', '');
     if (!added.ok) throw added.error;
     const gid = added.value;
-    store.updateGoal(gid, { state: 'awaiting', summary: ownerPaused(gid) });
+    store.updateGoal(gid, { state: 'awaiting', summary: ownerPaused(gid), heldBy: 'user' });
     // The goal's task is filed first, so the queue's own order alone would start it first.
     const goalTask = filedTask({ store }, 'add the login route', { goalId: gid });
     const unrelated = filedTask({ store }, 'add a settings screen');
@@ -458,7 +458,7 @@ describe('a paused goal and a paused queued task (S197)', () => {
     // `/resume gN` lifts the hold: the next free slot is the goal task's.
     const order: string[] = [];
     void goalWait.then(() => order.push(goalTask));
-    store.updateGoal(gid, { state: 'running', summary: 'resumed by you' });
+    expect(store.updateGoal(gid, { state: 'running', summary: 'resumed by you', heldBy: '' }).ok).toBe(true);
     expect(gate.hold(goalTask, '')).toBe(true);
     gate.freeSlot(unrelated);
     await Promise.resolve();
@@ -475,13 +475,13 @@ describe('a paused goal and a paused queued task (S197)', () => {
     const wait = gate.slotFor(asked(id)).then(() => { started = true; });
     // Grant synchronously, then pause before the promise continuation runs.
     gate.freeSlot('running');
-    store.updateGoal(goal.value, { state: 'awaiting', summary: ownerPaused(goal.value) });
+    store.updateGoal(goal.value, { state: 'awaiting', summary: ownerPaused(goal.value), heldBy: 'user' });
     gate.hold(id, `goal ${goal.value} paused`);
     await Promise.resolve();
     await Promise.resolve();
     expect(started).toBe(false);
     expect(slots.state()).toMatchObject({ taken: 0, waiting: 1 });
-    store.updateGoal(goal.value, { state: 'running', summary: 'resumed by you' });
+    expect(store.updateGoal(goal.value, { state: 'running', summary: 'resumed by you', heldBy: '' }).ok).toBe(true);
     expect(gate.hold(id, '')).toBe(true);
     await wait;
     expect(started).toBe(true);

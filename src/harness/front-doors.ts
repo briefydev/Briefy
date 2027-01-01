@@ -3,7 +3,7 @@ import { err } from '../core/result.js';
 import { forOwner } from '../memory/curator.js';
 import { onlyWork } from '../memory/store-repo.js';
 import type { AsPerson, Heard } from '../memory/work-origin.js';
-import type { ToolContext, UndoBy } from '../tools/types.js';
+import { BY_CHAT, BY_YOU, type ToolContext, type UndoBy } from '../tools/types.js';
 import { pinHeard } from './assign.js';
 import type { FrontOptions } from './front-options.js';
 
@@ -26,8 +26,8 @@ const setHere = (o: { readonly asPerson: AsPerson | undefined; readonly ownerRes
  *  where they `asked`: not on a turn the chat took by itself. */
 export const commandDoors = (via: FrontOptions, o: { readonly heard: Heard; readonly asPerson: AsPerson | undefined; readonly ownerResume: boolean; readonly typed: boolean; readonly asked: boolean }): FrontOptions => ({
   ...via, heard: o.heard, setHere: setHere(o), ...(o.asPerson === undefined ? {} : { asPerson: o.asPerson, ...(o.asked ? { context: { ...via.context, here: true } } : {}), curator: forOwner(via.curator, via.store, { typed: o.asked }) }),
-  tasks: { ...via.tasks, tell: (id, text, by) => o.heard(id, () => via.tasks.tell(id, text, by)), pin: pinHeard(o.heard, via.tasks), switch: async (id, to) => o.heard(id, () => via.tasks.switch(id, to)), ...onlyYou({ person: o.ownerResume && o.typed, here: setHere(o) }, via.tasks), setProfile: (p) => { via.tasks.setProfile(p, { here: setHere(o) }); }, resume: (id, settled, by) => {
-    const goOn = (): ReturnType<typeof via.tasks.resume> => via.tasks.resume(id, settled, by, o.ownerResume ? true : undefined);
+  tasks: { ...via.tasks, tell: (id, text, by) => o.heard(id, () => via.tasks.tell(id, text, by)), pin: pinHeard(o.heard, via.tasks), switch: async (id, to) => o.heard(id, () => via.tasks.switch(id, to)), ...onlyYou({ person: o.ownerResume && o.typed, here: setHere(o) }, via.tasks), setProfile: (p) => { via.tasks.setProfile(p, { here: setHere(o) }); }, pause: (id, why) => via.tasks.pause(id, why ?? (o.asked ? BY_YOU : BY_CHAT), o.asked ? 'user' : 'briefy'), resume: (id, settled, by) => {
+    const goOn = (): ReturnType<typeof via.tasks.resume> => via.tasks.resume(id, settled, by, o.ownerResume ? true : o.asked ? 'hold' : undefined);
     return settled === undefined || settled === '' ? goOn() : Promise.resolve(o.heard(id, goOn));
   } },
 });

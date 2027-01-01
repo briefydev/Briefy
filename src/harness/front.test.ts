@@ -30,7 +30,7 @@ import { cancellationSignal } from '../core/abort.js';
 import { CANCELLED } from './dispatch.js';
 import { createElsewhere } from './repo-rows.js';
 import { createRegistry, type Registry } from '../tools/registry.js';
-import { defineTool } from '../tools/types.js';
+import { BY_YOU, defineTool } from '../tools/types.js';
 import { EMPTY_USAGE, type ChatRequest, type Launch, type OwnDoor, type Provider, type Spoken } from '../providers/types.js';
 import { offlineCandidate } from '../providers/offline.js';
 import * as providers from '../providers/index.js';
@@ -538,19 +538,34 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(settings.config().roles['/b']).toEqual({ supervisor: 'openai-api:second' });
   });
 
-  it('marks only a typed resume as authority to clear durable stop', async () => {
+  /** A chat whose next turn calls `act` once, on task 1. */
+  const actingOnce = (verb: string): ReturnType<typeof liveConfig> => {
     const id = 'codex-native-thread:cli';
-    const settings = liveConfig({ ...DEFAULT_CONFIG, roles: { '/a': { front: id } } }, () => Promise.resolve());
-    callingOnce(id, 'act', { verb: 'resume', id: '1' });
+    callingOnce(id, 'act', { verb, id: '1' });
+    return liveConfig({ ...DEFAULT_CONFIG, roles: { '/a': { front: id } } }, () => Promise.resolve());
+  };
+
+  it('marks only a typed resume as authority to clear durable stop', async () => {
+    const settings = actingOnce('resume');
     const resume = vi.fn<FrontOptions['tasks']['resume']>(() => Promise.resolve(ok('resumed')));
     const { front, h } = chat(settings, '/a', tools(), { resume, profile: () => 'full-auto' });
     h.store.ensureTask('1', 'stopped work', 'implement');
     await front.run('resume that task');
     expect(resume).toHaveBeenCalledTimes(1);
-    expect(resume.mock.calls[0]?.[3]).toBeUndefined();
+    // The chat's resume on a turn the user's typed line opened lifts their pause, never a stop (`task-stop.ts resumeAuthority`).
+    expect(resume.mock.calls[0]?.[3]).toBe('hold');
     await front.run('/resume 1');
     expect(resume).toHaveBeenCalledTimes(2);
     expect(resume.mock.calls[1]?.[3]).toBe(true);
+  });
+
+  it('keeps a pause the chat makes on a turn the user typed as the user’s own', async () => {
+    const settings = actingOnce('pause');
+    const pause = vi.fn<FrontOptions['tasks']['pause']>(() => ok('task #1 pauses at next checkpoint'));
+    const { front, h } = chat(settings, '/a', tools(), { pause, profile: () => 'full-auto' });
+    h.store.ensureTask('1', 'running work', 'implement');
+    await front.run('pause that task');
+    expect(pause.mock.calls).toEqual([['1', BY_YOU, 'user']]);
   });
 
   it('takes a card down in time on a turn nobody typed here, the turn going on, and leaves a typed turn’s up', async () => {

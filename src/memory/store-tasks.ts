@@ -1,4 +1,4 @@
-import { ownerArguments, ownerFields, taskOwnerPatch } from './task-owner.js';
+import { ownerArguments, ownerFields, taskOwnerPatch } from './task-owner.js'; import { HELD_SET, heldArguments, heldIn, heldRefusal, TASK_HELD_WHERE, type HeldBy } from './held.js';
 // The board half of the store (pain 5): one row per task, the state machine on disk so the tree survives restarts.
 import { afterCommit, onRollback, transact, type Db } from './db.js';
 import { rowChange, rowPlan, rowReview, type RowChange, type RowPlan, type RowReview } from '../core/board-row.js';
@@ -22,7 +22,7 @@ export type TaskRow = RowHead & WithMustPass & WithUnnamed & Landings &
   readonly mode: string;
   readonly state: string;
   /** Durable user stop; only an explicit resume of this generation clears its reason. */
-  readonly workerId: string | null; readonly ownerRevision?: number; readonly ownerToken?: string; readonly stopRevision?: number; readonly stopReason?: string;
+  readonly workerId: string | null; readonly ownerRevision?: number; readonly ownerToken?: string; readonly stopRevision?: number; readonly stopReason?: string; readonly heldBy?: HeldBy;
   readonly adapter: string | null;
   readonly model: string | null;
   /** S243: the task's explicit assignment and checkpoint switch live with its row, never in daemon memory alone. */
@@ -328,7 +328,7 @@ const taskRow = (row: Record<string, unknown>): TaskRow => ({
   ...spentIn(row), ...unbilledIn(row),
   costUsd: Number(row['cost_usd']),
   lastAction: String(row['last_action']),
-  ...executorExitIn(row), ...ownerFields(row), ...stopFields(row),
+  ...executorExitIn(row), ...ownerFields(row), ...stopFields(row), ...heldIn(row),
   checks: typeof row['checks'] === 'string' ? row['checks'] : '',
   ...(typeof row['excerpt'] === 'string' && row['excerpt'] !== '' ? { excerpt: row['excerpt'] } : {}),
   checkpoint: str(row['checkpoint']),
@@ -366,7 +366,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
   // The merge clock changes only on a state transition, in the same write and row news as the state.
   // Other columns are COALESCEd, so one statement serves every partial update without building SQL from keys.
   const updateTask = db.prepare(
-    "UPDATE tasks SET merged_at = CASE WHEN ? = 'merged' AND state <> 'merged' THEN ? WHEN ? IS NOT NULL AND ? <> 'merged' THEN NULL ELSE merged_at END, brief = COALESCE(?, brief), goal_id = COALESCE(?, goal_id), depends_on = COALESCE(?, depends_on), base = COALESCE(?, base), review_of = COALESCE(?, review_of), repo = COALESCE(?, repo), mode = COALESCE(?, mode), state = COALESCE(?, state), worker_id = COALESCE(?, worker_id), adapter = COALESCE(?, adapter), model = COALESCE(?, model), context_tokens = COALESCE(?, context_tokens), cost_usd = COALESCE(?, cost_usd), last_action = COALESCE(?, last_action), executor_exit = COALESCE(?, executor_exit), owner_revision = COALESCE(?, owner_revision), owner_token = COALESCE(?, owner_token), stop_revision = COALESCE(?, stop_revision), stop_reason = COALESCE(?, stop_reason), checks = COALESCE(?, checks), excerpt = COALESCE(?, excerpt), checkpoint = COALESCE(?, checkpoint), rules_hash = COALESCE(?, rules_hash), card_hash = COALESCE(?, card_hash), task_hash = COALESCE(?, task_hash), tested = COALESCE(?, tested), review_findings = COALESCE(?, review_findings), dismissed_at = COALESCE(?, dismissed_at), summary = COALESCE(?, summary), worktree = COALESCE(?, worktree), branch = COALESCE(?, branch), report = COALESCE(?, report), landed = COALESCE(?, landed), gated = COALESCE(?, gated), room = COALESCE(?, room), name = COALESCE(?, name), lands_on = COALESCE(?, lands_on), task_pin = COALESCE(?, task_pin), switch_adapter = COALESCE(?, switch_adapter), switch_model = COALESCE(?, switch_model), effort = COALESCE(?, effort), shares_on = COALESCE(?, shares_on), legs = COALESCE(?, legs), tokens_spent = COALESCE(?, tokens_spent), reopen = COALESCE(?, reopen), change_added = COALESCE(?, change_added), change_removed = COALESCE(?, change_removed), change_files = COALESCE(?, change_files), review_state = COALESCE(?, review_state), review_blocking = COALESCE(?, review_blocking), review_other = COALESCE(?, review_other), review_confidence = CASE WHEN ? IS NULL THEN review_confidence ELSE ? END, review_up_to = COALESCE(?, review_up_to), plan_done = COALESCE(?, plan_done), plan_total = COALESCE(?, plan_total), updated_at = ? WHERE id = ? AND (? IS NULL OR state IN (SELECT value FROM json_each(?))) AND (? IS NULL OR owner_revision = ?) AND (? IS NULL OR owner_token = ?)",
+    `UPDATE tasks SET ${HELD_SET}, merged_at = CASE WHEN ? = 'merged' AND state <> 'merged' THEN ? WHEN ? IS NOT NULL AND ? <> 'merged' THEN NULL ELSE merged_at END, brief = COALESCE(?, brief), goal_id = COALESCE(?, goal_id), depends_on = COALESCE(?, depends_on), base = COALESCE(?, base), review_of = COALESCE(?, review_of), repo = COALESCE(?, repo), mode = COALESCE(?, mode), state = COALESCE(?, state), worker_id = COALESCE(?, worker_id), adapter = COALESCE(?, adapter), model = COALESCE(?, model), context_tokens = COALESCE(?, context_tokens), cost_usd = COALESCE(?, cost_usd), last_action = COALESCE(?, last_action), executor_exit = COALESCE(?, executor_exit), owner_revision = COALESCE(?, owner_revision), owner_token = COALESCE(?, owner_token), stop_revision = COALESCE(?, stop_revision), stop_reason = COALESCE(?, stop_reason), checks = COALESCE(?, checks), excerpt = COALESCE(?, excerpt), checkpoint = COALESCE(?, checkpoint), rules_hash = COALESCE(?, rules_hash), card_hash = COALESCE(?, card_hash), task_hash = COALESCE(?, task_hash), tested = COALESCE(?, tested), review_findings = COALESCE(?, review_findings), dismissed_at = COALESCE(?, dismissed_at), summary = COALESCE(?, summary), worktree = COALESCE(?, worktree), branch = COALESCE(?, branch), report = COALESCE(?, report), landed = COALESCE(?, landed), gated = COALESCE(?, gated), room = COALESCE(?, room), name = COALESCE(?, name), lands_on = COALESCE(?, lands_on), task_pin = COALESCE(?, task_pin), switch_adapter = COALESCE(?, switch_adapter), switch_model = COALESCE(?, switch_model), effort = COALESCE(?, effort), shares_on = COALESCE(?, shares_on), legs = COALESCE(?, legs), tokens_spent = COALESCE(?, tokens_spent), reopen = COALESCE(?, reopen), change_added = COALESCE(?, change_added), change_removed = COALESCE(?, change_removed), change_files = COALESCE(?, change_files), review_state = COALESCE(?, review_state), review_blocking = COALESCE(?, review_blocking), review_other = COALESCE(?, review_other), review_confidence = CASE WHEN ? IS NULL THEN review_confidence ELSE ? END, review_up_to = COALESCE(?, review_up_to), plan_done = COALESCE(?, plan_done), plan_total = COALESCE(?, plan_total), updated_at = ? WHERE id = ? AND (? IS NULL OR state IN (SELECT value FROM json_each(?))) AND (? IS NULL OR owner_revision = ?) AND (? IS NULL OR owner_token = ?) ${TASK_HELD_WHERE}`,
   );
   const read = (id: string): TaskRow => {
     const row = selectTask.get(id);
@@ -414,9 +414,9 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
     const nextState = p.state ?? null;
     const now = Date.now();
     const cols = [p.brief, p.goalId, p.dependsOn, p.base, p.reviewOf, p.repo, p.mode, p.state, p.workerId, p.adapter, p.model, p.contextTokens, p.costUsd, p.lastAction, p.executorExit, p.ownerRevision, p.ownerToken, p.stopRevision, p.stopReason, p.checks, p.excerpt, p.checkpoint, p.rulesHash, p.cardHash, p.taskHash, p.tested, p.reviewFindings, p.dismissedAt, p.summary, p.worktree, p.branch, p.report, p.landed, p.gated, p.room, p.name, p.landsOn, p.taskPin, p.switchAdapter, p.switchModel, p.effort, p.sharesOn, p.legs, p.tokensSpent, p.reopen, ...factColumns(p)];
-    if (Number(updateTask.run(nextState, now, nextState, nextState, ...cols.map((v) => v ?? null), now, id, sources, sources, ...ownerArguments(patch)).changes) === 0) {
+    if (Number(updateTask.run(...heldArguments(p), nextState, now, nextState, nextState, ...cols.map((v) => v ?? null), now, id, sources, sources, ...ownerArguments(patch), ...heldArguments(p)).changes) === 0) {
       const before = find(id);
-      guardLifecycle('task', before?.state ?? LIFECYCLE.task.initial, patch.state, patch.fromStates);
+      guardLifecycle('task', before?.state ?? LIFECYCLE.task.initial, patch.state, patch.fromStates); heldRefusal(id, before, patch);
       if (before === null) return () => undefined;
       throw new Error(`task #${id} changed during its update`);
     }

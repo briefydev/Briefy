@@ -12,7 +12,7 @@ import { drawOpened } from '../providers/tool-pictures.js';
 import type { Registry } from '../tools/registry.js';
 import { alwaysWord, atPlan, calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
 import { nobodyAskedFor } from './never.js';
-import { cardRefused, KILLED_BY_YOU } from '../core/words.js';
+import { cardRefused, KILLED_BY_YOU } from '../core/words.js'; import { heldByUser, heldSaid } from '../memory/held.js';
 import { cutHolds } from './merge-wait.js';
 import { startupFailed } from './silence.js';
 import { fullAutoOn } from './shadow.js';
@@ -70,10 +70,10 @@ const FAILURES_READ = 500;
 const failuresOf = (ctx: ToolContext, taskId: string): readonly string[] => {
   return valuesOf(ctx.store.recent(['task.failed', 'task.paused'], FAILURES_READ, ctx.repo)).flatMap((e) => (e.type === 'task.failed' && e.taskId === taskId ? [e.message] : e.type === 'task.paused' && e.taskId === taskId && startupFailed(e.why) ? [e.why] : []));
 };
-/** Why Briefy may not carry this task on by itself, or null where it may. */
-const notToRecover = (taskId: string, failures: readonly string[]): Decision | null => {
-  if (failures.at(-1)?.startsWith(KILLED_BY_YOU) === true) return { refused: `#${taskId} was stopped by the user: resuming it is theirs to ask for. Report it and name /resume ${taskId}.` };
-  return failures.length > TRIES ? { refused: `#${taskId} has failed ${String(failures.length)} times and Briefy has tried it twice: it waits for the user now. Say why, and the command that settles it: /resume ${taskId} <what holds>.` } : null;
+/** Why Briefy may not carry this task on by itself, or null where it may. A room the user closed says so only in its failure. */
+const notToRecover = (ctx: ToolContext, taskId: string, failures: readonly string[]): Decision | null => {
+  const held = heldByUser(ctx.store, taskId) ?? (failures.at(-1)?.startsWith(KILLED_BY_YOU) === true ? { what: 'stopped', revision: 0 } as const : null);
+  return held !== null ? { refused: `${heldSaid(held, taskId)}: resuming it is theirs to ask for. Report it and name that command.` } : failures.length > TRIES ? { refused: `#${taskId} has failed ${String(failures.length)} times and Briefy has tried it twice: it waits for the user now. Say why, and the command that settles it: /resume ${taskId} <what holds>.` } : null;
 };
 /** One card, y or n, in the call's own words. */
 const asks = async (tool: Tool, input: unknown, ctx: ToolContext, options: readonly string[] = ['y', 'n']): Promise<string> =>
@@ -98,7 +98,7 @@ const recovering = async (tool: Tool, input: unknown, ctx: ToolContext): Promise
   const taskId = ctx.turnKind === 'event' ? (tool.recoversOf?.(input) ?? null) : null;
   if (taskId === null) return null;
   if (cutHolds(ctx.store, taskId) !== null) return { refused: `#${taskId} was started by a phone that is cut off: resuming it is the user's to ask for. Report it and name /resume ${taskId}.` };
-  return notToRecover(taskId, failuresOf(ctx, taskId)) ?? (nobodyTyped(ctx) ? carded(tool, input, ctx) : 'allow');
+  return notToRecover(ctx, taskId, failuresOf(ctx, taskId)) ?? (nobodyTyped(ctx) ? carded(tool, input, ctx) : 'allow');
 };
 
 /** The dial's answer: silent, or a card. */
