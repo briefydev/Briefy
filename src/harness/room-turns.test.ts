@@ -14,6 +14,7 @@ import { BACK } from './room-done.js';
 import { AWAY_MS } from './room-away.js';
 import { PUT } from './room-checks.js';
 import { turnControls } from './room-turns.js';
+import { turnRef } from './room-ledger.js';
 import type { RoomOpen } from './rooms-api.js';
 import { CLI, opened, roomsOn, typed, WAIT_MS, type Held } from './rooms-fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -200,6 +201,35 @@ describe('a room’s turns', () => {
     expect([h.row(after).origin?.kind, own.traced(after), own.traced(before)]).toEqual(['room', false, true]);
     await h.close();
   });
+
+  // Throwaway: the read made as `/again` returns, repeated, with every ref it rests on kept for each round.
+  onHost('reads an /again room as it opens, round after round, and keeps what each read rested on', async () => {
+    const { h, id, c } = await roomHere();
+    const start = headSha(h.repo);
+    await turn(h, id, 'write a.txt one');
+    await turn(h, id, 'write b.txt two');
+    const safe = (f: () => string): string => { try { return f().trim(); } catch (e) { return `refused: ${String(e).split('\n')[0] ?? ''}`; } };
+    const rounds: Record<string, unknown>[] = [];
+    for (let n = 1; n <= 15; n += 1) {
+      const again = text(await c.again(CLI, id, '2'));
+      const other = /^agent #(\d+) runs/u.exec(again)?.[1] ?? '';
+      const name = h.row(other).branch ?? '', there = h.row(other).worktree ?? '';
+      const before = safe(() => gitSync(h.repo, ['rev-parse', turnRef(h.row(id).branch ?? '', 2, 'before')]));
+      const ends = (): Record<string, string> => ({ repoTip: tipOf(h.repo, name), checkoutTip: safe(() => gitSync(there, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`])) });
+      const ahead = ends();
+      const read = await reviewChanges(h.store, h.repo, other);
+      const behind = ends();
+      const startCommit = safe(() => headSha(there));
+      rounds.push({
+        n, again, other, M: start, base: h.row(other).base, before, beforeNames: safe(() => filesIn(h.repo, before).join(' ')), beforeParent: safe(() => gitSync(h.repo, ['rev-parse', `${before}^`])),
+        startCommit, startNames: safe(() => filesIn(h.repo, startCommit).join(' ')), name, nameAfter: h.row(other).branch, ahead, behind,
+        files: read.ok ? read.value.map((f) => f.file) : `error: ${read.error}`,
+      });
+    }
+    const missing = rounds.filter((r) => !Array.isArray(r['files']) || !r['files'].includes('a.txt'));
+    expect(missing.length === 0 ? `all ${String(rounds.length)} rounds read a.txt` : JSON.stringify(missing, null, 1)).toBe(`all ${String(rounds.length)} rounds read a.txt`);
+    await h.close();
+  }, 180_000);
 
   onHost('tries a turn again in another CLI: a room whose branch starts where the turn began and whose CLI starts on its prompt', async () => {
     const { h, id, c } = await roomHere();
