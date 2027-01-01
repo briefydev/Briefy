@@ -16,6 +16,7 @@ import { emptyReport, type Report } from '../workers/report.js';
 import { failureKey } from './arbiter.js';
 import { KILL } from '../core/budgets.js';
 import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
+import { CUT_BEFORE } from '../core/fit.js';
 import { changedIn, clean, command, gateOf, PROJECT_CHECK, verifierPrompt, verifyWorktree, type Check, type Verification, type VerifyInput } from './verify.js';
 import { verdictGate } from './nothing-ran.js';
 import { UNGATED, UNGATED_OWN } from '../core/words.js';
@@ -1001,6 +1002,12 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     const red = await command('.', 'test', { file: '/bin/sh', args: ['-c', said] }, { ms: 60_000 });
     expect(red.evidence).not.toContain('test at sum.test.mjs');
     expect(red.failedCases).toEqual(['sum.test.mjs > sum']);
+  });
+
+  // A line kept from its end says its start was cut, so the ending never calls it the whole line (`recourse.ts saidLast`).
+  it('keeps the end of one line over the budget, opened with the cut’s mark', async () => {
+    const red = await command('.', 'bundle', { file: '/bin/sh', args: ['-c', `printf '%s%s\\n' ${'a'.repeat(1400)} ${'b'.repeat(600)}; exit 1`] }, { ms: 60_000 });
+    expect([red.evidence.includes(`${CUT_BEFORE}${'b'.repeat(599)}`), red.evidence.includes('a')]).toEqual([true, false]);
   });
 
   it('says what failed first where the tool paints its words', async () => {

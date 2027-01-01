@@ -15,15 +15,13 @@ import { foundLines } from './findings.js';
 import { newestVerdict } from './nothing-ran.js';
 import { unreadSaid } from './reviewed.js';
 
-/** How much of a check's own words a line keeps: its first line, cut. */
-const EVIDENCE_CHARS = 120;
 
 const section = (name: string, items: readonly string[]): readonly string[] => (items.length === 0 ? [] : ['', `${name}:`, ...items.map((i) => `  ${i}`)]);
 
-/** One check: its mark, its name on one line, and what it kept or its first words. */
+/** One check: its mark, its name on one line, and what it kept or its first line whole, which a cut ending points to. */
 const checkLine = (c: Row): string => {
   const kept = keptOnCheck(c), said = c.evidence.trim().split('\n')[0] ?? '';
-  return `${CHECK_MARK[checkStatus(c)]} ${nameSaid(c.name)}${kept !== '' ? ` ${kept}` : said === '' ? '' : ` — ${said.slice(0, EVIDENCE_CHARS)}`}`;
+  return `${CHECK_MARK[checkStatus(c)]} ${nameSaid(c.name)}${kept !== '' ? ` ${kept}` : said === '' ? '' : ` — ${said}`}`;
 };
 /** Each check of the newest verdict, the project's (`checks`) — and, apart under their own name, the ones the task's own
  *  `.briefy.json` added (`own`, `verify.ts Verification`): `✓ render-short` among the project's read as one of them. */

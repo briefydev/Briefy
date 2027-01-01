@@ -9,6 +9,7 @@ import { correctionCause, keepRefusals, refusalDecision, renewAttempts, type Dur
 // out whose fault a red is. One fact is read first (`base-red.ts`): a check red the same way before the task began is set
 // apart, said on the task, and never sent back or held — unless the task asked for it to pass, as the judge reads its words where its filing does not settle it.
 import { REVIEW, WORKER } from '../core/budgets.js';
+import { CUT_BEFORE, lineFitted } from '../core/fit.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { ownerSaid as ownersOnTask } from './goal-requirements.js';
 import { ownersWord } from './answers.js';
@@ -121,8 +122,8 @@ type Settled = Exclude<Recourse, { readonly kind: 'ask' }>;
 /** A judge that still says ask with nobody to ask is unsure, and unsure ends the task rather than waits on nobody. */
 const settled = (said: Recourse): Settled => (said.kind === 'ask' ? { kind: 'kill', why: 'the judge could not settle it and nobody could be asked' } : said);
 
-/** What the first refusing check said, in the ending itself, so a later reader need not guess from the check's name. */
-const saidLast = (v: Verification, why: string): string => [v.checks.find((c) => !c.ok)?.evidence.split('\n')[0]?.slice(0, REVIEW.claimChars) ?? ''].map((e) => (e === '' || why.includes(e) ? '' : ` — it said last: ${e}`)).join('');
+/** What the first refusing check said, so a reader need not guess from its name; past the budget, the cut and what `/report` has. */
+const saidLast = (v: Verification, why: string, id: string): string => [v.checks.find((c) => !c.ok)?.evidence.split('\n')[0] ?? ''].map((e) => (e === '' || why.includes(e) ? '' : ` — it said last: ${lineFitted(e, REVIEW.claimChars, `/report ${id} has ${e.startsWith(CUT_BEFORE) ? 'what was kept of it' : 'the whole line'}`)}`)).join('');
 /** `by`: whose word it is. `onBase`: every red was red the same way before the task began: still red, as before. */
 type OnBase = { readonly tests: number; readonly branch: string };
 const acted = (o: Deps, p: Task, { v, report }: Refused, said: Settled & { readonly by?: 'verifier'; readonly onBase?: OnBase }): Next => {
@@ -135,7 +136,7 @@ const acted = (o: Deps, p: Task, { v, report }: Refused, said: Settled & { reado
     o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${head} — the ${by}: ${said.why}`, ...(said.onBase === undefined ? {} : { onBase: said.onBase }) });
     return { outcome: ok(report) };
   }
-  const ended = `${refusedBy(failed)}${said.why === '' ? '' : ` — ${said.why}`}${saidLast(v, said.why)}`;
+  const ended = `${refusedBy(failed)}${said.why === '' ? '' : ` — ${said.why}`}${saidLast(v, said.why, p.taskId)}`;
   return { outcome: err(said.why === NOBODY_ANSWERED ? pausedOutcome(ended) : ended) };
 };
 
