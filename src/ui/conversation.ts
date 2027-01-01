@@ -267,8 +267,8 @@ const newsRows = (text: string, d: Draw, around: Around): Row[] => [
  *  above the last six was off the top of the screen with nothing saying so — the developer drive of 2026-09-21
  *  read the tail of an answer with no way to know it was a tail.
  *
- *  **The rows it draws**, which is what you would have to scroll through: an answer folded behind `why ▸` is
- *  two rows and says nothing, because the fold already says where the rest of it is. */
+ *  **The rows it draws**, which is what you would have to scroll through: an answer folded behind `why ▸` counts only
+ *  the rows the fold shows, because the fold already says where the rest of it is. */
 const lengthRows = (lines: number, room: number | undefined): readonly Row[] =>
   lines <= (room ?? TALK_AT_REST) ? [] : [row('base', [p(' '.repeat(INDENT)), c('t4', `${String(lines)} lines — scroll up for the start`)])];
 
