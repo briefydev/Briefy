@@ -62,8 +62,8 @@ const fromAPhone = async (tool: Tool, input: unknown, ctx: ToolContext): Promise
 
 /** **Briefy recovers its own work** (plan step 3, 2026-10-13: "it finds the cause, then waits for you — type /resume
  *  166"). A resume the front makes on a turn nobody typed carries on work the user already approved, so it is not
- *  refused there as every other act is: on full-auto it runs, below it the user answers one card. Never a task the user
- *  stopped, and never past two tries: a task that failed three times waits for the user. Null: not a recovery. */
+ *  refused there as every other act is: on full-auto it runs, below it the user answers one card. What the user holds
+ *  goes on to its own card at the admission (`tools/resume-card.ts`), never a y/n here too; never past two tries: a task that failed three times waits for the user. Null: not a recovery. */
 const TRIES = 2;
 const FAILURES_READ = 500;
 /** Each time this task failed or its worker never started, oldest first, in the words it ended with. */
@@ -71,8 +71,8 @@ const failuresOf = (ctx: ToolContext, taskId: string): readonly string[] => {
   return valuesOf(ctx.store.recent(['task.failed', 'task.paused'], FAILURES_READ, ctx.repo)).flatMap((e) => (e.type === 'task.failed' && e.taskId === taskId ? [e.message] : e.type === 'task.paused' && e.taskId === taskId && startupFailed(e.why) ? [e.why] : []));
 };
 /** Why Briefy may not carry this task on by itself, or null where it may. A room the user closed says so only in its failure. */
-const notToRecover = (ctx: ToolContext, taskId: string, failures: readonly string[]): Decision | null => {
-  const held = heldByUser(ctx.store, taskId) ?? (failures.at(-1)?.startsWith(KILLED_BY_YOU) === true ? { what: 'stopped', revision: 0 } as const : null);
+const notToRecover = (taskId: string, failures: readonly string[]): Decision | null => {
+  const held = failures.at(-1)?.startsWith(KILLED_BY_YOU) === true ? { what: 'stopped', revision: 0, reason: '' } as const : null;
   return held !== null ? { refused: `${heldSaid(held, taskId)}: resuming it is theirs to ask for. Report it and name that command.` } : failures.length > TRIES ? { refused: `#${taskId} has failed ${String(failures.length)} times and Briefy has tried it twice: it waits for the user now. Say why, and the command that settles it: /resume ${taskId} <what holds>.` } : null;
 };
 /** One card, y or n, in the call's own words. */
@@ -98,7 +98,7 @@ const recovering = async (tool: Tool, input: unknown, ctx: ToolContext): Promise
   const taskId = ctx.turnKind === 'event' ? (tool.recoversOf?.(input) ?? null) : null;
   if (taskId === null) return null;
   if (cutHolds(ctx.store, taskId) !== null) return { refused: `#${taskId} was started by a phone that is cut off: resuming it is the user's to ask for. Report it and name /resume ${taskId}.` };
-  return notToRecover(ctx, taskId, failuresOf(ctx, taskId)) ?? (nobodyTyped(ctx) ? carded(tool, input, ctx) : 'allow');
+  return heldByUser(ctx.store, taskId) !== null ? 'allow' : notToRecover(taskId, failuresOf(ctx, taskId)) ?? (nobodyTyped(ctx) ? carded(tool, input, ctx) : 'allow');
 };
 
 /** The dial's answer: silent, or a card. */

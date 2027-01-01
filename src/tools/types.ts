@@ -4,8 +4,16 @@ import type { z } from 'zod';
 import type { JoinTask } from '../harness/goal-stack.js';
 import type { Off } from '../core/cut-off.js';
 import type { AsPerson, ByPhone, PlanFrom } from '../memory/work-origin.js'; import type { HeldBy } from '../memory/held.js';
-/** The user's own resume: `true` at their own door, which lifts a stop too; `'hold'` where their typed line opened the chat's turn, which lifts their pause only. */
-export type OwnerResume = true | 'hold';
+/** A command refused as the user's to give, in the value a card asks from: what, and of which work. */
+export type Refused = { readonly act: string; readonly id: string };
+/** The stop and the hold a resume was refused on, as the row counted them (`stopRevision`, `heldRevision`). */
+export type HoldRevision = { readonly stop: number; readonly hold: number };
+/** A resume the user's stop or pause would refuse: what the card asks, and the words the resume is refused with. */
+export type ResumeRefused = Refused & { readonly act: 'resume'; readonly revision: HoldRevision; readonly said: string };
+/** The user's own resume: `true` at their own door, which lifts a stop too; `'hold'` where their typed line opened the
+ *  chat's turn, which lifts their pause only; a `HoldRevision` at their yes on the card, which lifts what it asked about
+ *  and nothing that came after it. */
+export type OwnerResume = true | 'hold' | HoldRevision;
 import type { Mode } from '../core/intent.js';
 import type { Job } from '../core/job.js';
 import type { Plan } from '../core/goal.js';
@@ -103,6 +111,11 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** `settled`: what holds now, said to the worker as it goes on (plan step 3: a brief Briefy got wrong, put right).
    *  `by: 'briefy'` when Briefy wrote those words, as for `tell`: only the person's own ride above the brief (S97). */
   readonly resume: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: OwnerResume) => Promise<Result<string, string>>;
+  /** The user's stop or pause a resume with this authority would be refused for, as a card asks about it; null where it
+   *  may go on, cannot start (the resume's words say why: a card never asks for a yes nothing can follow), or is refused
+   *  for something no card lifts. It only reads, so a notice the resume writes is written once. Every caller of
+   *  `resume` gets its words; only a door that may ask the user reads this first. */
+  readonly refusedResume?: (taskId: string, ownerResume?: OwnerResume) => ResumeRefused | null;
   /** `by`: whose words they are where they are not the person's as typed. The worker reads them all the same. */
   readonly tell: (taskId: string, text: string, by?: TellBy) => Result<string, string>;
   /** A running worker's real terminal, as data (M17 17.2): the rows, the cursor, the size, the last line said.

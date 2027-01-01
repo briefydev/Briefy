@@ -6,7 +6,8 @@ import { err, ok } from '../core/result.js';
 import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
 import { openedAt as opened, rewind } from './fixture.js';
-import { heldByUser, pausedByUser } from './held.js';
+import { heldByUser, heldSaid, pausedByUser, refusedResume } from './held.js';
+import { STOPPED_BY_BRIEFY } from '../core/words.js';
 import type { Store } from './store.js';
 
 const task = (store: Store, id: string, patch: Parameters<Store['updateTask']>[1]): void => {
@@ -98,11 +99,58 @@ describe('whose pause holds work', () => {
     const g = goal(store, { state: 'awaiting', summary: 'paused by you — /resume g1 to carry on', heldBy: 'user' });
     task(store, '10', { goalId: g, state: 'paused', summary: `paused with goal ${g}; /resume to continue` });
     task(store, '11', { stopRevision: 1, stopReason: 'stopped from the board' });
-    expect([heldByUser(store, g), heldByUser(store, '10'), heldByUser(store, '11')]).toEqual([{ what: 'paused' }, { what: 'goal paused', goalId: g }, { what: 'stopped', revision: 1 }]);
+    expect([heldByUser(store, g), heldByUser(store, '10'), heldByUser(store, '11')]).toEqual([{ what: 'paused' }, { what: 'goal paused', goalId: g }, { what: 'stopped', revision: 1, reason: 'stopped from the board' }]);
     expect(store.updateGoal(g, { state: 'running', fromStates: ['awaiting'] })).toMatchObject({ ok: false, error: { message: `${g} is paused by you; only your /resume ${g} carries it on` } });
     expect([store.updateGoal(g, { state: 'running', fromStates: ['awaiting'], heldBy: '' }).ok, heldByUser(store, '10')]).toEqual([true, null]);
     const chat = goal(store, { state: 'awaiting', summary: 'paused by the chat — /resume g2 to carry on', heldBy: 'briefy' });
     task(store, '12', { goalId: chat, state: 'paused', summary: `paused with goal ${chat}; /resume to continue` });
     expect([heldByUser(store, chat), heldByUser(store, '12'), store.updateGoal(chat, { state: 'running', fromStates: ['awaiting'] }).ok]).toEqual([null, null, true]);
   });
+});
+
+// A card raised on one pause must not lift the next: the row counts each write of its hold.
+describe('the count of the hold’s writes', () => {
+  it('counts each set and lift of the hold, in the same write, and nothing else', () => {
+    const store = opened(), count = (id: string): number | undefined => {
+      const row = id.startsWith('g') ? store.goal(id) : store.task(id);
+      return row.ok ? row.value?.heldRevision : -1;
+    };
+    task(store, '20', { state: 'queued' });
+    expect(count('20')).toBeUndefined();
+    task(store, '20', { state: 'paused', heldBy: 'user' });
+    task(store, '20', { summary: 'paused by you; /resume to continue' });
+    expect(count('20')).toBe(1);
+    task(store, '20', { state: 'queued', heldBy: '' });
+    task(store, '20', { state: 'paused', heldBy: 'user' });
+    expect(count('20')).toBe(3);
+    // An end takes the hold away without being a write of it.
+    task(store, '20', { state: 'failed' });
+    expect([heldOf(store, '20'), count('20')]).toEqual([undefined, 3]);
+    const g = goal(store, { state: 'awaiting', heldBy: 'user' });
+    expect(count(g)).toBe(1);
+  });
+});
+
+// A stop Briefy made is never said as the user's, in the words that say what holds a task, as on its card.
+it('says a stop Briefy made as Briefy’s, and a stop the user made as theirs', () => {
+  const store = opened(), briefys = `${STOPPED_BY_BRIEFY}: its work landed without it`;
+  task(store, '30', { stopRevision: 1, stopReason: 'stopped from the board' });
+  task(store, '31', { stopRevision: 1, stopReason: briefys });
+  const said = (id: string): string => { const held = heldByUser(store, id); return held === null ? '' : heldSaid(held, id); };
+  expect([said('30'), said('31')]).toEqual(['#30 was stopped by the user; /resume 30 carries it on', `#31 was ${briefys}; /resume 31 carries it on`]);
+});
+
+// What a card asks from: the stop or pause a resume with this authority meets, counted as the row counts them.
+it('gives a card the hold a resume would meet, and words for what no card lifts', () => {
+  const store = opened(), row = (id: string) => { const read = store.task(id); if (!read.ok || read.value === null) throw new Error(`no task #${id}`); return read.value; };
+  task(store, '40', { state: 'paused', heldBy: 'user' });
+  task(store, '41', { stopRevision: 1, stopReason: 'stopped from the board' });
+  const g = goal(store, { state: 'awaiting', heldBy: 'user' });
+  task(store, '42', { goalId: g, state: 'paused' });
+  expect([refusedResume(store, row('40')), refusedResume(store, row('40'), 'hold'), refusedResume(store, row('41'), 'hold'), refusedResume(store, row('42'))]).toEqual([
+    { act: 'resume', id: '40', revision: { stop: 0, hold: 1 }, said: '#40 was paused by the user; /resume 40 carries it on' },
+    null,
+    { act: 'resume', id: '41', revision: { stop: 1, hold: 0 }, said: '#41 was stopped by the user; /resume 41 carries it on' },
+    `#42 is a task of ${g}, which the user paused; /resume ${g} carries it on`,
+  ]);
 });

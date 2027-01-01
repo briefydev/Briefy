@@ -137,7 +137,7 @@ export const shutFor = (store: Pick<Store, 'goal'>, goalId: string | null | unde
 export const notResumed = (taskId: string, shut: string): string => `task #${taskId} is not resumed: ${shut}`;
 
 /** **The row a resume may start, if any** (Dependable, part 15): none for no task, and none of a dropped goal (`goalShut`). */
-export const resumableRow = (o: TaskRunnerOptions, taskId: string, row: TaskRow | undefined): Result<TaskRow, string> => {
+export const resumableRow = (o: Pick<TaskRunnerOptions, 'store'>, taskId: string, row: TaskRow | undefined): Result<TaskRow, string> => {
   if (row === undefined) return err(`no task #${taskId}`);
   const shut = shutFor(o.store, row.goalId);
   if (shut !== null) return err(notResumed(taskId, shut));

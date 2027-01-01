@@ -1,4 +1,4 @@
-import { ownerArguments, ownerFields, taskOwnerPatch } from './task-owner.js'; import { HELD_SET, heldArguments, heldIn, heldRefusal, TASK_HELD_WHERE, type HeldBy } from './held.js';
+import { ownerArguments, ownerFields, taskOwnerPatch } from './task-owner.js'; import { HELD_SET, heldArguments, heldIn, heldSetArguments, heldRefusal, TASK_HELD_WHERE, type HeldBy } from './held.js';
 // The board half of the store (pain 5): one row per task, the state machine on disk so the tree survives restarts.
 import { afterCommit, onRollback, transact, type Db } from './db.js';
 import { rowChange, rowPlan, rowReview, type RowChange, type RowPlan, type RowReview } from '../core/board-row.js';
@@ -22,7 +22,7 @@ export type TaskRow = RowHead & WithMustPass & WithUnnamed & Landings &
   readonly mode: string;
   readonly state: string;
   /** Durable user stop; only an explicit resume of this generation clears its reason. */
-  readonly workerId: string | null; readonly ownerRevision?: number; readonly ownerToken?: string; readonly stopRevision?: number; readonly stopReason?: string; readonly heldBy?: HeldBy;
+  readonly workerId: string | null; readonly ownerRevision?: number; readonly ownerToken?: string; readonly stopRevision?: number; readonly stopReason?: string; readonly heldBy?: HeldBy; readonly heldRevision?: number;
   readonly adapter: string | null;
   readonly model: string | null;
   /** S243: the task's explicit assignment and checkpoint switch live with its row, never in daemon memory alone. */
@@ -414,7 +414,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
     const nextState = p.state ?? null;
     const now = Date.now();
     const cols = [p.brief, p.goalId, p.dependsOn, p.base, p.reviewOf, p.repo, p.mode, p.state, p.workerId, p.adapter, p.model, p.contextTokens, p.costUsd, p.lastAction, p.executorExit, p.ownerRevision, p.ownerToken, p.stopRevision, p.stopReason, p.checks, p.excerpt, p.checkpoint, p.rulesHash, p.cardHash, p.taskHash, p.tested, p.reviewFindings, p.dismissedAt, p.summary, p.worktree, p.branch, p.report, p.landed, p.gated, p.room, p.name, p.landsOn, p.taskPin, p.switchAdapter, p.switchModel, p.effort, p.sharesOn, p.legs, p.tokensSpent, p.reopen, ...factColumns(p)];
-    if (Number(updateTask.run(...heldArguments(p), nextState, now, nextState, nextState, ...cols.map((v) => v ?? null), now, id, sources, sources, ...ownerArguments(patch), ...heldArguments(p)).changes) === 0) {
+    if (Number(updateTask.run(...heldSetArguments(p), nextState, now, nextState, nextState, ...cols.map((v) => v ?? null), now, id, sources, sources, ...ownerArguments(patch), ...heldArguments(p)).changes) === 0) {
       const before = find(id);
       guardLifecycle('task', before?.state ?? LIFECYCLE.task.initial, patch.state, patch.fromStates); heldRefusal(id, before, patch);
       if (before === null) return () => undefined;
