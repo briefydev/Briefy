@@ -71,7 +71,8 @@ describe('undo', () => {
   });
 
   it('refuses rather than guesses, and says why', () => {
-    expect(lastUndo([reviewed])).toEqual({ kind: 'none', says: 'a review is a reading, not a change — there is nothing to undo' });
+    // A review changes nothing, so it is no step: alone in the log there is nothing to undo.
+    expect(lastUndo([reviewed])).toEqual({ kind: 'none', says: 'nothing to undo' });
     expect(lastUndo([])).toEqual({ kind: 'none', says: 'nothing to undo' });
     // A task that failed on its own is not something you did: there is nothing of yours to take back.
     expect(lastUndo([{ type: 'task.failed', taskId: '5', message: 'the worker died', seq: 9, at: 9 }])).toEqual({ kind: 'none', says: 'nothing to undo' });
@@ -191,6 +192,15 @@ describe('undo', () => {
       // What has no undo of its own is no stop: a task that failed mid-turn splits nothing.
       const failed: Stamped = { type: 'task.failed', taskId: '9', message: 'tests failed', seq: 21, at: 21 };
       expect(lastUndo([a, failed, b, c])).toMatchObject({ params: { files: [put(c), put(b), put(a)] } });
+      // Nor does another task's review that lands mid-turn: the turn goes back whole.
+      expect(lastUndo([a, { ...reviewed, seq: 21, at: 21 }, b, c])).toMatchObject({ params: { files: [put(c), put(b), put(a)] } });
+    });
+
+    // Every task is reviewed on another model, so a review lands after nearly anything: `^Z` stopped there for good.
+    it('passes over a review to what came before it: the chat’s edit, and a merge with its confirm', () => {
+      const a = edit(20, 'a.js', { turnId: 't1' });
+      expect(lastUndo([a, { ...reviewed, seq: 21, at: 21 }])).toMatchObject({ method: 'chat.unedit', params: put(a) });
+      expect(lastUndo([merged, { ...reviewed, taskId: '3', seq: 6, at: 6 }])).toMatchObject({ method: 'task.revert', params: { taskId: '3' }, confirm: 'Undo the merge of #3? What it landed is reverted on top of your branch; nothing is rewritten.' });
     });
 
     it('puts each back through the one-file door, and names what could not go with what did', () => {
