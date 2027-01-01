@@ -17,7 +17,6 @@ import { heldForUpdate } from '../harness/job-request.js';
 import { label } from '../harness/landed.js';
 import { pausedOutcome } from '../harness/legs.js';
 import { queueRef } from '../harness/merge-queue.js';
-import { pausedByOwner } from '../harness/park.js';
 import { ownsFix } from '../harness/pr-fix.js';
 import { sentAt } from '../harness/pr-merge.js';
 import { workNamed } from '../harness/review-name.js';
@@ -50,7 +49,7 @@ type Project = {
   readonly tasks: Pick<Booted['tasks'], 'pause'>;
   readonly front: Pick<Booted['front'], 'fromPhone' | 'restsOn'>;
 };
-type Work = Pick<GoalRow, 'id' | 'state' | 'summary' | 'branch' | 'landed'> & Partial<Pick<TaskRow, 'dismissedAt' | 'goalId' | 'mode' | 'change' | 'room' | 'reviewOf' | 'stopReason' | 'origin'>>;
+type Work = Pick<GoalRow, 'id' | 'state' | 'summary' | 'branch' | 'landed' | 'heldBy'> & Partial<Pick<TaskRow, 'dismissedAt' | 'goalId' | 'mode' | 'change' | 'room' | 'reviewOf' | 'stopReason' | 'origin'>>;
 const none = (said: string | null | undefined): boolean => (said ?? '') === '';
 /** Not over: paused work too, as what paused it may end by itself, but no agent's row that is closed already. */
 const isOpen = (w: Work): boolean => !WORK_OVER.has(w.state) && (w.state !== 'paused' || none(w.room) || heldForUpdate(w));
@@ -103,13 +102,13 @@ const marked = (p: Project, w: Work): string => {
 const pausedSaid = (id: string, saved: Result<unknown, Error>): Result<string, string> => (saved.ok ? ok(`paused — ${resumeLift(id)}`) : err(saved.error.message));
 /** The user's pause on a task's row that no worker is on. */
 const pausedOnRow = (p: Pick<Project, 'bus'> & { readonly store: Pick<Store, 'task' | 'writeRowEvent'> }, id: string, why = BY_YOU): Result<string, string> =>
-  pausedSaid(id, moveTask(p, id, { state: 'paused', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: pausedOutcome(why), lastAction: '' }, { type: 'task.paused', why, lift: resumeLift(id) }));
+  pausedSaid(id, moveTask(p, id, { state: 'paused', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: pausedOutcome(why), lastAction: '', heldBy: 'user' }, { type: 'task.paused', why, lift: resumeLift(id) }));
 /** A pause of work that is paused already, or waits behind another task, is the user's from here on, so nothing but the user takes
  *  it up. A failed task stays failed, and its mark holds it. */
 const pauseOf = (p: Project, w: Work): Result<string, string> => {
   if (!isOpen(w)) return ok(w.state === 'failed' ? `it failed; ${resumeLift(w.id)} starts it again` : '');
-  if (isGoalId(w.id) ? pausedByOwner(w) : w.state === 'paused' && w.summary === pausedOutcome(BY_YOU)) return pausedSaid(w.id, ok(''));
-  return (w.state === 'paused' || w.state === 'blocked') && none(w.room) ? pausedOnRow(p, w.id) : p.tasks.pause(w.id);
+  if (w.heldBy === 'user' && (w.state === 'paused' || w.state === 'awaiting')) return pausedSaid(w.id, ok(''));
+  return (w.state === 'paused' || w.state === 'blocked') && none(w.room) ? pausedOnRow(p, w.id) : p.tasks.pause(w.id, undefined, 'user');
 };
 
 /** The work of one project a phone started that goes on (`goesOn`), of those `asked` for, held: each goal whole, then each task that is in none of them. */

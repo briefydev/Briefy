@@ -478,7 +478,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   model, a model that answered and then failed with nothing done hands it to the one that takes over, and a restart
   of Briefy hands it to the task's next leg, once. One said as a run ends, before any leg took
   it, goes with the task's next run: yours among your words above the task, Briefy's own to its first leg. `/pause g1` holds **Improve uploads** (g1) even while its card is up;
-  `/resume g1` carries it on. On an agent's own terminal `/pause` closes its CLI, and it stays closed until you open it, tell it
+  `/resume g1` carries it on. A pause you take, or ask the chat for in a line you type, is yours: only your own
+  `/resume` lifts it, and Briefy never carries that work on by itself, on full-auto or after a restart, a login or a
+  quota coming back. A pause Briefy takes itself, or the chat takes on a turn nobody typed, it may carry on. Pausing
+  work Briefy already paused makes that pause yours. On an agent's own terminal `/pause` closes its CLI, and it stays closed until you open it, tell it
   something or switch it: a restart or a switch under way is given up.
   Stopping a planning or other read-only task with `/kill` reports `killed by you: stopped with /kill`, without
   treating your stop as a recurring failure to fix.

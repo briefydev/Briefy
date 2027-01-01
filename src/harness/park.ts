@@ -11,6 +11,7 @@
 // owner reads them back. How long a floor's park waits is still `floors.ts`'s `PARK_MS`.
 import type { Stamped } from '../core/events.js';
 import { plural } from '../core/words.js';
+import type { HeldBy } from '../memory/held.js';
 
 /** The two halves of a pause, as `task.paused` carries them: who took it, and the command that carries on. */
 export type Pause = { readonly why: string; readonly lift: string };
@@ -62,18 +63,11 @@ export const dayParkAsOf = (e: Stamped, now: number): Stamped =>
 /** A goal row the retired parks pause left waiting, read back by its opener. */
 export const pausedByParks = (summary: string): boolean => summary.startsWith(PAUSE);
 
-const BY_OWNER = 'paused by you';
+/** **A paused goal** (`/pause gN`): what its row says, with the one command that carries it on. */
+export const ownerPaused = (goalId: string, by: HeldBy = 'user'): string => `paused by ${by === 'user' ? 'you' : 'the chat'} — /resume ${goalId} to carry on`;
 
-/** **A goal the user paused** (`/pause gN`): what its row says, with the one command that carries it on. Its
- *  own opener, so nothing but that word reads as lifting it. */
-export const ownerPaused = (goalId: string): string => `${BY_OWNER} — /resume ${goalId} to carry on`;
-
-/** What a goal's row said when an earlier version's token pause stopped it. That pause is retired, but a goal it paused
- *  still waits on the user's own word, and `/resume gN` still lifts it. */
-const AT_TOKENS = 'paused at its token pause: ';
-
-/** A goal waiting on the user's own word to carry on: the pause they took, or one the retired token pause took. */
-export const pausedByOwner = (goal: { readonly state: string; readonly summary: string }): boolean => goal.state === 'awaiting' && (goal.summary.startsWith(BY_OWNER) || goal.summary.startsWith(AT_TOKENS));
+/** A goal a pause holds, whose (`held.ts`): the user's waits on their own word; the retired token pause's is the user's too. */
+export const pausedGoal = (goal: { readonly state: string; readonly heldBy?: HeldBy }): boolean => goal.state === 'awaiting' && (goal.heldBy ?? '') !== '';
 
 /** What holds a queued task of a goal the user paused, after `held: ` on its row (`core/limits.ts heldLine`). */
 export const goalHeld = (goalId: string): string => `goal ${goalId} paused`;

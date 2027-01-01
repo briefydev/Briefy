@@ -81,7 +81,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 // Scripted adapters need no application server port.
 beforeEach(() => { vi.spyOn(workerEnv, 'freePort').mockResolvedValue(0); });
 
-const filed = (store: Store, brief: string, patch: Partial<Pick<TaskRow, 'state' | 'base' | 'lastAction' | 'goalId' | 'reviewOf' | 'workerId' | 'worktree' | 'room' | 'adapter' | 'summary' | 'repo'>>): string => {
+const filed = (store: Store, brief: string, patch: Partial<Pick<TaskRow, 'state' | 'base' | 'lastAction' | 'goalId' | 'reviewOf' | 'workerId' | 'worktree' | 'room' | 'adapter' | 'summary' | 'repo' | 'heldBy'>>): string => {
   const id = store.addTask(brief, 'implement');
   if (!id.ok) throw id.error;
   const metadata = { repo: REPO, base: 'abc123', ...patch };
@@ -1380,10 +1380,10 @@ describe('work a restart interrupted', () => {
     const planner = store.addTask('Read the code and plan goal g188', 'investigate', answerOf('g188'));
     if (!planner.ok) throw planner.error;
     store.updateTask(planner.value, { repo: REPO, base: 'abc123', state: 'paused', summary, workerId: 'w1' });
-    const ownerReview = filed(store, brief, { state: 'paused', reviewOf: reviewed, summary: pausedOutcome('by you') });
+    const ownerReview = filed(store, brief, { state: 'paused', reviewOf: reviewed, summary: pausedOutcome('by you'), heldBy: 'user' });
     const ownerAnswer = store.addTask('Read the code and plan held work', 'investigate', answerOf(null));
     if (!ownerAnswer.ok) throw ownerAnswer.error;
-    store.updateTask(ownerAnswer.value, { repo: REPO, base: 'abc123', state: 'paused', summary: pausedOutcome('by you') });
+    store.updateTask(ownerAnswer.value, { repo: REPO, base: 'abc123', state: 'paused', summary: pausedOutcome('by you'), heldBy: 'user' });
     const held = [ownerReview, ownerAnswer.value].map((id) => store.task(id));
     const cut = afterRestart(store, bus, REPO, undefined);
     expect([rowOf(store, job).state, seen.some((e) => e.type === 'task.failed' && e.taskId === job), rowOf(store, planner.value).state]).toEqual(['failed', true, 'failed']);

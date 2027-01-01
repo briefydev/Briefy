@@ -137,7 +137,7 @@ const interruptedGoal = async (state: Exclude<GoalRow['state'], 'done'>) => {
   if (!added.ok) throw added.error;
   interruptedRows(store, 'paused');
   const queued = filedTask(h, 'wait for interrupted work', { goalId: added.value, dependsOn: '["1"]' });
-  expect(store.updateGoal(added.value, { state, summary: ownerPaused(added.value), branch: goal.branch, worktree: goal.path, base: goal.base, repo }).ok).toBe(true);
+  expect(store.updateGoal(added.value, { state, summary: ownerPaused(added.value), heldBy: 'user', branch: goal.branch, worktree: goal.path, base: goal.base, repo }).ok).toBe(true);
   return { ...goalRunnerOn({ ...h, repo }, { repo, plan: null, answer: null }), goal, queued };
 };
 
@@ -342,7 +342,7 @@ const goalOnDisk = async (o: { readonly landed?: true; readonly state?: 'running
   if (o.landed === true) gitSync(goal.path, ['merge', '-q', '--no-ff', '-m', 'notes', work.branch]);
   const notes = filedTask(h, 'write the notes', { goalId: id.value, branch: work.branch, state: 'done' });
   const index = filedTask(h, 'index the notes', { goalId: id.value, dependsOn: JSON.stringify([notes]), ...(o.landed === true ? { state: 'paused', summary: pausedOutcome('by you') } : {}) });
-  expect(h.store.updateGoal(id.value, { repo, state, worktree: goal.path, branch: goal.branch, base: goal.base, ...(state === 'awaiting' ? { summary: ownerPaused(id.value) } : {}) }).ok).toBe(true);
+  expect(h.store.updateGoal(id.value, { repo, state, worktree: goal.path, branch: goal.branch, base: goal.base, ...(state === 'awaiting' ? { summary: ownerPaused(id.value), heldBy: 'user' } : {}) }).ok).toBe(true);
   if (state === 'running') await recordExistingGoalParts(h, id.value);
   return { h, repo, goal, id: id.value, notes, index, s: goalRunnerOn({ ...h, repo }, { repo, plan: null, answer: null }) };
 };

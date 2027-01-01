@@ -160,7 +160,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   // `room-handlers.ts`'s (task row 113).
   handlers.set('task.keys', taking(keysParams, 'task.keys needs {taskId} and its keys as base64 data or as bytes of text', async (p, who) => { const elsewhere = (await who?.()) !== 'here'; return (await heardFrom(who))(p.taskId, () => b.tasks.keys(p.taskId, keysIn(p), { elsewhere })); }));
   handlers.set('task.resize', taking(resizeParams, 'task.resize needs {taskId, cols, rows}', (p) => b.tasks.resize(p.taskId, { cols: p.cols, rows: p.rows })));
-  handlers.set('task.pause', taking(taskParams, 'task.pause needs {taskId}', (p) => b.tasks.pause(p.taskId)));
+  handlers.set('task.pause', taking(taskParams, 'task.pause needs {taskId}', (p) => b.tasks.pause(p.taskId, undefined, 'user')));
   handlers.set('task.kill', taking(taskParams, 'task.kill needs {taskId}', (p) => b.tasks.kill(p.taskId)));
   handlers.set('task.first', taking(taskParams, 'task.first needs {taskId}', (p) => b.tasks.first(p.taskId)));
   handlers.set('memory.why', taking(whyParams, `memory.why needs {query} under ${String(MEMORY.textMax)} bytes — ask it in a line, or give it the id`, (p) => {

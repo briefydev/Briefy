@@ -135,7 +135,7 @@ describe('a review still out holds the task it reads', () => {
       expect(await until(() => job() !== '', WAIT_MS)).toBe(true);
       await settled();
       if (pause) {
-        h.store.updateTask(job(), { state: 'paused' });
+        h.store.updateTask(job(), { state: 'paused', heldBy: 'user' });
         h.bus.emit({ type: 'task.paused', taskId: job(), why: BY_YOU, lift: `/resume ${job()}` });
         await settled();
         h.store.updateTask(job(), { state: 'running' });

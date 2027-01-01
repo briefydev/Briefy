@@ -21,7 +21,7 @@ import { everyEvent } from '../memory/every-event.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { asMode, type Mode } from '../core/intent.js';
 import type { Stamped } from '../core/events.js';
-import { pausedByOwner } from './park.js';
+import { pausedGoal } from './park.js';
 import { goalShut } from './goal-waits.js';
 
 const SAID_CHARS = 120;
@@ -173,7 +173,7 @@ export const createRouteRefusals = (o: HoldOptions): RouteRefusals => {
     const row = orThrow(o.store.task(id));
     if (row?.goalId === null || row === null) return true;
     const goal = orThrow(o.store.goal(row.goalId));
-    return goalShut(goal) === null && (goal === null || !pausedByOwner(goal));
+    return goalShut(goal) === null && (goal === null || !pausedGoal(goal));
   };
   const eligible = (id: string, route: HeldRoute): boolean => {
     if (stillHeld(id, route)) return goalAllows(id);
@@ -231,7 +231,7 @@ export const createRouteRefusals = (o: HoldOptions): RouteRefusals => {
   const answered = (e: Extract<Stamped, { type: 'question.answered' }>): void => {
     if (![...held.values()].some((r) => r.card === e.questionId)) return;
     if (e.answer === 'Check again') recheck(e.questionId);
-    else if (e.answer === 'Keep paused') forgetCard(held, e.questionId, (id) => { waiting(o, id, 'kept paused by you', { wait: waitFor.held('') }); });
+    else if (e.answer === 'Keep paused') forgetCard(held, e.questionId, (id) => { waiting(o, id, 'kept paused by you', { wait: waitFor.held('') }); o.store.updateTask(id, { heldBy: 'user' }); });
   };
   const off = (o.loginEvents ?? o.bus).subscribe((e) => {
     if (e.type === 'goal.resumed') { recheck(); return; }

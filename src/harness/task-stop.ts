@@ -2,7 +2,7 @@
 import { stopWords } from '../core/words.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import type { Store, TaskRow } from '../memory/store.js';
+import type { Store, TaskRow } from '../memory/store.js'; import type { OwnerResume } from '../tools/types.js';
 import { TERMINAL } from './landing.js';
 import { moveTask } from './task-row.js';
 
@@ -84,11 +84,12 @@ export const finishTaskStop = (saved: Result<void, Error>, stop: () => Result<st
 };
 
 
-/** Keep stop clearance inside the same synchronous user-facing admission as resumability. */
-const resumeAuthority = (o: Writes, allowed: Result<TaskRow, string>, ownerResume?: true): Result<TaskRow, string> => {
-  if (!allowed.ok) return allowed;
-  const cleared = clearStoppedTask(o, allowed.value, ownerResume);
-  return cleared.ok ? allowed : cleared;
+/** Keep stop clearance, and the lift of the user's own pause, inside the same synchronous user-facing admission as resumability. */
+const resumeAuthority = (o: Writes & { readonly store: Pick<Store, 'updateTask'> }, allowed: Result<TaskRow, string>, ownerResume?: OwnerResume): Result<TaskRow, string> => {
+  const cleared = allowed.ok ? clearStoppedTask(o, allowed.value, ownerResume === true ? true : undefined) : allowed;
+  if (!allowed.ok || !cleared.ok) return cleared.ok ? allowed : cleared;
+  const lifted = ownerResume === undefined || allowed.value.heldBy !== 'user' ? ok(undefined) : o.store.updateTask(allowed.value.id, { heldBy: '' });
+  return lifted.ok ? allowed : err(lifted.error.message);
 };
 
 /** **Words the user gave at a resume**, as `resumeWithWords` keeps them: Briefy's own carry says `by` (`tell-card.ts whose`). */
@@ -96,7 +97,7 @@ export const ownerResumeWords = (e: Stamped): e is Extract<Stamped, { readonly t
   e.type === 'task.told' && e.atResume === true && e.by === undefined && e.text.trim() !== '';
 
 /** Stop clearance and resume words either both commit or leave the previous stop intact. */
-export const resumeWithWords = (o: Writes & { readonly store: Store }, allowed: Result<TaskRow, string>, words: { readonly text: string; readonly by?: 'briefy' | undefined; readonly ownerResume?: true | undefined }): Result<TaskRow, string> => {
+export const resumeWithWords = (o: Writes & { readonly store: Store }, allowed: Result<TaskRow, string>, words: { readonly text: string; readonly by?: 'briefy' | undefined; readonly ownerResume?: OwnerResume | undefined }): Result<TaskRow, string> => {
   if (!allowed.ok) return allowed;
   const saved = o.store.transaction(() => {
     const cleared = resumeAuthority(o, allowed, words.ownerResume);

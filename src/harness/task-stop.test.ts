@@ -1,6 +1,6 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { join } from 'node:path';
-import { err } from '../core/result.js';
+import { err, ok } from '../core/result.js';
 import { openDb } from '../memory/db.js';
 import { forRepo } from '../memory/store-repo.js';
 import { rewind } from '../memory/fixture.js';
@@ -8,7 +8,7 @@ import { tempDir } from '../workers/fixture.js';
 import { freshStore, recording } from './fixture.js';
 import { afterRestart, goOn } from './restart.js';
 import { nativeSessionAuthority } from './native-authority.js';
-import { clearStoppedTask, finishTaskStop, requestTaskStop, resumeTaskRow, taskStopReason } from './task-stop.js';
+import { clearStoppedTask, finishTaskStop, requestTaskStop, resumeTaskRow, resumeWithWords, taskStopReason } from './task-stop.js';
 
 const setup = (path?: string) => {
   const store = freshStore(path);
@@ -68,6 +68,19 @@ it('requires the user-facing resume and refuses its stale task snapshot', () => 
   expect(taskStopReason(s.store, s.id)).toContain('newer stop');
   expect(clearStoppedTask(s, s.row(), true).ok).toBe(true);
   expect(taskStopReason(s.store, s.id)).toBe('');
+});
+
+// A pause the user took was lifted by any resume, the chat's on Briefy's own news included.
+it('lifts the user’s pause only at the user’s own resume, and never a stop where their typed line opened the chat’s turn', () => {
+  const s = setup();
+  s.store.updateTask(s.id, { state: 'paused', summary: 'paused by you; /resume to continue', heldBy: 'user' });
+  expect(resumeWithWords(s, ok(s.row()), { text: '', by: 'briefy' }).ok).toBe(true);
+  expect([s.row().heldBy, resumeTaskRow(s, s.id).ok]).toEqual(['user', false]);
+  expect(resumeWithWords(s, ok(s.row()), { text: '', ownerResume: 'hold' }).ok).toBe(true);
+  expect([s.row().heldBy, resumeTaskRow(s, s.id).ok, s.row().state]).toEqual([undefined, true, 'queued']);
+  requestTaskStop(s, s.row(), 'stopped from the board');
+  expect(resumeWithWords(s, ok(s.row()), { text: '', ownerResume: 'hold' }).ok).toBe(false);
+  expect(resumeWithWords(s, ok(s.row()), { text: '', ownerResume: true }).ok).toBe(true);
 });
 
 it('rolls a failed stop event back with its row and denies starts through another repo view', async () => {

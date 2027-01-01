@@ -445,7 +445,7 @@ describe('a paused goal and a paused queued task (S197)', () => {
     const added = store.addGoal('ship the login', '');
     if (!added.ok) throw added.error;
     const gid = added.value;
-    store.updateGoal(gid, { state: 'awaiting', summary: ownerPaused(gid) });
+    store.updateGoal(gid, { state: 'awaiting', summary: ownerPaused(gid), heldBy: 'user' });
     // The goal's task is filed first, so the queue's own order alone would start it first.
     const goalTask = filedTask({ store }, 'add the login route', { goalId: gid });
     const unrelated = filedTask({ store }, 'add a settings screen');
@@ -475,7 +475,7 @@ describe('a paused goal and a paused queued task (S197)', () => {
     const wait = gate.slotFor(asked(id)).then(() => { started = true; });
     // Grant synchronously, then pause before the promise continuation runs.
     gate.freeSlot('running');
-    store.updateGoal(goal.value, { state: 'awaiting', summary: ownerPaused(goal.value) });
+    store.updateGoal(goal.value, { state: 'awaiting', summary: ownerPaused(goal.value), heldBy: 'user' });
     gate.hold(id, `goal ${goal.value} paused`);
     await Promise.resolve();
     await Promise.resolve();

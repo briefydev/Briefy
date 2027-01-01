@@ -226,6 +226,9 @@ describe('worker admission uses the sign-in doctor', () => {
     const next = await h.restored();
     expect(h.resume.mock.calls).toEqual([]);
     expect(routeRows(h.store).map((r) => r.state)).toEqual(['paused']);
+    // Keep paused is the user's own decision: only their /resume lifts it, whatever the login does next.
+    const row = h.store.task('1');
+    expect(row.ok ? row.value?.heldBy : 'unread').toBe(pause === 'Keep paused' ? 'user' : undefined);
     expect(next.asker.pending()).toEqual([]);
   });
 
@@ -234,7 +237,7 @@ describe('worker admission uses the sign-in doctor', () => {
     const goal = h.store.addGoal('inspect the incident');
     if (!goal.ok) throw goal.error;
     h.store.updateTask('1', { goalId: goal.value });
-    h.store.updateGoal(goal.value, { state: 'awaiting', summary: ownerPaused(goal.value) });
+    h.store.updateGoal(goal.value, { state: 'awaiting', summary: ownerPaused(goal.value), heldBy: 'user' });
     h.ready.add('codex');
     const next = await h.restored();
     expect([h.resume.mock.calls.length, next.asker.pending().length]).toEqual([0, 1]);

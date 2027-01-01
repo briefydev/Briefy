@@ -22,7 +22,7 @@ import { requestOfTask } from './task-request.js';
 import { log } from '../core/log.js';
 import { pausedOutcome, queuedPaused } from './legs.js';
 import { waitFor } from '../core/wait.js';
-import { goalHeld, heldByTheDay, pastTheDay, pausedByOwner } from './park.js';
+import { goalHeld, heldByTheDay, pastTheDay, pausedGoal } from './park.js';
 import { allowanceUnavailable, dayHeld, reserveDayTokens, settleReservation, type SpendDispatch } from './spend.js';
 import { askOf, callFit } from './spend-reservations.js';
 import { board } from './task-row.js';
@@ -128,7 +128,7 @@ const goalHold = (store: Store, taskId: string): string => {
   const goalId = taskIn(store, taskId)?.goalId ?? null;
   const goals = goalId === null ? null : store.goals();
   const goal = goals?.ok === true ? goals.value.find((g) => g.id === goalId) : undefined;
-  return goal !== undefined && pausedByOwner(goal) ? goalHeld(goal.id) : '';
+  return goal !== undefined && pausedGoal(goal) ? goalHeld(goal.id) : '';
 };
 
 export const createGate = (o: GateOptions): Gate => {

@@ -12,7 +12,7 @@ import { drawOpened } from '../providers/tool-pictures.js';
 import type { Registry } from '../tools/registry.js';
 import { alwaysWord, atPlan, calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
 import { nobodyAskedFor } from './never.js';
-import { cardRefused, KILLED_BY_YOU } from '../core/words.js';
+import { cardRefused } from '../core/words.js'; import { heldByUser, heldSaid } from '../memory/held.js';
 import { cutHolds } from './merge-wait.js';
 import { startupFailed } from './silence.js';
 import { fullAutoOn } from './shadow.js';
@@ -71,8 +71,9 @@ const failuresOf = (ctx: ToolContext, taskId: string): readonly string[] => {
   return valuesOf(ctx.store.recent(['task.failed', 'task.paused'], FAILURES_READ, ctx.repo)).flatMap((e) => (e.type === 'task.failed' && e.taskId === taskId ? [e.message] : e.type === 'task.paused' && e.taskId === taskId && startupFailed(e.why) ? [e.why] : []));
 };
 /** Why Briefy may not carry this task on by itself, or null where it may. */
-const notToRecover = (taskId: string, failures: readonly string[]): Decision | null => {
-  if (failures.at(-1)?.startsWith(KILLED_BY_YOU) === true) return { refused: `#${taskId} was stopped by the user: resuming it is theirs to ask for. Report it and name /resume ${taskId}.` };
+const notToRecover = (ctx: ToolContext, taskId: string, failures: readonly string[]): Decision | null => {
+  const held = heldByUser(ctx.store, taskId);
+  if (held !== null) return { refused: `${heldSaid(held, taskId)}: resuming it is theirs to ask for. Report it and name that command.` };
   return failures.length > TRIES ? { refused: `#${taskId} has failed ${String(failures.length)} times and Briefy has tried it twice: it waits for the user now. Say why, and the command that settles it: /resume ${taskId} <what holds>.` } : null;
 };
 /** One card, y or n, in the call's own words. */
@@ -98,7 +99,7 @@ const recovering = async (tool: Tool, input: unknown, ctx: ToolContext): Promise
   const taskId = ctx.turnKind === 'event' ? (tool.recoversOf?.(input) ?? null) : null;
   if (taskId === null) return null;
   if (cutHolds(ctx.store, taskId) !== null) return { refused: `#${taskId} was started by a phone that is cut off: resuming it is the user's to ask for. Report it and name /resume ${taskId}.` };
-  return notToRecover(taskId, failuresOf(ctx, taskId)) ?? (nobodyTyped(ctx) ? carded(tool, input, ctx) : 'allow');
+  return notToRecover(ctx, taskId, failuresOf(ctx, taskId)) ?? (nobodyTyped(ctx) ? carded(tool, input, ctx) : 'allow');
 };
 
 /** The dial's answer: silent, or a card. */

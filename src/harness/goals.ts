@@ -32,7 +32,7 @@ import { blockBehind, createGoalConflicts, handedOn, heldBy, heldToday, leftOn, 
 import { createGoalRest } from './goal-rest.js'; import { goalCheckout, goalFolder } from './goal-folder.js';
 import { outOfCrew } from './crew.js';
 import { afterRow, STARTING_ROW, taskOutcome } from '../core/words.js';
-import type { TaskControls } from '../tools/types.js'; import { pausedByOwner, pausedByParks } from './park.js'; import { nobodyAskedFor } from './never.js'; import { landingTitleOf } from '../ui/work-title.js';
+import type { TaskControls } from '../tools/types.js'; import { pausedGoal, pausedByParks } from './park.js'; import { nobodyAskedFor } from './never.js'; import { landingTitleOf } from '../ui/work-title.js';
 import { backToGoal, goalShut, goalStarts, says, startsWithout, withPredecessors } from './goal-waits.js';
 import { planParentGoal, discardGoalPlan, filePlanTasks } from './goal-planning.js';
 import { goalInputs, planWithInputs } from './goal-external-files.js';
@@ -274,7 +274,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
    *  card on every edit. The dial moves with the plan, so nobody has to remember to set it (§12 phase 3). */
   // The accepted plan — restored, edited or answered — names the copies, made again from the goal's words: an input
   // gone since it was planned is read from the copy filed then, and one never copied stays as written (`goalInputs`).
-  const planHeld = (id: string): boolean => { const g = goalRow(id); return stopped || goalShut(g) !== null || (g !== null && pausedByOwner(g)); };
+  const planHeld = (id: string): boolean => { const g = goalRow(id); return stopped || goalShut(g) !== null || (g !== null && pausedGoal(g)); };
   /** The approval still stands: the goal is as the card showed it, and nothing has stopped, dropped or paused it. */
   const stillAccepted = (goalId: string, expected: string): boolean => { const g = goalRow(goalId); return g !== null && !planHeld(goalId) && goalApprovalBasis(o.store, g) === expected; };
   const approve = async (goalId: string, { plan: shown, profile, here, acceptance }: Approved): Promise<void> => {
@@ -327,13 +327,13 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     const restored = pausedByParks(g.summary) && rowSaved(o.bus, g.id, o.store.updateGoal(g.id, { state: 'running', fromStates: ['awaiting'], summary: 'carried on after a restart' })); if (restored) advance(g.id);
     // A goal waiting on a task keeps that row: that task resuming or starting carries it on.
     // A goal you paused stays paused by you: only your `/resume g1` carries it on (S197).
-    if (restored || waitsOn(g) || pausedByOwner(g) || g.summary.startsWith(ADVANCE_FAILED)) return true;
+    if (restored || waitsOn(g) || pausedGoal(g) || g.summary.startsWith(ADVANCE_FAILED)) return true;
     asked.add(g.id); o.store.updateGoal(g.id, { summary: 'parked at its ceiling before the restart — /resume one of its tasks to carry on' }); return true;
   };
 
   /** A revived card: the plan the row carries, or its line as one task where the row never got one (`run`). */
   const reoffer = async (g: GoalRow): Promise<void> => {
-    if (stopped || pausedByOwner(g)) return; if (awaitsGoalJudgment(g)) return;
+    if (stopped || pausedGoal(g)) return; if (awaitsGoalJudgment(g)) return;
     const pending = conflicts.reoffer(g, rowsOf(g.id), stateOf); if (pending !== null) return pending; if (restoreTasks(g)) return;
     const plan = parsePlan(g.plan);
     if (plan === null) return preparing.run(g.id, () => shutdown.run(() => run(g)));
@@ -411,8 +411,8 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   const kill = (goalId: string): Result<string, string> => killGoal({ ...o, rowOf: goalRow, rowsOf, stateOf }, goalId);
 
   return { owns: (id) => !stopped && (preparing.has(id) || chains.has(id)),
-    kill, pause: owner.pause, unpause: (id) => { const g = goalRow(id); if (g?.state === 'awaiting' && g.summary.startsWith(ADVANCE_FAILED)) { const saved = o.store.updateGoal(id, { state: 'running', fromStates: ['awaiting'], summary: '' }); if (!rowSaved(o.bus, id, saved)) return err(saved.error.message); o.bus.emit({ type: 'goal.resumed', goalId: id }); advance(id); return ok(`${g.line} carries on`); }
-      return g !== null && pausedByOwner(g) ? owner.unpause(id) : retryInitialPlan(o, g, preparing, (row) => shutdown.run(() => run(row))) ?? owner.unpause(id); }, relaunch: (taskId) => backToGoal({ store: o.store, bus: o.bus }, taskId, (goalId) => { started.delete(taskId); advance(goalId); }),
+    kill, pause: owner.pause, unpause: (id, by) => { const g = goalRow(id); if (g?.state === 'awaiting' && g.summary.startsWith(ADVANCE_FAILED)) { const saved = o.store.updateGoal(id, { state: 'running', fromStates: ['awaiting'], summary: '' }); if (!rowSaved(o.bus, id, saved)) return err(saved.error.message); o.bus.emit({ type: 'goal.resumed', goalId: id }); advance(id); return ok(`${g.line} carries on`); }
+      return g !== null && pausedGoal(g) ? owner.unpause(id, by) : retryInitialPlan(o, g, preparing, (row) => shutdown.run(() => run(row))) ?? owner.unpause(id, by); }, relaunch: (taskId) => backToGoal({ store: o.store, bus: o.bus }, taskId, (goalId) => { started.delete(taskId); advance(goalId); }),
     join: joined,
     recheck: (goalId) => recheckGoal({ row: goalRow(goalId), reopen: () => reopen(goalId), advance: () => { checkOnly.add(goalId); advance(goalId); } }, goalId),
     reviewed: (taskId) => { if (stopped) return; const goalId = goalOf(taskId); if (goalId !== null) advance(goalId); },

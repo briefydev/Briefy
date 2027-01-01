@@ -10,7 +10,7 @@ import { filedAs } from '../memory/work-origin.js';
 import type { GoalsOptions } from './goals.js';
 import { bindFiledParent, planRequest } from './accounting-parent.js';
 import { shutFor } from './goal-waits.js';
-import { pausedByOwner } from './park.js';
+import { pausedGoal } from './park.js';
 import { INVESTIGATION } from './spec.js';
 import { moveTask } from './task-row.js';
 
@@ -54,7 +54,7 @@ export const liveGoal = (store: Store, goalId: string, what: string, o: { readon
   const read = orThrow(store.goal(goalId));
   if (read === null) throw new Error(`${what} is unavailable`);
   const shut = shutFor(store, goalId);
-  if (shut !== null || (o.paused === undefined && pausedByOwner(read))) throw new Error(shut ?? `${what} is paused by its owner`);
+  if (shut !== null || (o.paused === undefined && pausedGoal(read))) throw new Error(shut ?? `${what} is paused by its owner`);
   return read;
 };
 const inserted = (o: PlanFiling, goalId: string | null, plan: Plan): readonly string[] => {

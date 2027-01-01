@@ -5,7 +5,7 @@ import { until } from '../workers/fixture.js';
 import { offlineFront } from './fixture.js';
 import { EVENT_PREFIX } from './front-state.js';
 import { createWake, standsOf, wakeLine, shownNews } from './front-wake.js';
-import { BY_YOU } from '../tools/types.js';
+import { BY_CHAT, BY_YOU } from '../tools/types.js';
 import { FRONT_ONLY } from '../core/words.js';
 import { FRONT } from '../core/budgets.js';
 import { claimPause } from './reopen.js';
@@ -76,6 +76,8 @@ describe('what the daemon wakes the front with', () => {
     expect(wakeLine(stamped({ type: 'task.paused', taskId: '77', why: 'by the leash: 3 parks', lift: '/resume 77' }))).toBe('task #77 paused by the leash: 3 parks — /resume 77 carries on');
     // Walk 8: your own pause is on the task's row; as news it stayed under the chat after the task ran on and merged.
     expect(wakeLine(stamped({ type: 'task.paused', taskId: '5', why: BY_YOU, lift: '/resume 5' }))).toBeNull();
+    // The chat's own pause, on a turn nobody typed, is Briefy's: it is news, and Briefy may carry it on.
+    expect(wakeLine(stamped({ type: 'task.paused', taskId: '5', why: BY_CHAT, lift: '/resume 5' }))).toBe('task #5 paused by the chat — /resume 5 carries on');
     expect(wakeLine(stamped({ type: 'task.paused', taskId: '7', ...claimPause('7') }))).toBe(`task #7 paused ${claimPause('7').why} — ${claimPause('7').lift} carries on`);
     expect(wakeLine(stamped({ type: 'task.merged', taskId: '76', branch: 'b', files: ['a', 'b'], auto: true }))).toBe('task #76 merged by Briefy — 2 files landed in the checkout · /report 76 has the details\nfor you, not to say: its branch b goes with the merge: read the work on the branch it landed on, or with /diff 76');
     // A goal's task lands on the goal's branch, not in the checkout (live drive, 2026-12-11).

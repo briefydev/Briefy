@@ -5,7 +5,7 @@ import { asMode } from '../core/intent.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { findingsOf, runningReview } from './findings.js';
 import { fixedIn } from './fix-line.js';
-import { pausedByOwner } from './park.js';
+import { pausedGoal } from './park.js';
 import { reviewMissing } from './reviewed.js';
 import { shortReview } from './review-session.js';
 import { sentTo } from './round-check.js';
@@ -41,7 +41,7 @@ const roundOut = (store: Store, row: TaskRow): boolean => {
 /** A goal the user paused is asked nothing, no token spent on it, until a daemon finds it running again. */
 const heldByOwner = (store: Store, row: TaskRow): boolean => {
   const goal = row.goalId === null ? null : store.goal(row.goalId);
-  return goal !== null && goal.ok && goal.value !== null && pausedByOwner(goal.value);
+  return goal !== null && goal.ok && goal.value !== null && pausedGoal(goal.value);
 };
 
 /** Work finished on a branch of its own, and still the user's to take. */

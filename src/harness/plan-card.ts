@@ -18,7 +18,7 @@ import { plural } from '../core/words.js';
 import { homedir } from 'node:os';
 import { underHome } from '../core/repo.js';
 import { discardGoalPlan } from './goal-planning.js';
-import { pausedByOwner } from './park.js';
+import { pausedGoal } from './park.js';
 import type { pendingPlans } from './goal-pause.js';
 import type { GoalsOptions } from './goals.js';
 import { rowSaved } from './task-row.js';
@@ -115,7 +115,7 @@ const show = async (o: CardOptions, goalId: string, line: string, { plan, note }
 /** A late plan is retained on the row while the user's pause continues to hold it. */
 const heldByOwner = (o: CardOptions, goalId: string): boolean => {
   const read = o.store.goal(goalId);
-  if (!read.ok || read.value === null || !pausedByOwner(read.value)) return false;
+  if (!read.ok || read.value === null || !pausedGoal(read.value)) return false;
   o.bus.emit({ type: 'goal.waiting', goalId, taskId: '', reason: read.value.summary, words: read.value.owner });
   return true;
 };

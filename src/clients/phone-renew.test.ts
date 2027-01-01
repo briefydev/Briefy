@@ -256,7 +256,7 @@ onHost('makes the pause of a phone’s work that is paused already the user’s,
 
 it('lists a goal the user paused before as paused, and marks it', async () => {
   const store = freshStore(), there = forRepo(store, '/work/closed'), goal = idOf(there.addGoalFrom(PHONE, 'ship retries'));
-  there.updateGoal(goal, { state: 'awaiting', summary: ownerPaused(goal) });
+  there.updateGoal(goal, { state: 'awaiting', summary: ownerPaused(goal), heldBy: 'user' });
   const said = listed(await cutsOn({ store }).asks());
   expect([said, marksOf(store, goal)]).toEqual([[[goal, expect.stringContaining(`paused — /resume ${goal}`)]], 1]);
   expect(said[0]?.[1]).not.toContain('not paused');
