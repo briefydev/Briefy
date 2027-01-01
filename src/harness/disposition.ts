@@ -18,12 +18,13 @@ import { pinnedNote } from '../workers/check-files.js';
 import { goalDisposition, takeNoted } from './dispose-goal.js';
 import { watchStuck } from './stuck.js';
 import { remotesOf } from '../workers/repo-origin.js';
-import { createRaces, raceOf } from './race.js';
+import { createRaces } from './race.js';
 import type { Profile } from './modes.js';
 import { findingsOf } from './findings.js';
 import { fixedIn, NOT_CONTINUED, REVIEW_FEEDBACK } from './fix-line.js';
 import { fixesOf } from './review.js';
-import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js';
+import type { Unread } from './review-size.js';
+import { ours, unreadPart, unreadVerdict, whyUnread } from './unread-take.js';
 import { blockingIn, blockingOf, mustFixLine, openSaid } from './severity.js';
 import { newestVerdict, onBaseOf, saysUngated, verdictGate } from './nothing-ran.js';
 import { git } from '../core/git-output.js';
@@ -173,12 +174,6 @@ const reviewerIdentity = (store: Store, reviewTaskId: string, adapter: string): 
  *  is already the promise, and narrating it would be noise (R24). */
 const surprising = (profile: Profile, blocking: number): boolean => profile === 'full-auto' && blocking === 0;
 
-/** **The endings that produce no review at all**: no change to read (`review-size.ts`), a review waived — a trivial task's,
- *  which nothing reads (`review-size.ts notReviewed`) — and `/review off`. Said in the ending's own words: who wrote the
- *  change is known, and what is missing is that nothing *else* read it. */
-const whyUnread = (of: TaskRow, unread: Unread): string =>
-  unread === 'waived' ? notReviewed(of.brief) : unread === 'off' ? 'nothing read this change: the review dial is off' : NOTHING_TO_READ[unread];
-
 /** The commands the ending leaves: work nobody read can still be read, and one command buys that — not where there is no
  *  change to read, nor a merge where its files are the landing branch's: a squash, a task's own way, has nothing to commit. */
 const doorsLeft = (id: string, lands: string, unread: Unread | null): readonly string[] => {
@@ -200,10 +195,6 @@ const standsAt = (of: TaskRow, fix: TaskRow | null, blocking: number, unread: Un
   ].join(' · ');
 };
 
-/** A reviewed task this loop decides — not an attempt in a race, which is the race's to take or leave (`race.ts`: only
- *  the best of them goes out), and not a room, whose work is its driver's on its ready card, whatever the dial
- *  (`room-done.ts`). */
-const ours = (row: TaskRow | undefined): row is TaskRow => row !== undefined && raceOf(row) === null && row.room === '';
 
 /** A fix that landed after the last conflict permits one new try, even where neither tip moved. */
 const fixedSince = (store: Store, row: Work, conflict: Conflict): boolean =>
@@ -362,6 +353,8 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   /** **A goal's task reviewed before this daemon started is read back, never held for it**: its newest stored review
    *  decides it once more, as the live run would have. */
   const goalTaskVerdict = async (taskId: string): Promise<Verdict | undefined> => {
+    const nobodyReadIt = await unreadPart(unread, taskId);
+    if (nobodyReadIt !== undefined) return nobodyReadIt;
     const newest = wouldTake.has(taskId) ? undefined : newestReview(taskId);
     if (newest !== undefined) await verdictFor(newest);
     return wouldTake.get(taskId);
@@ -400,10 +393,11 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   /** **On full-auto, work nobody read is taken with why as a note**, or a trivial change is handed back with nobody
    *  asked: never where a declared check is red, a must-fix stands, shadow holds it, or there is no change to land. */
   const unreadTaken = async (row: TaskRow, why: Unread): Promise<void> => {
-    const hold = staysUnread(row, why) ? '' : gateHold(o.store, row.id, { queued: await queueTakes(row.id) });
-    if (hold === null) await taken(row.id, whyUnread(row, why)); else stands(row, null, why);
+    const verdict = await unreadVerdict(unread, row, why);
+    if (verdict.take) await taken(row.id, verdict.why); else stands(row, null, why);
   };
-  const staysUnread = (row: TaskRow, why: Unread): boolean => why === 'unchanged' || row.state !== 'done' || o.shadowed?.() === true || blockingIn(findingsOf(o.store, row.id)).length > 0;
+  // The gate a read task meets, for one nobody read (`unread-take.ts`).
+  const unread = { store: o.store, shadowed: () => o.shadowed?.() === true, gate: async (row: TaskRow) => gateHold(o.store, row.id, { queued: await queueTakes(row.id) }) };
   /** Work the queue sent back with its red lines goes back to work on them: a task resumed with them, a goal, which is no
    *  task to resume, given one more task that carries them. */
   const sentBack = (id: string, why: string): void => {

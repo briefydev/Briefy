@@ -51,7 +51,9 @@ export const disposeGoal = (i: GoalInput): Verdict => {
   // that did not read it, must-fix left standing.
   const facts = saidOnce(i.tasks.flatMap((t) => (t.verdict?.notes ?? []).map((what) => ({ of: `#${t.id}`, what }))))
     .map(({ what, of }) => `${of.length === 1 ? `task ${of.join('')}` : of.length === i.tasks.length ? `each of its ${String(of.length)} tasks` : `tasks ${of.join(', ')}`}: ${what}`);
-  const unread = i.tasks.filter((t) => t.verdict?.unread === true).length, read = unread === 0 ? ' and reviewed' : ` · ${String(unread)} of ${String(i.tasks.length)} not reviewed`;
+  const unread = i.tasks.filter((t) => t.verdict?.unread === true).length;
+  // A goal with no task a review read, whether none is work a review reads or its parts were let go, says so.
+  const read = i.tasks.length === 0 ? ' · nothing of it was reviewed' : unread === 0 ? ' and reviewed' : ` · ${String(unread)} of ${String(i.tasks.length)} not reviewed`;
   return heldBy(i.tasks, i.goalId) ?? takeNoted(`every task verified${read} · ${i.declaredChecks === 0 ? 'no checks declared' : `the goal branch passes ${DECLARATION}`}`, facts);
 };
 
