@@ -5,7 +5,7 @@
 // What it reads is narrow on purpose (`repo.read` stays off the phone, `core/relay.ts`): a regular file that really is
 // a picture, and only from the task's own checkout — by its real path, so a link pointing out of the checkout is
 // refused — or from the pictures a phone sent (`sent-pictures.ts`), by the names that file gives them. It is opened once
-// (`picture-file.ts`), and its declared size is read (`picture-header.ts`) before any program decodes it.
+// (`core/picture-file.ts`), and its declared size is read (`picture-header.ts`) before any program decodes it.
 import { execFile } from 'node:child_process';
 import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
@@ -15,7 +15,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { imageParams, TASK_IMAGE_CHARS, type TaskImage } from '../core/rpc.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { NOT_A_REPO } from './booted.js';
-import { pictureBytes } from './picture-file.js';
+import { pictureBytes } from '../core/picture-file.js';
 import { kindOf, sizeOf, type Kind, type Size } from './picture-header.js';
 import { realInside } from './preview.js';
 import { SENT_NAME } from './sent-pictures.js';

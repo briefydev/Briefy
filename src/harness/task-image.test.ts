@@ -10,7 +10,7 @@ import { TASK_IMAGE_CHARS, taskImageResult } from '../core/rpc.js';
 import type { Result } from '../core/result.js';
 import { insideJail, onHost } from '../workers/jail-fixture.js';
 import { filedTask, freshStore } from './fixture.js';
-import { pictureBytes } from './picture-file.js';
+import { pictureBytes } from '../core/picture-file.js';
 import { taskImage, type ImageDeps } from './task-image.js';
 
 /** A real picture, one pixel square. */
