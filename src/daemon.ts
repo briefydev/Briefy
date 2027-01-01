@@ -10,7 +10,7 @@ import { ok, type Result } from './core/result.js';
 import { claimHome } from './claim.js';
 import { isOurDaemon, living } from './pid.js';
 import { attachRepo, bootShared } from './harness/boot.js';
-import { ownCheckLane } from './harness/check-lane.js'; import { heldIn, ON_YOUR_ANSWER } from './harness/held-work.js'; import { menuFor, openChats } from './clients/menu-bar.js'; import { stopHandler } from './harness/daemon-stop.js'; import { clearStopped, markStopped } from './core/stop-mark.js'; import { TERMINAL_CLIENT } from './core/hello.js';
+import { ownCheckLane } from './harness/check-lane.js'; import { heldIn, ON_YOUR_ANSWER } from './harness/held-work.js'; import { menuFor, openChats } from './clients/menu-bar.js'; import { stopHandler } from './harness/daemon-stop.js'; import { lastWent, clearStopped, markStopped } from './core/stop-mark.js'; import { TERMINAL_CLIENT } from './core/hello.js';
 import { machineLoad, machineMemory } from './harness/pressure.js';
 import { asking, catalogPath, loadDiscovered, serveDiscovery } from './harness/discovery.js';
 import { loadPriced, pricesPath, pricing } from './harness/pricing.js';
@@ -126,6 +126,8 @@ const start = async (standing: (folder: string) => number, windows: () => number
   const aside: string[] = [];
   let sayAside = (line: string): void => { aside.push(line); };
   const noted = (line: string): void => { log(line); sayAside(line); }; onConfigNote(noted);
+  // Read before the listen takes the mark away: a repo attached later still says the user stopped Briefy.
+  const went = await lastWent();
   const shared = await bootShared({ cwd, db: paths.db, workers: 'cold', load: machineLoad, memory: machineMemory });
   if (!shared.ok) return shared;
   // The daemon's checks wait in the machine's one line and are weighed into its one budget (`check-lane.ts`).
@@ -182,7 +184,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   const leftTurns = endLeftTurns(shared.value.store, bus, SHUT_UNDER);
   if (!leftTurns.ok) log(`the turns the last daemon left open could not be ended: ${leftTurns.error.message}`);
   reapOnEnd({ bus, worktreeOf: (id) => taskIn(shared.value.store, id)?.worktree ?? null, log });
-  const first = await attachRepo(shared.value, { cwd, db: paths.db, workers: 'cold' });
+  const first = await attachRepo(shared.value, { cwd, db: paths.db, workers: 'cold', went });
   if (!first.ok) {
     await shared.value.close();
     return first;
@@ -206,7 +208,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // A repo nobody stands in, with no work, no task waiting for a slot and no schedule due, lets go of its attachment
   // after the daemon's own wait (`idle.ts idleRepos`); the next attach boots it again.
   const idle = { afterMs: IDLE_MS, holds: (folder: string) => ({ clients: standing(folder), working: awake.holdingIn(folder), timers: timersHolding(shared.value.store, { folder, now: Date.now() }) }) };
-  const repos = createRepos({ shared: shared.value, boot: { db: paths.db, workers: 'cold' }, first: first.value, cwd, bootFor: welcome.bootFor, idle });
+  const repos = createRepos({ shared: shared.value, boot: { db: paths.db, workers: 'cold', went }, first: first.value, cwd, bootFor: welcome.bootFor, idle });
   welcome.start();
   // Each repo an update paused work in boots and resumes its own rows.
   goOnEverywhere(shared.value.store, { of: repos.of, attach: repos.attach }, log);

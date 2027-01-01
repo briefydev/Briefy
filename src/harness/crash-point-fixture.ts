@@ -107,7 +107,7 @@ export const rebooted = (w: World): { readonly store: Store; readonly bus: Event
   const before = snapshot(w.path), store = freshStore(w.path), bus = createBus(), seen: Stamped[] = [];
   bus.subscribe((e) => { seen.push(e); });
   reconcileReservations(store);
-  afterRestart(store, bus, w.repo, undefined);
+  afterRestart(store, bus, w.repo, {});
   const counts = countsOf();
   preservedAfterBoot(before, snapshot(w.path), counts);
   if (counts.recordedStateChecks === 0 || counts.lostRecordedStates !== 0 || counts.completionEvidenceViolations !== 0) {

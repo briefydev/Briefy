@@ -26,7 +26,7 @@ import { answering } from './task-fixture.js';
 import * as baseSync from './base-sync.js';
 import * as results from './results.js';
 import { RESTARTED } from './ask.js';
-import { BY_A_RESTART, FOR_AN_UPDATE } from '../core/words.js';
+import { BY_A_RESTART, BY_YOUR_STOP, daemonWent, FOR_AN_UPDATE } from '../core/words.js';
 import { heldLine, queuedLine } from '../core/limits.js';
 import { waitFor } from '../core/wait.js';
 import type { Rank } from '../core/semaphore.js';
@@ -104,7 +104,7 @@ const rowOf = (store: Store, id: string): TaskRow => {
 
 const restartUnchanged = (store: Store, bus: Parameters<typeof afterRestart>[1], id: string): void => {
   const before = store.task(id);
-  afterRestart(store, bus, REPO, undefined);
+  afterRestart(store, bus, REPO, {});
   expect(store.task(id)).toEqual(before);
 };
 
@@ -144,7 +144,7 @@ it.each(['saved', 'refused'] as const)('attempts only the update pause for an un
   const write = vi.spyOn(store, 'writeRowEvent');
   if (save === 'refused') write.mockReturnValue(err(new Error('pause save refused')));
   try {
-    afterRestart(store, bus, REPO, undefined);
+    afterRestart(store, bus, REPO, {});
     expect(write).toHaveBeenCalledTimes(1);
     expect(rowOf(store, id)).toMatchObject({ state: save === 'saved' ? 'paused' : 'queued', summary: before.summary, base: before.base, workerId: null });
     expect(seen.filter((e) => e.type === 'task.paused')).toHaveLength(save === 'saved' ? 1 : 0);
@@ -212,7 +212,7 @@ it('keeps one independent primary runner across store views and leaves its live 
     expect(taskOwnership(forRepo(h.store, REPO), rowOf(h.store, '1'), { asker: h.asker }).owners.map((owner) => owner.kind)).toEqual(['worker']);
     expect(await second.runner.run('1', 'duplicate reader', 'investigate', { answer: true })).toMatchObject({ ok: false });
     expect(second.acquire).not.toHaveBeenCalled();
-    expect(afterRestart(h.store, h.bus, REPO, undefined).cut).toEqual([]);
+    expect(afterRestart(h.store, h.bus, REPO, {}).cut).toEqual([]);
     expect(h.store.task('1')).toEqual(before);
     release.resolve(undefined);
     await pending;
@@ -321,9 +321,9 @@ const crashMergeRun = async ({ path, cut, kind }: { readonly path: string; reado
   try {
     const boot = recording(store);
     const unknown = [store.task('bad'), store.goal('g-bad'), store.prOf('bad')];
-    afterRestart(store, boot.bus, repo, undefined);
+    afterRestart(store, boot.bus, repo, {});
     const first = store.tasks();
-    afterRestart(store, boot.bus, repo, undefined);
+    afterRestart(store, boot.bus, repo, {});
     expect(store.tasks()).toEqual(first);
     expect(store.task('bad')).toMatchObject({ ok: true, value: { state: 'future-state' } });
     expect([store.task('bad'), store.goal('g-bad'), store.prOf('bad')]).toEqual(unknown);
@@ -375,7 +375,7 @@ const repairCompletionBoot = (store: Store, path: string, id: string, cut: numbe
   if (cut === 1) raw.exec("CREATE TRIGGER refuse_boot BEFORE INSERT ON events WHEN NEW.type = 'task.paused' BEGIN SELECT RAISE(ABORT, 'boot save failed'); END");
   const delivery = cut === 2 ? vi.spyOn(bus, 'inject').mockImplementation(() => { throw new Error('crash after boot commit before delivery'); }) : null;
   try {
-    const found = afterRestart(store, bus, REPO, undefined);
+    const found = afterRestart(store, bus, REPO, {});
     if (cut === 1) {
       expect(found.cut).toEqual([]);
       expect(store.task(id)).toMatchObject({ value: { state: 'running' } });
@@ -404,7 +404,7 @@ const crashCompletionRun = (path: string, cut: number): void => {
   store = freshStore(path);
   try {
     const { bus } = repairCompletionBoot(store, path, id, cut);
-    afterRestart(store, bus, REPO, undefined);
+    afterRestart(store, bus, REPO, {});
     expect(held.map((taskId) => store.task(taskId))).toEqual(ownerPause);
     const repaired = rowOf(store, orphan);
     expect(taskOwnership(store, repaired).owners).toHaveLength(1);
@@ -963,7 +963,7 @@ describe('a daemon stopped under a running task (stop means pause)', () => {
       expect(rowOf(b.store, '1').state).toBe('running');
       // …with its session kept, so the resume reopens it rather than starting cold.
       expect(JSON.parse(rowOf(b.store, '1').reopen ?? '{}')).toMatchObject({ session: 'kept-session', why: 'paused by a restart; /resume to continue' });
-      afterRestart(b.store, b.bus, cwd, undefined);
+      afterRestart(b.store, b.bus, cwd, {});
       expect(rowOf(b.store, '1')).toMatchObject({ state: 'paused', summary: 'paused by a restart — /resume 1' });
     } finally {
       await shared.close();
@@ -1001,7 +1001,7 @@ describe('rows a restart finds queued', () => {
     const id = filed(store, 'fake work waiting for its release', { state: 'queued', lastAction: heldLine('release after the fake worker') });
     try {
       const { bus, seen } = recording(store);
-      expect(afterRestart(store, bus, REPO, undefined)).toMatchObject({ cut: [], queued: [] });
+      expect(afterRestart(store, bus, REPO, {})).toMatchObject({ cut: [], queued: [] });
       const detail = `waiting — briefy restarted before anyone picked this up; /resume ${id} starts it as you wrote it`;
       expect(rowOf(store, id)).toMatchObject({ state: 'queued', lastAction: detail });
       expect(seen.filter((e) => e.type === 'task.alert')).toMatchObject([{ taskId: id, detail }]);
@@ -1117,7 +1117,7 @@ describe('rows a restart finds queued', () => {
       expect(seen.flatMap((e) => e.type === 'task.started' ? [e.taskId] : [])).toEqual([first, middle, later, running]);
       const notices = seen.filter((e) => e.type === 'task.alert' && e.detail === 'carried over the restart — waiting for a worker');
       expect(notices.map((e) => 'taskId' in e ? e.taskId : '')).toEqual([first, middle, later]);
-      afterRestart(b.store, b.bus, cwd, undefined);
+      afterRestart(b.store, b.bus, cwd, {});
       expect(seen.filter((e) => e.type === 'task.alert' && e.detail === 'carried over the restart — waiting for a worker')).toHaveLength(3);
     } finally {
       await b?.stop();
@@ -1134,7 +1134,7 @@ describe('rows a restart finds queued', () => {
     const id = filed(h.store, 'add a settings screen', { state: 'queued', workerId: 'old-worker', lastAction });
     const run = vi.fn<TaskRunner['run']>(() => Promise.resolve(ok(emptyReport())));
     try {
-      expect(afterRestart(h.store, h.bus, REPO, undefined).cut).toEqual([id]);
+      expect(afterRestart(h.store, h.bus, REPO, {}).cut).toEqual([id]);
       expect(rowOf(h.store, id)).toMatchObject({ state: 'paused', lastAction });
       const { options } = answerRunner(h, answerLease(async function* () { await Promise.resolve(); }));
       const { resume } = resumeControls(options, { going: new Map(), active: new Map(), run, rowOf: (taskId) => rowOf(h.store, taskId), held: () => undefined, busy: () => 'starting' });
@@ -1155,7 +1155,7 @@ describe('rows a restart finds queued', () => {
     for (let i = 0; i < 2001; i += 1) bus.emit({ type: 'task.resumed', taskId: `other-${String(i)}` });
     bus.emit({ type: 'question.answered', questionId: 'old-permission', answer: RESTARTED });
 
-    const found = afterRestart(store, bus, REPO, undefined);
+    const found = afterRestart(store, bus, REPO, {});
     expect(found.queued.map((r) => r.id)).toEqual([]);
     expect(rowOf(store, queued).lastAction).toBe(`waiting — briefy restarted before anyone picked this up; /resume ${queued} starts it as you wrote it`);
     expect(seen.flatMap((e) => e.type === 'task.alert' && e.taskId === queued ? [e.detail] : [])).toEqual([rowOf(store, queued).lastAction]);
@@ -1179,7 +1179,7 @@ describe('rows a restart finds queued', () => {
       types.includes('question.asked') ? err(new Error('global asks unavailable')) : recent(types, limit, repo, from));
 
     const updated = pausedForUpdate(store);
-    expect(afterRestart(store, bus, REPO, undefined).queued.map((r) => r.id)).toEqual([answered]);
+    expect(afterRestart(store, bus, REPO, {}).queued.map((r) => r.id)).toEqual([answered]);
     expect(rowOf(store, lost).lastAction).toBe(`waiting — briefy restarted before anyone picked this up; /resume ${lost} starts it as you wrote it`);
     expect(updated).toEqual([]);
     store.close();
@@ -1196,7 +1196,7 @@ describe('rows a restart finds queued', () => {
       const unsaid = filed(store, 'start past a spend limit', { state: 'queued', lastAction: 'quota: waiting 2 min' });
       bus.emit({ type: 'task.alert', taskId: reopened, kind: 'no-start', detail: 'quota: waiting 4 min', wait: waitFor.quota(now - 1) });
       bus.emit({ type: 'task.alert', taskId: shut, kind: 'no-start', detail: 'quota: waiting 1 min', wait: waitFor.quota(now + 60_000) });
-      const found = afterRestart(store, bus, REPO, undefined);
+      const found = afterRestart(store, bus, REPO, {});
       const queued: string[] = [];
       expect(found.queued.flatMap((r) => r.id)).toEqual([reopened, shut, unsaid]);
       const restarting = goOn(found, { store, bus, resume: () => Promise.resolve(), queue: (id) => Promise.resolve(void queued.push(id)), updated: [] }, now);
@@ -1223,12 +1223,24 @@ describe('rows a restart finds queued', () => {
     raw.exec("CREATE TRIGGER refuse_wait BEFORE INSERT ON events WHEN NEW.type = 'task.alert' BEGIN SELECT RAISE(ABORT, 'wait save failed'); END");
     try {
       const queue = vi.fn(() => Promise.resolve());
-      const found = afterRestart(store, bus, REPO, undefined);
+      const found = afterRestart(store, bus, REPO, {});
       goOn(found, { store, bus, resume: () => Promise.resolve(), queue, updated: [] });
       expect(queue).not.toHaveBeenCalled();
       expect(store.task(id)).toEqual(before);
       expect(seen.some((e) => e.type === 'task.alert' && (e.kind === 'no-start' || e.detail.startsWith('carried over')))).toBe(false);
     } finally { raw.close(); store.close(); }
+  });
+
+  // The daemon read the user's stop before it took the mark away; a repo attached after that still says so, and the
+  // work goes on by itself exactly as after a restart.
+  it('pauses work cut by the user’s stop of Briefy in those words, and carries it on by itself', () => {
+    const { store, bus, seen } = bootHarness(REPO);
+    const running = filed(store, 'still going', { state: 'running', workerId: 'w1' });
+    const found = afterRestart(store, bus, REPO, { went: BY_YOUR_STOP });
+    const resumed: string[] = [];
+    goOn(found, { store, bus, resume: (id) => Promise.resolve(void resumed.push(id)), updated: [] });
+    expect([rowOf(store, running).summary, pauseOf(seen, running), found.cut, resumed]).toEqual([`paused by your stop of Briefy — /resume ${running}`, { why: BY_YOUR_STOP, lift: `/resume ${running}` }, [running], [running]]);
+    expect(daemonWent(BY_YOUR_STOP) && daemonWent(BY_A_RESTART) && !daemonWent('by you')).toBe(true);
   });
 
   it('tells a row nothing will start how it starts, fails one filed before its folder was a repo, and leaves the rest alone', () => {
@@ -1243,7 +1255,7 @@ describe('rows a restart finds queued', () => {
     // The user asked this one to pause; the restart came before its checkpoint: the pause it leaves is theirs.
     const asked = filed(store, 'asked to pause', { state: 'running', workerId: 'w2', heldBy: 'user' });
 
-    afterRestart(store, bus, REPO, undefined);
+    afterRestart(store, bus, REPO, {});
 
     expect(rowOf(store, waiting).lastAction).toBe(`waiting — briefy restarted before anyone picked this up; /resume ${waiting} starts it as you wrote it`);
     expect(rowOf(store, waiting).state).toBe('queued');
@@ -1261,7 +1273,7 @@ describe('rows a restart finds queued', () => {
     expect(alerts(seen)).toEqual([`task.alert:${waiting}`, `task.failed:${beforeRepo}`, `task.paused:${running}`, `task.paused:${asked}`]);
 
     // A second restart says nothing new: the row it finds is `paused`, not `running`.
-    afterRestart(store, bus, REPO, undefined);
+    afterRestart(store, bus, REPO, {});
     expect(alerts(seen)).toHaveLength(4);
   });
 });
@@ -1274,7 +1286,7 @@ describe('a resumed task the daemon stopped under before its worker came back', 
     const store = freshStore();
     const { bus, seen } = recording();
     const resumed = filed(store, 'write a note', { state: 'queued', workerId: 'codex-9', lastAction: '' });
-    const cut = afterRestart(store, bus, REPO, undefined);
+    const cut = afterRestart(store, bus, REPO, {});
     expect(rowOf(store, resumed)).toMatchObject({ state: 'paused', summary: `paused by a restart — /resume ${resumed}` });
     expect(pauseOf(seen, resumed)).toEqual({ why: 'by a restart', lift: `/resume ${resumed}` });
     expect(cut.cut).toEqual([resumed]);
@@ -1286,7 +1298,7 @@ describe('a room a restart found still opening (2026-10-01)', () => {
     const store = freshStore();
     const { bus, seen } = recording();
     const room = filed(store, 'room · codex', { state: 'queued', room: 'session-1', adapter: 'codex' });
-    afterRestart(store, bus, REPO, undefined);
+    afterRestart(store, bus, REPO, {});
     expect(rowOf(store, room)).toMatchObject({ state: 'failed', summary: 'the CLI did not open — briefy stopped while it was opening; /drive codex opens another' });
     expect(alerts(seen)).toEqual([`task.failed:${room}`]);
   });
@@ -1304,7 +1316,7 @@ describe('a queued row the delegate tool filed', () => {
     const delegated = filed(store, 'add a README', { state: 'queued', base: '', lastAction: 'queued · 3 of 3 running here' });
     const fresh = filed(store, 'add a LICENSE', { state: 'queued', base: '' });
 
-    afterRestart(store, bus, REPO, undefined);
+    afterRestart(store, bus, REPO, {});
 
     for (const id of [delegated, fresh]) {
       expect(rowOf(store, id).state).toBe('queued');
@@ -1333,7 +1345,7 @@ describe('the checkouts a restart finds on the board', () => {
     if (!g.ok) throw g.error;
     store.updateGoal(g.value, { worktree: goal });
 
-    const found = afterRestart(store, recording().bus, repo, undefined);
+    const found = afterRestart(store, recording().bus, repo, {});
 
     // Until its git folder is laid out a jail built there writes no git and keeps its guards; once the boot's wait is
     // over, it is granted its own.
@@ -1355,7 +1367,7 @@ describe('work a restart interrupted', () => {
     const { bus } = recording();
     const running = filed(store, 'add a README', { state: 'running', workerId: 'w-1' });
     filed(store, 'what counts as done?', { state: 'queued', lastAction: 'plan profile — answer the card to start' });
-    const cut = afterRestart(store, bus, REPO, undefined);
+    const cut = afterRestart(store, bus, REPO, {});
     expect(cut.cut).toEqual([running]);
     const resumed: string[] = [];
     const resume = (id: string): Promise<void> => {
@@ -1388,7 +1400,7 @@ describe('work a restart interrupted', () => {
     if (!ownerAnswer.ok) throw ownerAnswer.error;
     store.updateTask(ownerAnswer.value, { repo: REPO, base: 'abc123', state: 'paused', summary: pausedOutcome('by you'), heldBy: 'user' });
     const held = [ownerReview, ownerAnswer.value].map((id) => store.task(id));
-    const cut = afterRestart(store, bus, REPO, undefined);
+    const cut = afterRestart(store, bus, REPO, {});
     expect([rowOf(store, job).state, seen.some((e) => e.type === 'task.failed' && e.taskId === job), rowOf(store, planner.value).state]).toEqual(['failed', true, 'failed']);
     const resumed: string[] = [];
     const reviews: string[] = [];
@@ -1455,7 +1467,7 @@ describe('work a restart interrupted', () => {
     const job = fileReviewTask({ store, bus, start: () => undefined }, brief, 'review', { of: rowOf(store, reviewed), from: 'feature/readme', against: 'writer:model-a', persist: true, inputState: { head: 'saved-head' } });
     if (!job.ok) throw new Error(job.error);
     store.updateTask(job.value, { state: hold, lastAction: line(4), ...(hold === 'paused' ? { summary: pausedOutcome(FOR_AN_UPDATE) } : {}) });
-    const found = afterRestart(store, bus, REPO, undefined);
+    const found = afterRestart(store, bus, REPO, {});
     expect([rowOf(store, job.value).state, found.queued.map((r) => r.id), found.refiled]).toEqual([hold, [...waiters, job.value], []]);
     const started: string[] = [];
     const run = vi.fn<TaskRunner['run']>((id) => {
@@ -1495,7 +1507,7 @@ describe('work a restart interrupted', () => {
     const loop = createReview({ store, bus, repo: REPO, start, reviewerFor: () => '', saved: 'off', save: () => Promise.resolve() });
     try {
       const restartReview = (): void => {
-        goOn(afterRestart(store, bus, REPO, undefined), { store, bus, updated: [], resume: () => Promise.resolve(), refile: loop.resumeFiled, ...queueAfterRestart({ runner: { run, resume: vi.fn() }, assign: { rank: () => [], pin: () => ok('') }, offers: () => [] }, { store, bus, repo: REPO }) });
+        goOn(afterRestart(store, bus, REPO, {}), { store, bus, updated: [], resume: () => Promise.resolve(), refile: loop.resumeFiled, ...queueAfterRestart({ runner: { run, resume: vi.fn() }, assign: { rank: () => [], pin: () => ok('') }, offers: () => [] }, { store, bus, repo: REPO }) });
       };
       if (via === 'restart') restartReview();
       else {
@@ -1534,7 +1546,7 @@ describe('work a restart interrupted', () => {
     expect(taskOwnership(store, rowOf(store, review)).owners).toEqual([
       { kind: 'blocker', key: review, reason: `waiting for the review loop to restart filed review #${review}` },
     ]);
-    const restarted = afterRestart(store, bus, REPO, undefined);
+    const restarted = afterRestart(store, bus, REPO, {});
     expect(store.task(review)).toEqual(before);
     expect(seen.filter((event) => event.type === 'task.alert' && event.taskId === review)).toEqual([]);
     goOn(restarted, { store, bus, resume: () => Promise.resolve(), refile: (id) => { refiled.push(id); }, updated: [] });
@@ -1548,7 +1560,7 @@ describe('work a restart interrupted', () => {
     const { bus, seen } = recording(store);
     const running = filed(store, 'research merge queues', { state: 'running', workerId: 'w-1' });
     for (const [questionId, text] of [['q1', `#${running} wants to reach graphite.dev`], ['q2', `#${running} wants to reach graphite.dev`]]) bus.emit({ type: 'question.asked', questionId: questionId ?? '', text: text ?? '', options: ['allow', 'deny'], taskId: running });
-    afterRestart(store, bus, REPO, undefined);
+    afterRestart(store, bus, REPO, {});
     const why = 'by a restart with 1 decision open (wants to reach graphite.dev), asked again when it resumes';
     expect(rowOf(store, running).summary).toBe(`paused ${why} — /resume ${running}`);
     expect(pauseOf(seen, running)).toEqual({ why, lift: `/resume ${running}` });
@@ -1564,7 +1576,7 @@ describe('work a restart interrupted', () => {
     const userPaused = filed(store, 'what counts as done?', { state: 'paused', summary: pausedOutcome('by you') });
     const stopped = filed(store, 'leave this stopped', { state: 'failed', summary: pausedOutcome(FOR_AN_UPDATE) });
     const stranded = filed(store, 'answer its lost card', { state: 'queued', lastAction: 'plan profile — answer the card to start' });
-    const cut = afterRestart(store, bus, REPO, undefined);
+    const cut = afterRestart(store, bus, REPO, {});
     expect(cut.cut).toEqual([]);
     const updated = pausedForUpdate(store);
     expect(updated).toEqual([forUpdate]);
@@ -1603,7 +1615,7 @@ describe('work a restart interrupted', () => {
     let resumes = 0;
     const loop = createReview({ store, bus, start: (...a) => { starts.push(a); }, reviewerFor: () => '', saved: 'off', save: () => Promise.resolve(), repo: '' });
     const runner = { resume: () => { resumes += 1; return Promise.resolve(err('not a checkpoint')); }, resumable: (id: string) => ok(rowOf(store, id)) };
-    afterRestart(store, bus, REPO, undefined);
+    afterRestart(store, bus, REPO, {});
     const updated = pausedForUpdate(store);
 
     goOn({ cut: [], queued: [] }, { store, bus, updated, resume: (id) => Promise.resolve(resumeOn({ runner, relaunch: (t) => backToGoal({ store, bus }, t, (goal) => { relaunched.push(goal); }), refile: loop.resumeFiled }, id, '')) });

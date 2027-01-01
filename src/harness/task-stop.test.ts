@@ -34,7 +34,7 @@ it('keeps committed stop through reopening and excludes it from automatic restar
   const reopened = freshStore(path);
   try {
     expect(reopened.task(s.id)).toMatchObject({ value: { stopReason: 'stop from board', stopRevision: 1 } });
-    const found = afterRestart(reopened, s.bus, '/r', undefined);
+    const found = afterRestart(reopened, s.bus, '/r', {});
     expect([found.cut, found.queued, found.refiled]).toEqual([[], [], []]);
     const resumed = vi.fn(() => Promise.resolve(undefined));
     const recovery = goOn(found, { store: reopened, bus: s.bus, resume: resumed, updated: [] });

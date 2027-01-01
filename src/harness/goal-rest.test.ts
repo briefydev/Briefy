@@ -434,7 +434,7 @@ describe('a restart that cut a goal’s task', () => {
   const boot = async (goalsFirst: 'goals first' | 'goals last'): Promise<TestHarness> => {
     const { h } = filed(['add the login']);
     save(h, '1', { state: 'running', workerId: 'w1' });
-    const cut = afterRestart(h.store, h.bus, '', undefined), s = goalRunnerOn(h, { plan: null, answer: null });
+    const cut = afterRestart(h.store, h.bus, '', {}), s = goalRunnerOn(h, { plan: null, answer: null });
     const on = (): void => { goOn(cut, { store: h.store, bus: h.bus, resume: (id) => Promise.resolve(resumeTaskRow(h, id)), updated: [] }); };
     if (goalsFirst === 'goals last') on();
     s.goals.resume();

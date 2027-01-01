@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { clearStopped, markStopped, stoppedOnPurpose } from './stop-mark.js';
+import { clearStopped, lastWent, markStopped, stoppedOnPurpose } from './stop-mark.js';
+import { BY_A_RESTART, BY_YOUR_STOP } from './words.js';
 import { tempDir } from '../workers/fixture.js';
 
 describe('the home’s record of a stop you asked for', () => {
@@ -17,5 +18,12 @@ describe('the home’s record of a stop you asked for', () => {
     await clearStopped(file);
     await clearStopped(file);
     expect(await stoppedOnPurpose(file)).toBe(false);
+  });
+
+  it('names how the last daemon went: the user’s stop while the mark stands, else a restart', async () => {
+    const file = join(await tempDir(), 'daemon.stopped');
+    expect(await lastWent(file)).toBe(BY_A_RESTART);
+    await markStopped(file);
+    expect(await lastWent(file)).toBe(BY_YOUR_STOP);
   });
 });

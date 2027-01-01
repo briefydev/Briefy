@@ -1,6 +1,9 @@
 // Attaching a repo is how the daemon comes to know it (17.1) — and, since §P4, how it un-knows that you asked
 // it to forget one. `/repo forget` is a thing you did to a row; opening the repo again is you taking it back,
 // and without this the row you restored and added by hand never came back at all.
+import { ensureRepoId } from '../workers/worktree.js';
+import { BY_A_RESTART, BY_YOUR_STOP } from '../core/words.js';
+import { everyEvent } from '../memory/every-event.js';
 import { describe, expect, it, onTestFinished, vi, type MockInstance } from 'vitest';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -77,8 +80,8 @@ const withWatched = (run: (stood: Stood, other: string, w: Watched) => Promise<v
   });
 
 /** A daemon standing in one repo, a second repo it has not attached yet, and the daemon stopped after. */
-const withTwo = async (run: (stood: Stood, other: string) => Promise<void>): Promise<void> => {
-  const stood = await standUp(madeRepo());
+const withTwo = async (run: (stood: Stood, other: string) => Promise<void>, over: Partial<Omit<BootOptions, 'cwd'>> = {}): Promise<void> => {
+  const stood = await standUp(madeRepo(), over);
   try {
     await run(stood, await rootOf(madeRepo()));
   } finally {
@@ -219,6 +222,35 @@ describe('createRepos', () => {
       expect(next.ok).toBe(true);
       expect(first.store.goal(goal.value)).toEqual(before);
     } finally { await stood.close(); }
+  });
+
+  // How the last daemon went is read once at its start: a repo attached for the first time long after, when the mark is
+  // gone, still says it; one released and attached again says the restart that its release was.
+  it('says the user’s stop of Briefy only at a folder’s first attach in the daemon’s life', async () => {
+    await withTwo(async (stood, other) => {
+      const running = (folder: string): string => {
+        const filed = forRepo(stood.shared.store, folder).addTask('still going', 'implement');
+        if (!filed.ok) throw filed.error;
+        forRepo(stood.shared.store, folder).updateTask(filed.value, { state: 'running', workerId: 'w1' });
+        return filed.value;
+      };
+      const whyOf = (id: string): readonly string[] => {
+        const why: string[] = [];
+        everyEvent(stood.shared.store, ['task.paused'], {}, (e) => { if (e.type === 'task.paused' && e.taskId === id) why.push(e.why); });
+        return why;
+      };
+      // A folder with work left running by an earlier daemon was attached then, so its mark stands: without one, a
+      // repo with no commit and rows under its path is set aside at attach (`renew.ts legacyVerdict`).
+      const id = await ensureRepoId(other);
+      if (!id.ok) throw id.error;
+      stood.shared.store.setMark({ repo: other, id: id.value, roots: [] }, Date.now());
+      const first = running(other);
+      expect((await stood.repos.attach(other)).ok).toBe(true);
+      await stood.repos.release(other);
+      const again = running(other);
+      expect((await stood.repos.attach(other)).ok).toBe(true);
+      expect([whyOf(first), whyOf(again)]).toEqual([[BY_YOUR_STOP], [BY_A_RESTART]]);
+    }, { went: BY_YOUR_STOP });
   });
 
   it('hands a released bare folder to one successor before its old front drains', async () => {

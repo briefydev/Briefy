@@ -9,6 +9,7 @@ import { rm, stat } from 'node:fs/promises';
 import { paths } from './paths.js';
 import { tryCatch } from './result.js';
 import { writeWhole } from '../core/paths.js';
+import { BY_A_RESTART, BY_YOUR_STOP } from './words.js';
 
 /** What a knock answers where Briefy was stopped on purpose and nothing asked it to start (`revive.ts`, `host.ts`). */
 export const STOPPED_ON_PURPOSE = 'Briefy was stopped on purpose';
@@ -26,3 +27,5 @@ export const clearStopped = async (file: string = paths.stopped): Promise<void> 
   await tryCatch(() => rm(file, { force: true }));
 };
 export const stoppedOnPurpose = async (file: string = paths.stopped): Promise<boolean> => (await tryCatch(() => stat(file))).ok;
+/** How the last daemon went, in the pause word for the work it left running: read before the mark is taken away. */
+export const lastWent = async (file: string = paths.stopped): Promise<string> => ((await stoppedOnPurpose(file)) ? BY_YOUR_STOP : BY_A_RESTART);

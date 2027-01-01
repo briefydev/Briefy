@@ -1,7 +1,7 @@
 // **Who stopped the work**: the reading behind `scripts/blocks.mts`. A measure, never a gate: a wrong row here blocks
 // nothing. A stop by checks is the project's only where the record says the project declared every check that refused
 // it (`verify.ts Check.declared`); the words a check is named by say nothing about who asked for it.
-import { CHECKS_REFUSED } from '../../core/words.js';
+import { BY_YOUR_STOP, CHECKS_REFUSED } from '../../core/words.js';
 
 export type Who = 'owner' | 'project' | 'outside' | 'tidy' | 'briefy';
 /** One check of the task's last verdict, as its `task.verified` keeps it. */
@@ -18,7 +18,8 @@ const OUTSIDE = /not signed in|refused its login|repo folder is gone|daemon that
  *  `undefined`). A refusal by checks is the project's where every red check is one its own `.briefy.json` declared;
  *  a guessed check, a row Briefy makes itself ("committed", "suite held") or no verdict on record is Briefy's. */
 export function whoStopped(said: string, verdict: readonly VerdictRow[] | undefined): Who {
-  if (OWNER.test(said)) return 'owner';
+  // The daemon went because the user stopped Briefy: theirs, though a restart's pause is Briefy's.
+  if (OWNER.test(said) || said.startsWith(BY_YOUR_STOP)) return 'owner';
   if (TIDY.test(said)) return 'tidy';
   if (said.startsWith(CHECKS_REFUSED)) {
     const red = (verdict ?? []).filter((c) => !c.ok && c.warning !== true);

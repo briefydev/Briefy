@@ -53,6 +53,8 @@ export type BootOptions = {
   readonly cwd: string;
   /** ':memory:' for evals and tests; the daemon passes its file. */
   readonly db: string;
+  /** The pause word for work the last daemon left running: read once, before the stop mark is taken away. */
+  readonly went?: string | undefined;
   /** Override detection (tests); the daemon lets R22 detection decide. */
   readonly auth?: AuthStatus;
   /** The disk a folder is on, where a test says it (`local-disk.ts diskKind`): what a birth with no card reads. */

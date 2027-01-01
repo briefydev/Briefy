@@ -133,8 +133,10 @@ export const createRepos = (o: ReposOptions): Repos => {
   /** **The offer is no longer raised at attach time** (§4b). A folder joining the room is not a question: chat
    *  works there, and the git question belongs to the first task line, which is the only moment where the answer
    *  changes anything. `delegated()` raises it; `/init` still raises it on request. */
+  /** How the last daemon went is said at a folder's first attach only: work cut after that was cut by its release. */
+  const wentAt = (cwd: string): Pick<BootOptions, 'went'> => ([...bootedIn.values()].includes(repoKey(cwd)) ? { went: undefined } : {});
   const start = async (cwd: string): Promise<Result<Booted, string>> => {
-    const booted = await attachRepo(o.shared, { ...o.boot, ...o.bootFor?.(cwd), cwd });
+    const booted = await attachRepo(o.shared, { ...o.boot, ...o.bootFor?.(cwd), cwd, ...wentAt(cwd) });
     if (booted.ok) attached.set(booted.value.folder, booted.value);
     if (booted.ok) bootedIn.set(booted.value.folder, repoKey(cwd));
     if (booted.ok) asleep.delete(booted.value.folder);

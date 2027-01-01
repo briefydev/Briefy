@@ -28,7 +28,7 @@ const onGoal = async (title: string, check: (store: Store, bus: ReturnType<typeo
 /** An answer no worker took before a restart: the next daemon finds it queued on its own row, and a runner to start it. */
 const carried = (store: Store, bus: ReturnType<typeof recording>['bus'], prompt: string, at: Parameters<ReturnType<typeof answerInWorker>>[1]): { readonly found: ReturnType<typeof afterRestart>; readonly run: ReturnType<typeof vi.fn<TaskRunner['run']>> } => {
   void answerInWorker({ store, bus, runner: { run: () => new Promise<never>(() => undefined) } })(prompt, at);
-  const found = afterRestart(store, bus, '', undefined);
+  const found = afterRestart(store, bus, '', {});
   expect(found.queued.map((r) => r.id)).toEqual(['1']);
   return { found, run: vi.fn<TaskRunner['run']>(() => new Promise(() => undefined)) };
 };
@@ -132,7 +132,7 @@ describe('rejoining an original goal answer', () => {
     const before = originalAnswer(store, { ...at, requestId: '1' });
     if (!before.ok || before.value === undefined) throw new Error('answer was not saved');
     started(store, before.value.id);
-    afterRestart(store, bus, '', undefined);
+    afterRestart(store, bus, '', {});
     let release: (answer: Result<Report, string>) => void = () => { throw new Error('the replacement never started'); };
     const run = vi.fn<TaskRunner['run']>(() => new Promise((resolve) => { release = resolve; }));
     const answer = answerInWorker({ store, bus, runner: { run } })('newly assembled evidence', at);
@@ -183,7 +183,7 @@ describe('rejoining an original goal answer', () => {
       const worker = answerInWorker({ store, bus, runner: { run: () => new Promise<never>(() => undefined) } });
       void worker('original goal evidence', { mode: 'review', goalId: goal.value, from: 'original-tip' });
       started(store, '1');
-      afterRestart(store, bus, '', undefined);
+      afterRestart(store, bus, '', {});
       const run = vi.fn(() => Promise.resolve(ok(emptyReport({ notes: '{"verdict":"met"}' }))));
       const result = await answerInWorker({ store, bus, runner: { run } })('new goal evidence', { mode: 'review', goalId: goal.value, from: 'new-tip' });
       expect(result).toEqual(err('the answer read an earlier state of this work; ask again for the current commit'));
