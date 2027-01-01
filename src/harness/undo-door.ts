@@ -2,21 +2,33 @@
 // said what it will do. Refuses rather than guesses. Out of `handlers.ts`, which is at its line cap, with the one
 // inverse that is a door of its own: a line you sent, taken back whole.
 import { z } from 'zod';
-import { lastUndo, lineBack, saysTo, type Undo } from '../core/undo.js';
+import { didOf, lastUndo, lineBack, saysTo, stopsSaid, type Stops, type Undo } from '../core/undo.js';
+import { lineEvents, lineLog } from '../memory/line-log.js';
 import { err, ok, valuesOf } from '../core/result.js';
 import type { Booted } from './boot.js';
 import { taking, type Handler } from './taking.js';
 import type { UndoAsk } from '../tools/types.js';
 import { bornBack, copiedBack, madeBack } from './made-back.js';
+import { isOver } from '../memory/task-end.js';
 
 export const UNDO_TAIL = 200;
+/** The line a `line.undo` call names. */
+const lineKey = (params: unknown): string => (typeof params === 'object' && params !== null && 'line' in params && typeof params.line === 'string' ? params.line : '');
 /** The events an undo could be about; anything else is noise between them. */
-export const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'task.reviewed', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
+const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'task.reviewed', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'decision.reversed', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
 
 /** Said where the log moved on under the confirm: nothing is taken back on an answer to a question about the past. */
 const NEWER = 'left as it is: something newer happened — press ^Z again';
 
-const lastOf = (b: Pick<Booted, 'store'>): Undo => lastUndo(valuesOf(b.store.recent(UNDOABLE, UNDO_TAIL)));
+/** **The last undo, with a line it offers read whole**: the window finds what is newest, and the line's own events,
+ *  however old, say what its confirm names — the same read `line.undo` stops by, so no task is stopped unnamed. */
+const lastOf = (b: Pick<Booted, 'store'>): Undo => {
+  const tail = valuesOf(b.store.recent(UNDOABLE, UNDO_TAIL)), undo = lastUndo(tail);
+  const line = undo.kind === 'call' && undo.method === 'line.undo' ? lineKey(undo.params) : '';
+  if (line === '') return undo;
+  const seen = new Set(tail.map((e) => e.seq));
+  return lastUndo([...valuesOf(lineLog(b.store, line)).filter((e) => !seen.has(e.seq)), ...tail]);
+};
 
 /** **The confirm goes with the moment it was about**: your next line in this folder takes it down (`WITHDRAWN`), so a
  *  `y` long after never undoes something you no longer see. */
@@ -55,10 +67,23 @@ export const undoHandler = (b: Pick<Booted, 'asker' | 'bus' | 'store'>, handlers
   const run = handlers.get(undo.method);
   if (!run) return err(`nothing here can ${says}`);
   const done = await run(undo.params, signal, who);
-  return done.ok ? ok(`undone: ${says}${alsoSaid(undo.method, done.value)}`) : done;
+  return done.ok ? ok(`undone: ${didOf(undo, says)}${alsoSaid(undo.method, done.value)}`) : done;
 };
 
 const lineParams = z.object({ line: z.string().min(1) });
+
+/** What stopping each of the line's tasks came to: stopped, over before it as its row says, or still running, with the
+ *  refusal's own words. A refused stop is not read as an ended task: `kill` refuses for other reasons too. */
+const stopsOf = (b: Pick<Booted, 'tasks' | 'store'>, tasks: readonly string[]): Stops => {
+  const stopped: string[] = [], ended: string[] = [], running: (readonly [string, string])[] = [];
+  for (const id of tasks) {
+    const stop = b.tasks.kill(id);
+    if (stop.ok) stopped.push(id);
+    else if (isOver(b.store, id)) ended.push(id);
+    else running.push([id, stop.error]);
+  }
+  return { stopped, ended, running };
+};
 
 /** What the rows of the line's own tasks say in `field`, where they say anything: their checkouts, the only ones a line
  *  undo gives back (`made-back.ts`), and their branches, which hold its copy commit and go with the line (`copiedBack`). */
@@ -75,9 +100,22 @@ const ofTasks = (b: Pick<Booted, 'store'>, tasks: readonly string[], field: 'wor
  *  said. Its folder is on `line.undone`, so its next birth asks (cards2-10). **What it takes is read from the log**
  *  (`lineBack`), never from the request: only the line's key is taken from that. */
 export const lineUndo = (b: Pick<Booted, 'bus' | 'tasks' | 'store'>): Handler => taking(lineParams, 'line.undo needs {line}', async (p) => {
-  const line = lineBack(valuesOf(b.store.recent(UNDOABLE, UNDO_TAIL)), p.line);
-  const stopped = line.tasks.filter((id) => b.tasks.kill(id).ok);
+  const found = lineEvents(b.store, p.line);
+  if (!found.ok) return found;
+  const line = lineBack(found.value, p.line), stops = stopsOf(b, line.tasks);
+  if (stops.running.length > 0) {
+    // A task still running keeps the line: the stops made are spent, the line is not, so `^Z` tries it again, and nothing
+    // the running task works in (copies, the project, the safety net) is taken from under it.
+    b.bus.emit({ type: 'line.undone', line: p.line, tasks: [...stops.stopped, ...stops.ended], left: stops.running.map(([id]) => id) });
+    return ok([...stopsSaid(stops), 'the rest of the line stays while a task of it runs — ^Z tries again'].join(' · '));
+  }
   b.bus.emit({ type: 'line.undone', line: p.line, tasks: [...line.tasks], ...(line.born === undefined ? {} : { folder: line.born.folder }) });
+  return ok([...stopsSaid(stops), ...(await givenBack(b, line))].join(' · '));
+});
+
+/** What the line made beside its tasks, given back once none of them runs: its copies, the project made for it, the
+ *  safety net set up for it, each said, and what stays of a checkout and why. */
+const givenBack = async (b: Pick<Booted, 'store'>, line: ReturnType<typeof lineBack>): Promise<readonly string[]> => {
   const own = ofTasks(b, line.tasks, 'worktree');
   // Newest first: a later copy's commit is on top of an earlier one's.
   const copies: string[] = [];
@@ -86,6 +124,5 @@ export const lineUndo = (b: Pick<Booted, 'bus' | 'tasks' | 'store'>): Handler =>
   const kept: string[] = [];
   const keep = (k: string): void => { kept.push(k); };
   const back = [...copies, ...(line.made === undefined ? [] : [await madeBack(line.made, own, keep)]), ...(line.born === undefined ? [] : [await bornBack(line.born, own, keep)])];
-  // The stops are already said by the undo itself (`core/undo.ts lineInverse` says); this adds only what it did not say.
-  return ok([...(stopped.length === 0 && line.tasks.length > 0 ? ['nothing was running'] : []), ...back, ...kept.filter((k) => ![...back, ...kept].some((b) => b !== k && b.includes(k)))].join(' · '));
-});
+  return [...back, ...kept.filter((k) => ![...back, ...kept].some((b) => b !== k && b.includes(k)))];
+};

@@ -866,14 +866,15 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
   };
 
   it.each([
-    ['by its task alone, where another sender sent it', false, 'take back a line not known to be the user’s own: #'],
-    ['in its words, where it is theirs', true, 'take back your line “add split”: #'],
+    ['by its task alone, where another sender sent it', false, 'take back a line not known to be the user’s own'],
+    ['in its words, where it is theirs', true, 'take back your line “add split”'],
   ] as const)('names the line an undo takes back to the person’s session %s, on a no and on a yes, and quotes it on the card', async (_how, here, said) => {
     const chat = await given([['add split', here]]), { b, ids: [id = ''], stop } = chat;
     const kill = vi.spyOn(b.tasks, 'kill').mockReturnValue(ok('stopped')), quoted = `Take back your line “add split”? #${id} stops.`;
     const { cards, told } = await undone(chat);
     expect(cards).toEqual([quoted, quoted]);
-    expect(told).toEqual([expect.stringContaining(`nothing was undone, the answer was no: ${said}${id} stops`), expect.stringContaining(`undone: ${said}${id} stops`)]);
+    // Asked, the confirm's promise; after the yes, what came of it.
+    expect(told).toEqual([expect.stringContaining(`nothing was undone, the answer was no: ${said}: #${id} stops`), expect.stringContaining(`undone: ${said} · #${id} stopped`)]);
     expect([told.map((text) => text.includes('add split')), kill.mock.calls.map(([task]) => task)]).toEqual([[here, here], [id]]);
     await stop();
   });

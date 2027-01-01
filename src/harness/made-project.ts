@@ -14,6 +14,7 @@ import { plainly } from '../core/sentences.js';
 import type { Store } from '../memory/store.js';
 import { copiedInto, emptied } from './copied-in.js';
 import { droppedIn, type Named } from './dropped.js';
+import { lineUndone } from '../memory/line-log.js';
 import type { Inspection } from './inspect.js';
 import type { Asked, Birth, OfferDeps, Raised } from './offer-init.js';
 import { freeFolder, freeName, inProject, namedDrops, placedIn, roomFor, secretLine, sizeAsk, sizeOf, whatOf, withMore, type Placed } from './project-files.js';
@@ -52,16 +53,16 @@ const newestThere = async (births: ReturnType<typeof birthsOf>): Promise<string 
   return null;
 };
 
-/** **A line you took back with `^Z`** (`line.undone`): nothing more is filed under it, as its undo spends the whole line. */
-export const lineUndone = (store: Pick<Store, 'recent'>, line: string): boolean =>
-  linesUndone(store).some((e) => e.line === line);
-
 /** **The project a line made already, by the line's key** (cards2-4): every call of one line files in one project, the
  *  calls of a later round too, long after the first one's answer. Never one taken back — the line undone (`line.undone`),
  *  or its folder gone, given back after a stop (`delegated.ts filedThere`): the call makes a project anew. */
-export const lineMade = async (store: Pick<Store, 'recent'>, line: string): Promise<string | null> => {
-  if (lineUndone(store, line)) return null;
-  return newestThere(birthsOf(store).filter((e) => e.made?.key === line));
+export const lineMade = async (store: Pick<Store, 'recent'>, line: string): Promise<Result<string | null, string>> => {
+  const undone = lineUndone(store, line);
+  if (!undone.ok || undone.value) return undone.ok ? ok(null) : undone;
+  // Read by the line's key, however old the birth: only births are walked for it, never the whole log.
+  const births = store.recent(['repo.initialised'], Number.MAX_SAFE_INTEGER, undefined, { line });
+  if (!births.ok) return err(births.error.message);
+  return ok(await newestThere(births.value.filter((e) => e.type === 'repo.initialised').filter((e) => e.made?.key === line)));
 };
 
 /** **Whether Briefy made this repo**: a project of its own, or a folder whose safety net it set up — a birth Briefy ran
@@ -190,8 +191,10 @@ export const createMade = (d: MadeDeps): Made => {
    *  turn that asked, as a stop in the middle left half a project nobody heard of (the read of the drop build's third
    *  round); the filing takes it back where it was stopped before it filed (`delegated.ts filedThere`). */
   const started = async (cwd: string, by: Asked): Promise<Result<Raised, string>> => {
-    const before = by.line === undefined ? null : ((await d.lineMade?.(by.line)) ?? null);
-    if (before !== null) return settledNow(again(before, by));
+    const made = by.line === undefined ? ok(null) : ((await d.lineMade?.(by.line)) ?? ok(null));
+    // Unread is not "none": a second project for one line is what reading it prevents.
+    if (!made.ok) return err(`nothing was made: which project this line made could not be read (${made.error})`);
+    if (made.value !== null) return settledNow(again(made.value, by));
     const want = await wantedFor(cwd, by);
     if (!want.ok) return want;
     if (!(await bigEnough(want.value))) return err(NOT_COPIED_BIG);

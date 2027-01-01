@@ -17,7 +17,8 @@ import { basename } from 'node:path';
 import type { Asker } from './ask.js';
 import type { MadeAt, Offer } from './offer-init.js';
 import { takenInto, type Copy } from './project-files.js';
-import { briefyMade, lineUndone, madeNamed, madeNames } from './made-project.js';
+import { briefyMade, madeNamed, madeNames } from './made-project.js';
+import { takenBack } from '../memory/line-log.js';
 import { finderWords, newProjectName } from '../core/project-place.js';
 import { repoKey } from '../core/same-path.js';
 import { inForce } from './shadow.js';
@@ -149,8 +150,6 @@ const contracted = async (o: Filing, taskId: string): Promise<Result<Fork['start
 /** The folder became a repo under this filing — the card answered yes, born unasked at full-auto, or found born (the
  *  offer's `''`, T32) — and what its birth said, which goes after the ack of the line filed again on it. */
 type Born = { readonly born: string };
-/** What a filing under a line already taken back with `^Z` answers: nothing filed. */
-const TAKEN_BACK = 'nothing was filed: the person took this line back with ^Z, so its work is stopped. Say so; do not call delegate again for this line';
 /** Said where no door files again (`moved` absent): the birth, and that the line has to be sent once more. */
 const SEND_AGAIN = 'this folder is a repo now — send the line again to file it there';
 
@@ -410,8 +409,7 @@ const written = (o: Filing, r: Read): Written => {
 export const delegated = async (o: Filing, input: string, said: Said): Promise<string> => {
   // **A line taken back stays taken back** (the review of 2026-11-30): its undo spends the whole line (`core/undo.ts`), so a
   // task its turn filed after it could never be taken back by `^Z`. Nothing more is filed under it, and the chat is told.
-  if (said.line !== undefined && lineUndone(o.store, said.line.id)) return TAKEN_BACK;
-  const there = await namedProject(o, input, said);
+  const there = takenBack(o.store, said.line?.id) ?? await namedProject(o, input, said);
   if (there !== null) return there;
   const read = readFor(o, input, said);
   // A folder that is no repo is its own line: a card in one never holds another folder's filing.

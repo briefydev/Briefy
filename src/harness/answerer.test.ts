@@ -5,7 +5,7 @@
 // answer and its record, the card before the default, the digest's one line, and `^Z`.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORKER } from '../core/budgets.js';
-import { type Stamped } from '../core/events.js';
+import { type EventBus, type Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { lastUndo } from '../core/undo.js';
 import { REVERSE_MS, reverseDecision, SAFEST, SUPERVISED, SUPERVISOR } from './answerer.js';
@@ -41,7 +41,8 @@ type Room = {
   readonly from: () => readonly string[];
   readonly made: () => readonly Extract<Stamped, { readonly type: 'decision.made' }>[];
   readonly told: readonly { readonly taskId: string; readonly text: string; readonly by: 'briefy' }[];
-  readonly reverse: (now?: number) => Result<string, string>;
+  readonly reverse: (now?: number, question?: string) => Result<string, string>;
+  readonly bus: EventBus;
 };
 
 /** The answerer over one store with the real supervisor, Briefy's rule. */
@@ -75,7 +76,8 @@ const room = (o: { readonly taskless?: boolean; readonly dial?: Profile } = {}):
     digest: () => digestLines(h.seen),
     from: () => h.seen.flatMap((e) => (e.type === 'task.answered' ? [e.from] : [])),
     made: () => h.seen.flatMap((e) => (e.type === 'decision.made' ? [e] : [])),
-    reverse: (now = NOW) => reverseDecision({ tail: h.seen, taskId: task, now, bus: h.bus, tell }),
+    reverse: (now = NOW, question?: string) => reverseDecision({ tail: h.seen, taskId: task, now, bus: h.bus, tell, ...(question === undefined ? {} : { question }) }),
+    bus: h.bus,
   };
 };
 
@@ -309,5 +311,61 @@ describe('^Z takes the answer back, end to end', () => {
   it('refuses when there is no decision to withdraw at all', () => {
     const done = room().reverse();
     expect(done.ok ? '' : done.error).toContain('nothing briefy decided');
+  });
+});
+
+describe('a withdrawal spends its question', () => {
+  const OTHER = 'should the upload resume from the last chunk?';
+  /** The questions withdrawn, in order. */
+  const withdrawals = (r: Room): readonly string[] => r.seen.flatMap((e) => (e.type === 'decision.reversed' ? [e.question] : []));
+  /** A full-auto room whose worker asked `questions`, each decided by the rule at once. */
+  const decided = async (...questions: readonly string[]): Promise<Room> => {
+    const r = room({ dial: 'full-auto' });
+    for (const question of questions) await r.ask(question);
+    return r;
+  };
+
+  /** A room whose one decision was withdrawn. */
+  const withdrawnOnce = async (): Promise<Room> => {
+    const r = await decided(QUESTION);
+    expect(r.reverse().ok).toBe(true);
+    return r;
+  };
+
+  it('tells the worker once, and ^Z goes on past it', async () => {
+    const r = await withdrawnOnce();
+    const told = r.told.length, again = r.reverse();
+    expect([again.ok ? '' : again.error, r.told.length, withdrawals(r)]).toEqual(['briefy\'s answer to #1 was already withdrawn: the question is yours', told, [QUESTION]]);
+    expect(lastUndo(r.seen)).not.toMatchObject({ method: 'decision.reverse' });
+  });
+
+  it('takes back the newest answer standing where an older one was withdrawn', async () => {
+    const r = await decided(QUESTION, OTHER);
+    expect(r.reverse(NOW, QUESTION).ok).toBe(true);
+    expect(r.reverse().ok).toBe(true);
+    expect([withdrawals(r), r.reverse().ok]).toEqual([[QUESTION, OTHER], false]);
+  });
+
+  it('leaves the older answer standing where the newer was withdrawn, and ^Z offers it next', async () => {
+    const r = await decided(QUESTION, OTHER);
+    expect(r.reverse().ok).toBe(true);
+    expect(lastUndo(r.seen)).toMatchObject({ kind: 'call', method: 'decision.reverse', params: { taskId: '1' } });
+    expect(r.reverse().ok).toBe(true);
+    expect(withdrawals(r)).toEqual([OTHER, QUESTION]);
+  });
+
+  it('opens a question decided again after its withdrawal', async () => {
+    const r = await withdrawnOnce();
+    await r.ask(QUESTION);
+    expect(lastUndo(r.seen)).toMatchObject({ kind: 'call', method: 'decision.reverse', params: { taskId: '1' } });
+    expect([r.reverse().ok, withdrawals(r)]).toEqual([true, [QUESTION, QUESTION]]);
+  });
+
+  it.each([['throws', () => { throw new Error('disk full'); }], ['is closed', () => null]])('says a withdrawal told but not written, where the store %s, and writes nothing', async (_how, write) => {
+    const r = await decided(QUESTION);
+    const emit = r.bus.emit.bind(r.bus), told = r.told.length;
+    vi.spyOn(r.bus, 'emit').mockImplementation((e, o) => (e.type === 'decision.reversed' ? write() : emit(e, o)));
+    const done = r.reverse();
+    expect([done.ok ? '' : done.error, r.told.length - told, withdrawals(r)]).toEqual([`#1 was told “${SUPERVISED.text}” no longer stands, but the withdrawal could not be written: ^Z may offer it again`, 1, []]);
   });
 });

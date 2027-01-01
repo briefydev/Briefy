@@ -11,13 +11,18 @@ import { DEFAULT_CONFIG } from '../core/config.js';
 import { INIT } from '../core/budgets.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { hashOf } from '../core/prefix.js';
-import { ok, orError, type Result } from '../core/result.js';
+import { err, ok, orError, type Result } from '../core/result.js';
 import { repoKey } from '../core/same-path.js';
 import { createAsker, WITHDRAWN } from './ask.js';
 import { carriedFrom, liveConfig } from './choices.js';
 import { ANSWERED_THIS_TURN, createOffer, createPrepare, heldOffer, OFF, settled, type OfferDeps } from './offer-init.js';
 import { secretLine } from './project-files.js';
 import { lineMade } from './made-project.js';
+import { lineUndone, takenBack } from '../memory/line-log.js';
+import { seedStore } from '../memory/fixture.js';
+
+/** Births after a line's own: past the newest two hundred a read of births used to keep. */
+const BIRTHS_AFTER = 250;
 import { recording } from './fixture.js';
 import { repoInside } from '../workers/fixture.js';
 import { plainFolder } from './task-fixture.js';
@@ -700,7 +705,7 @@ describe('work asked for where no project lives', () => {
     const at = place();
     const told: string[] = [];
     const births: { seen: readonly Stamped[] } = { seen: [] };
-    const lineMade = (key: string): Promise<string | null> => Promise.resolve(births.seen.flatMap((e) => (e.type === 'repo.initialised' && e.made?.key === key ? [e.folder] : []))[0] ?? null);
+    const lineMade = (key: string): Promise<Result<string | null, string>> => Promise.resolve(ok(births.seen.flatMap((e) => (e.type === 'repo.initialised' && e.made?.key === key ? [e.folder] : []))[0] ?? null));
     const { offer, seen } = withAnswer(null, { home: at, lineMade });
     births.seen = seen;
     const call = (line: string): Promise<Result<string, string>> => settled((f) => offer(f, { nobody: true, words: [LINE], name: 'Spring Sale', line, made: (m) => { told.push(m.folder); } }), at);
@@ -716,8 +721,18 @@ describe('work asked for where no project lives', () => {
     const at = place();
     const kept = mkdtempSync(join(at, 'kept-'));
     const birth = (folder: string, key: string, seq: number): Stamped => ({ type: 'repo.initialised', folder, files: 1, ignored: false, how: 'card', made: { place: basename(folder), line: LINE, asked: 'h', key }, seq, at: seq });
-    const log: Stamped[] = [birth(kept, 'r1:t1', 1), birth(join(at, 'given back'), 'r1:t2', 2), birth(kept, 'r1:t3', 3), { type: 'line.undone', line: 'r1:t3', tasks: [], seq: 4, at: 4 }];
-    const store = { recent: (types: readonly string[]) => ok(log.filter((e) => types.includes(e.type))) };
-    expect(await Promise.all(['r1:t1', 'r1:t2', 'r1:t3'].map((line) => lineMade(store, line)))).toEqual([kept, null, null]);
+    // Each line is read by its key, however many births came after it: more than any newest-so-many read keeps.
+    const undoneAt = (line: string, seq: number): Stamped => ({ type: 'line.undone', line, tasks: [], seq, at: seq });
+    const later = Array.from({ length: BIRTHS_AFTER }, (_, i) => birth(join(at, `later ${String(i)}`), `r2:t${String(i)}`, i + 5));
+    const store = seedStore([]);
+    for (const e of [birth(kept, 'r1:t1', 1), birth(join(at, 'given back'), 'r1:t2', 2), birth(kept, 'r1:t3', 3), undoneAt('r1:t3', 4), ...later]) store.appendEvent(e);
+    expect(await Promise.all(['r1:t1', 'r1:t2', 'r1:t3'].map((line) => lineMade(store, line)))).toEqual([ok(kept), ok(null), ok(null)]);
+    expect(['r1:t1', 'r1:t3'].map((line) => lineUndone(store, line))).toEqual([ok(false), ok(true)]);
+    store.close();
+  });
+
+  it('says a line it could not read, never taken for a line with no project or not taken back', async () => {
+    const unread = { recent: () => err(new Error('disk I/O error')) };
+    expect([await lineMade(unread, 'r1:t1'), takenBack(unread, 'r1:t1')]).toEqual([err('disk I/O error'), 'nothing was filed: whether the person took this line back could not be read (disk I/O error). Say so; do not call delegate again for this line now']);
   });
 });

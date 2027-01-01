@@ -186,7 +186,7 @@ const eventSchema = z.discriminatedUnion('type', [
    *  behind an unknown, and what the judge's call `spent` where its CLI said. */
   z.object({ type: z.literal('chat.judged'), turnId: z.string(), line: z.string(), command: z.string(), door: wireEnum(['sealed', 'cli']), verdict: wireEnum(['ordinary', 'sensitive', 'unknown']), why: z.string(), ran: z.boolean(), error: z.string().optional(), spent: usage.extend({ ms: z.number() }).optional() }),
   /** `^Z` took a line back (`core/undo.ts`): its tasks stopped. Spends the line and those stops, so no later `^Z` restarts them. */
-  z.object({ type: z.literal('line.undone'), line: z.string(), tasks: z.array(z.string()), /** A folder whose safety net it took back: its next birth asks again (cards2-10). */ folder: z.string().optional() }),
+  z.object({ type: z.literal('line.undone'), line: z.string(), tasks: z.array(z.string()), /** A folder whose safety net it took back: its next birth asks again (cards2-10). */ folder: z.string().optional(), /** Tasks whose stop was refused and that still run: the line is not spent, and nothing they work in was taken back. */ left: z.array(z.string()).optional() }),
   /** **The folder's conversation starts again here** (task row 104): `/clear`, or the folder leaving the sidebar. Its
    *  own seq is where the transcript, the front's recap and the guess at your next line read from; nothing before it
    *  is deleted. Stamped with the folder whose chat it is, wherever the line that caused it was typed. */
