@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { err, ok } from '../core/result.js';
 import { branchedRepo, BRANCHED, commitFiles, fixtureRepo, gitSync, headSha, until } from '../workers/fixture.js';
 import type { Arbiter } from './arbiter.js';
-import { bootHarness, filedTask, judgeSaying, markCutOff, recordedHarness, reportJson, settled } from './fixture.js';
+import { bootHarness, filedTask, judgeSaying, markCutOff, markRemoved, recordedHarness, reportJson, settled } from './fixture.js';
 import { fakeDone, fakeWorkerDone } from './completion-fixture.js';
 import { dismissFinding } from './dismiss.js';
 import { findingsOf, foundLines, reviewOnRecord, reviewRead } from './findings.js';
@@ -513,12 +513,15 @@ describe('a correction on the default loop goes back into the writer’s session
     } finally { r.loop.stop(); r.h.store.close(); }
   });
 
+  // Work the user took off the board while its review was out is held the same way: no fix round is theirs unasked.
   it.each([
-    [true, null, [0, 0, 0]], [true, 'its checkout is gone', [0, 0, 0]], [false, null, [1, 1, 0]], [false, 'its checkout is gone', [0, 0, 1]],
-  ] as const)('a review out when the phone that started the work is cut off keeps its must-fix as notes, and nothing takes them up (cut off: %s, refusal: %s)', async (cut, refusal, taken) => {
-    const h = recordedHarness(), { id, start } = reviewedWriter(h, tip, findings), runner = sessionRunner(refusal);
+    ['cut', null, [0, 0, 0]], ['cut', 'its checkout is gone', [0, 0, 0]], ['removed', null, [0, 0, 0]], [null, null, [1, 1, 0]], [null, 'its checkout is gone', [0, 0, 1]],
+  ] as const)('a review out when the phone that started the work is cut off keeps its must-fix as notes, and nothing takes them up (held: %s, refusal: %s)', async (held, refusal, taken) => {
+    const h = recordedHarness(), { id, start } = reviewedWriter(h, tip, findings), runner = sessionRunner(refusal), cut = held !== null;
+    const words = held === 'removed' ? `you removed it from the board — /merge ${id} lands it` : 'a phone that was cut off started it';
     const cutting = vi.fn<StartTask>().mockImplementation((...args) => {
-      if (cut) markCutOff(h.store, id);
+      if (held === 'cut') markCutOff(h.store, id);
+      if (held === 'removed') markRemoved(h.store, id);
       start(...args);
     });
     const loop = highLoop(h, { runner, start: cutting, reviewerFor: () => 'reviewer:model-b' });
@@ -527,7 +530,7 @@ describe('a correction on the default loop goes back into the writer’s session
       await vi.waitFor(() => { expect([verdictsOf(h).length, runner.tell.mock.calls.length, runner.resume.mock.calls.length, fixesOf(h.store, id).length]).toEqual([1, ...taken]); }, { timeout: 10_000 });
       await settled();
       expect([runner.resume.mock.calls.length + fixesOf(h.store, id).length, cutting.mock.calls.filter((c) => c[2] === 'review').length]).toEqual([cut ? 0 : 1, 1]);
-      const notes = findingsOf(h.store, id).filter((f) => f.claim.includes('its fix round could not start: a phone that was cut off started it'));
+      const notes = findingsOf(h.store, id).filter((f) => f.claim.includes(`its fix round could not start: ${words}`));
       expect([notes.length, taskIn(h.store, id)?.review?.blocking]).toEqual(cut ? [2, 0] : [0, 2]);
     } finally { loop.stop(); h.store.close(); }
   });

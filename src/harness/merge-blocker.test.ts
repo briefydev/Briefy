@@ -10,7 +10,7 @@ import { createAsker } from './ask.js';
 import { createBus } from '../core/events.js';
 import { fixLineOf } from './fix-line.js';
 import { dialStill, stillClear, type MergeBy } from './merge-wait.js';
-import { keptLine, markCutOff } from './fixture.js';
+import { keptLine, markCutOff, markRemoved } from './fixture.js';
 import { shortHash } from './identity.js';
 import type { Result } from '../core/result.js';
 import { clearCarried, mergeTask, revertMerge } from './results.js';
@@ -293,13 +293,38 @@ describe('the decision is read again before the branch moves (S117)', () => {
   });
 });
 
+/** What an automatic merge of `id` answers. */
+const unasked = async (r: Ready, id: string): Promise<string> => {
+  const said = await mergeTask({ store: r.store, bus: createBus() }, r.repo, id, { auto: true });
+  return said.ok ? 'landed' : said.error;
+};
+
+describe('work the user took off the board', () => {
+  it('is not landed unasked, and lands on /merge', async () => {
+    const r = await readyTask();
+    markRemoved(r.store, r.id);
+    const held = await unasked(r, r.id), landedUnasked = existsSync(join(r.repo, 'WORK.md'));
+    expect([held, landedUnasked, (await merging(r, r.id)).landed]).toEqual([`task #${r.id} did not merge: you removed it from the board — /merge ${r.id} lands it`, false, true]);
+  });
+
+  it('is landed unasked again once it is back on the board, and never for a sweep of Briefy’s', async () => {
+    const back = await readyTask(), swept = await readyTask();
+    markRemoved(back.store, back.id);
+    back.store.updateTask(back.id, { dismissedAt: 0 });
+    markRemoved(swept.store, swept.id, 'sweep');
+    expect([await unasked(back, back.id), await unasked(swept, swept.id)]).toEqual(['landed', 'landed']);
+  });
+
+  // A removal holds the row alone: a fix tidied off the board never holds the task it answers.
+  it('does not hold what carries it', async () => {
+    const plain = await fixedOnce(), tidied = await fixedOnce();
+    markRemoved(tidied.r.store, tidied.first);
+    expect(await unasked(tidied.r, tidied.r.id)).toBe(await unasked(plain.r, plain.r.id));
+  });
+});
+
 describe('work of a phone that was cut off', () => {
   const words = (id: string): string => `a phone that was cut off started it: /merge ${id} lands it, /pr ${id} opens a pull request`;
-  /** What an automatic merge of `id` answers. */
-  const unasked = async (r: Ready, id: string): Promise<string> => {
-    const said = await mergeTask({ store: r.store, bus: createBus() }, r.repo, id, { auto: true });
-    return said.ok ? 'landed' : said.error;
-  };
 
   it('is not landed unasked, though it finishes after the cut, and lands on /merge', async () => {
     const r = await readyTask();

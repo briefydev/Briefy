@@ -26,6 +26,7 @@ import { shortHash } from './identity.js';
 import { unreadSaid } from './reviewed.js';
 import type { Profile } from '../core/profile.js'; import type { Off } from '../core/cut-off.js';
 import { cutHeld } from '../memory/phone-cut.js';
+import { removedHolds } from '../memory/removed.js';
 
 type Unfinished = { readonly id: string; readonly kind: 'task' | 'goal'; readonly state: string; readonly report: string | null };
 type MergeRow = Unfinished & { readonly summary: string; readonly goalId?: string | null };
@@ -108,6 +109,8 @@ export const takenBack = (store: Pick<Store, 'tasks' | 'task' | 'events'>, id: s
 };
 /** Why work a cut-off phone started, or that carries some, is not landed or published unasked (`cutHeld`). */
 export const cutHolds = (store: Parameters<typeof cutHeld>[0] & Pick<Store, 'tasks' | 'task'>, id: string): string | null => cutHeld(store, id, [taskIn(store, id)?.goalId ?? id, ...carriedBy(store, id).map((r) => r.id)]);
+/** Why work is not landed, published or fixed unasked: its own removal, else a cut-off phone (`cutHolds`). */
+export const unaskedHolds = (store: Parameters<typeof cutHolds>[0], id: string): string | null => removedHolds(store, id) ?? cutHolds(store, id);
 /** Whether that holds `id` back, said where it does. */
 export const cutHeldSaid = (store: Parameters<typeof cutHolds>[0], id: string, say: (id: string, why: string) => void): boolean => {
   const why = cutHolds(store, id);
@@ -119,7 +122,7 @@ export const mergeHeld = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'find
   const held = mergeWait(store, row, by);
   if (held !== null || by.auto !== true) return held;
   const undone = takenBack(store, row.id);
-  const cut = cutHolds(store, row.id);
+  const cut = unaskedHolds(store, row.id);
   if (undone === null && cut !== null) return `${label(row)} did not merge: ${cut}`;
   return undone === null ? steeredSince(store, row) : `${label(row)} did not merge: ${undone} — /merge ${row.id} lands it again`;
 };
@@ -308,5 +311,5 @@ export const stillClear = (store: Parameters<typeof cutHolds>[0], row: { readonl
     const whose = on === row.id ? 'it' : `task #${on ?? ''}, which it carries,`;
     return blockerOf(store, row, { reviewing, owner: reads.auto !== true }) ?? (on === undefined ? await tipMoved(row, reads.tip, made) : `a review of ${whose} found a must-fix while it was checked — /review ${on} reads it, and /merge ${row.id} asks again`);
   };
-  return async (made) => (await held(made)) ?? (reads.auto === true ? cutHolds(store, row.id) : null);
+  return async (made) => (await held(made)) ?? (reads.auto === true ? unaskedHolds(store, row.id) : null);
 };

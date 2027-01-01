@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { commitAll, tempRepo } from '../workers/fixture.js';
 import { declarationText } from './checks.js';
-import { bootHarness, goalRunnerOn, markCutOff, recording, reportDone, settled } from './fixture.js';
+import { bootHarness, goalRunnerOn, markCutOff, markRemoved, recording, reportDone, settled } from './fixture.js';
 import { elsewhereOf, landElsewhere, landWhere, type Landing } from './merge-into.js';
 import { git, mergeTask } from './results.js';
 import { board, git as sh, readyTask, type Ready } from './task-fixture.js';
@@ -564,11 +564,18 @@ describe('the merge queue (root-fix step 1)', () => {
     expect(await sentBack()).toMatch(/Briefy resumes it with the queue's red lines/u);
     const out = deps.seen.findLast((e) => e.type === 'task.alert' && e.kind === 'queue-out');
     expect(out?.type === 'task.alert' ? out.why : '').toContain('AssertionError: expected 2 to be 3');
-    // Work a cut-off phone started stays done, for the user, whatever the runner noted.
-    await mergeTask(deps, r.repo, r.id);
-    writeFileSync(join(state, 'queue'), `2026-10-27 13:52 out ${ref} ${onOrigin(r.repo, ref).slice(0, 8)} main's full run went red with it: src/a.test.ts (${log})\n`);
-    markCutOff(r.store, r.id);
-    expect(await sentBack()).toContain(`it stays done; /merge ${r.id} queues it again, and scripts/gate.sh status says what failed`);
-    expect(deps.seen.findLast((e) => e.type === 'task.alert' && e.kind === 'queue-out')).not.toHaveProperty('why');
+    // Queued again by the user, then held by `mark` before the runner sends it back: it stays done, whatever the runner noted.
+    const staysDone = async (at: string, mark: (store: typeof r.store, id: string) => void): Promise<void> => {
+      await mergeTask(deps, r.repo, r.id);
+      writeFileSync(join(state, 'queue'), `2026-10-27 ${at} out ${ref} ${onOrigin(r.repo, ref).slice(0, 8)} main's full run went red with it: src/a.test.ts (${log})\n`);
+      mark(r.store, r.id);
+      expect(await sentBack()).toContain(`it stays done; /merge ${r.id} queues it again, and scripts/gate.sh status says what failed`);
+      expect(deps.seen.findLast((e) => e.type === 'task.alert' && e.kind === 'queue-out')).not.toHaveProperty('why');
+    };
+    // Work the user took off the board; back on the board, it is as before.
+    await staysDone('13:22', markRemoved);
+    r.store.updateTask(r.id, { dismissedAt: 0 });
+    // Work a cut-off phone started.
+    await staysDone('13:52', markCutOff);
   });
 });

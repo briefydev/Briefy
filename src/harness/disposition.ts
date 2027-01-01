@@ -36,6 +36,7 @@ import { queueOf } from './merge-queue.js';
 import { timedOutOnly } from './verify-scope.js';
 import { unreadSaid } from './reviewed.js';
 import { cutHeldSaid, dialStill, roundOf, roundOver, retryOver, type AutoMerge } from './merge-wait.js';
+import { removedHolds } from '../memory/removed.js';
 import { watchClean } from './merge-card.js';
 import { heldInShadow } from './shadow.js';
 import { isGoalId } from '../core/goal.js';
@@ -249,8 +250,8 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     o.store.updateTask(taskId, { lastAction: said });
     o.bus.emit({ type: 'task.alert', taskId, kind, detail: said });
   };
-  const held = (taskId: string, why: string): void => { say(taskId, `not taken — ${why}`); };
-  const heldOnce = (taskId: string, why: string): void => { const row = taskIn(o.store, taskId); if (row?.lastAction !== `not taken — ${why}` && why !== partOf(row?.goalId ?? '')) held(taskId, why); };
+  const held = (taskId: string, why: string, kind?: 'shadow-held'): void => { say(taskId, `not taken — ${why}`, kind); };
+  const heldOnce = (taskId: string, why: string, kind?: 'shadow-held'): void => { const row = taskIn(o.store, taskId); if (row?.lastAction !== `not taken — ${why}` && why !== partOf(row?.goalId ?? '')) held(taskId, why, kind); };
   /** The closing word, said once, at the moment nothing more will happen to this task (row 5) — not again at a restart. */
   const stands = (of: TaskRow, fix: TaskRow | null, unread: Unread | null = null): void => {
     const line = standsAt(of, fix, blockingIn(findingsOf(o.store, of.id)).length, unread);
@@ -300,6 +301,9 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
    *  a refusal or a throw there is a hold with the mechanic's own words on the row, never a crash and never a silent nothing. */
   const taken = async (taskId: string, note?: string): Promise<void> => {
     if (await unchangedConflict(taskId) || taskIn(o.store, taskId)?.state === 'merged') return;
+    // The user took it off the board: said once on its row alone, since it is no news to them.
+    const removed = removedHolds(o.store, taskId);
+    if (removed !== null) { heldOnce(taskId, removed, 'shadow-held'); return; }
     if (cutHeldSaid(o.store, taskId, heldOnce)) return;
     const merged = await tryCatch(() => merge(taskId, { dial: dialStill(o.profile, taskId), ...(note === undefined ? {} : { note }) })), refused = merged.ok ? merged.value : err(merged.error.message);
     if (!refused.ok) held(taskId, refused.error);

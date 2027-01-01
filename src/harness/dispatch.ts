@@ -15,6 +15,7 @@ import { alwaysWord, atPlan, calledAs, shownOn, type Permission, type Tool, type
 import { nobodyAskedFor } from './never.js';
 import { cardRefused, KILLED_BY_YOU } from '../core/words.js'; import { heldByUser, heldSaid } from '../memory/held.js';
 import { cutHolds } from './merge-wait.js';
+import { removedHolds } from '../memory/removed.js';
 import { startupFailed } from './silence.js';
 import { fullAutoOn } from './shadow.js';
 
@@ -100,6 +101,7 @@ export const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Prom
 const recovering = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision | null> => {
   const taskId = ctx.turnKind === 'event' ? (tool.recoversOf?.(input) ?? null) : null;
   if (taskId === null) return null;
+  if (removedHolds(ctx.store, taskId) !== null) return { refused: `#${taskId} was taken off the board by the user: starting it again would put it back unasked. Report it and name /resume ${taskId}.` };
   if (cutHolds(ctx.store, taskId) !== null) return { refused: `#${taskId} was started by a phone that is cut off: resuming it is the user's to ask for. Report it and name /resume ${taskId}.` };
   return heldByUser(ctx.store, taskId) !== null ? 'allow' : notToRecover(taskId, failuresOf(ctx, taskId)) ?? (nobodyTyped(ctx) ? carded(tool, input, ctx) : 'allow');
 };

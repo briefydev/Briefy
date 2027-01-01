@@ -11,7 +11,7 @@ import { goalIn, taskIn, taskRows, type Store } from '../memory/store.js';
 import type { TaskPatch } from '../memory/store-tasks.js';
 import { DECLARATION, declarationText } from './checks.js';
 import { createDisposition, disposeOf, unfinishedOf, type DispositionInput, type DispositionOptions } from './disposition.js';
-import { filedTask, freshStore, markCutOff, recordedHarness, recording, settled } from './fixture.js';
+import { filedTask, freshStore, markCutOff, markRemoved, recordedHarness, recording, settled } from './fixture.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import type { Profile } from './modes.js';
 import * as checks from './checks.js';
@@ -282,6 +282,21 @@ describe('what a restart picks up again', () => {
       vi.restoreAllMocks();
       store.close();
     }
+  });
+  // The user took it off the board: nothing lands it unasked, and the row alone says so, once, as no news.
+  it.each(['at a restart', 'when a review ends after the removal'])('takes nothing the user removed from the board, said once on its row: %s', async (when) => {
+    const { store, cwd, id } = await finishedAt(), merge = vi.fn(() => Promise.resolve(ok('merged'))), kinds: string[] = [];
+    markRemoved(store, id);
+    const line = `not taken — you removed it from the board — /merge ${id} lands it`;
+    const beside = (bus: EventBus): { readonly stop: () => void } => {
+      const stop = bus.subscribe((e) => { if (e.type === 'task.alert' && (e.kind === 'no-take' || e.kind === 'shadow-held')) kinds.push(e.kind); });
+      if (when !== 'at a restart') bus.emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [] });
+      return { stop };
+    };
+    try {
+      await booted(store, cwd, { merge, beside, quiet: async () => { await vi.waitFor(() => { expect(taskIn(store, id)?.lastAction).toBe(line); }); await settled(); } });
+      expect([merge.mock.calls.length, kinds]).toEqual([0, ['shadow-held']]);
+    } finally { vi.restoreAllMocks(); store.close(); }
   });
   it('says nothing of a review that ends after its task was stopped, and leaves the row its reason', async () => {
     const { store, cwd, id } = await finishedAt(), why = 'stopped by Briefy: its work landed without it';

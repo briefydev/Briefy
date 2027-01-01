@@ -15,7 +15,7 @@ import { AGAIN_MS } from '../workers/kept-install.js';
 import type { PrPatch } from '../memory/store-prs.js';
 import type { PrRow } from '../memory/store.js';
 import { mayBriefy, type OwnDeps } from './own-delivery.js';
-import { cutHolds } from './merge-wait.js';
+import { unaskedHolds } from './merge-wait.js';
 
 /** A yes to a merge that is read again just before it is sent. */
 type OwnPermission = { readonly current: () => Result<void, string> };
@@ -200,7 +200,7 @@ const ready = async (d: Watching, pr: PrRow, view: PrView): Promise<boolean> => 
   }
   if (!(await mergeApproved(d, pr, { automatic, view, by: who }))) return true;
   const by: Pick<OwnDeps, 'unattended'> = automatic ? { unattended: true } : {};
-  const mayMerge = (): Result<void, string> => unlessWhy(automatic ? cutHolds(d.store, pr.workId) : null, () => mayBriefy(by, 'merge'));
+  const mayMerge = (): Result<void, string> => unlessWhy(automatic ? unaskedHolds(d.store, pr.workId) : null, () => mayBriefy(by, 'merge'));
   const allowed = mayMerge();
   if (!allowed.ok) {
     sayPr(d, pr.workId, `${n(pr)} ${standing(view)} — not merged: ${allowed.error} · ${pr.url}`);

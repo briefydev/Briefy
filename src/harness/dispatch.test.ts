@@ -19,7 +19,7 @@ import { git } from '../tools/git.js';
 import { cancellationSignal } from '../core/abort.js';
 import { err, ok } from '../core/result.js';
 import { createAsker } from './ask.js';
-import { markCutOff } from './fixture.js';
+import { markCutOff, markRemoved } from './fixture.js';
 import { managedDoor } from './front-session.js';
 import type { Gh } from './gh.js';
 import { publishRepo } from './publish-repo.js';
@@ -322,6 +322,12 @@ describe('askingPermits', () => {
       stopped.ctx.store.updateTask('166', { stopRevision: 1, stopReason: 'stopped from the board' });
       // A stop on the row is the user's to lift on their own card, at the admission: dispatch raises no y/n of its own.
       expect([await askingPermits(act, resume, stopped.ctx), stopped.asked]).toEqual(['allow', []]);
+      // Work the user took off the board: a start puts it back, so nobody's turn starts it; a line the user typed does.
+      const gone = woken('full-auto', LIVE);
+      gone.ctx.store.ensureTask('166', 'b', '');
+      markRemoved(gone.ctx.store, '166');
+      expect(refusal(await askingPermits(act, resume, gone.ctx))).toBe('#166 was taken off the board by the user: starting it again would put it back unasked. Report it and name /resume 166.');
+      expect(await askingPermits(act, resume, { ...gone.ctx, turnKind: 'chat' })).toBe('allow');
       const silent = woken('full-auto', LIVE);
       const quiet = 'worker produced no events in 300s; cause unknown; startup recovery stopped after two silent attempts';
       // A start that stayed silent leaves its task paused: each counts, so nobody's turn starts one for ever.

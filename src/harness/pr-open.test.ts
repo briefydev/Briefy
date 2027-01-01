@@ -9,7 +9,7 @@ import { answering, bareOrigin, branchOf, commitMore, git, readyTask, type Ready
 import { PR_DROPPED, prTask, rearmWaitingPrs, sayPr } from './pr-open.js';
 import { PR_WAITS } from './pr-offline.js';
 import { tempDir, until } from '../workers/fixture.js';
-import { freshStore, markCutOff } from './fixture.js';
+import { freshStore, markCutOff, markRemoved } from './fixture.js';
 import { openDb } from '../memory/db.js';
 import { taskIn } from '../memory/store.js';
 import type { Gh } from './gh.js';
@@ -474,11 +474,14 @@ describe('/pr', () => {
     expect(calls.filter((c) => c[1] === 'create')).toHaveLength(adopt ? 0 : 1);
   });
 
-  it('leaves a network wait of a cut-off phone’s at boot, says so, and opens it on the user’s /pr', async () => {
+  it.each([
+    ['a cut-off phone’s', markCutOff, 'a phone that was cut off started it'],
+    ['work the user took off the board', markRemoved, 'you removed it from the board'],
+  ] as const)('leaves a network wait of %s at boot, says so, and opens it on the user’s /pr', async (_whose, mark, words) => {
     const { r, d, calls } = await waitedAtBoot('[]'), said = (): string => { const row = r.store.task(r.id); return row.ok ? row.value?.lastAction ?? '' : ''; };
-    markCutOff(r.store, r.id);
+    mark(r.store, r.id);
     expect(rearmWaitingPrs(d, r.repo, { dial: 'full-auto' })).toEqual([r.id]);
-    expect(await until(() => said().includes('a phone that was cut off started it'), WAIT_MS)).toBe(true);
+    expect(await until(() => said().includes(words), WAIT_MS)).toBe(true);
     expect([calls.filter((c) => c[1] === 'create'), pushedTo(r)]).toEqual([[], '']);
     expect((await prTask(d, r.repo, r.id)).ok).toBe(true);
     await openedOnce(r, calls);
