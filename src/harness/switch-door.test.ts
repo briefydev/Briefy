@@ -76,7 +76,7 @@ describe('a switch on an agent, gated on its CLI’s login (task row 113)', () =
 describe('what pays, on the answer of a switch', () => {
   it('is said whichever way the CLI was named, on every door, and not for a plan', async () => {
     const { door, ran } = agentDoor(null);
-    for (const word of ['raw-openai', 'raw-openai:gpt-5.5', 'gpt-5.5']) expect(await switchSaid(door, ['3', word], elsewhere), word).toBe('switched · paid by your API key');
+    for (const word of ['raw-openai', 'raw-openai:gpt-5.5', 'gpt-5.5']) expect(await switchSaid(door, ['3', word], elsewhere), word).toEqual(ok('switched · paid by your API key'));
     expect(await door.switch('3', { adapter: 'raw-openai' })).toEqual(ok('switched · paid by your API key'));
     expect(await door.switch('3', { adapter: 'codex' })).toEqual(ok('switched'));
     expect(ran).toHaveLength(5);
@@ -91,7 +91,7 @@ describe('what pays, on the answer of a switch', () => {
 describe('/switch (task row 50)', () => {
   it('finds the provider from a model alone, and reads an effort word and the line after it', async () => {
     const t = tasks();
-    expect(await switchSaid(t, ['#4', 'gpt-5.6-sol', 'ultra', 'keep', 'the', 'tests'], elsewhere)).toBe('#4 moved');
+    expect(await switchSaid(t, ['#4', 'gpt-5.6-sol', 'ultra', 'keep', 'the', 'tests'], elsewhere)).toEqual(ok('#4 moved'));
     expect(t.asked).toEqual([{ taskId: '4', to: { adapter: 'codex', model: 'gpt-5.6-sol', effort: 'ultra', note: 'keep the tests' } }]);
   });
 
@@ -106,9 +106,9 @@ describe('/switch (task row 50)', () => {
     const native = { id: 'codex-native', paid: 'your ChatGPT plan', models: [{ model: 'gpt-5.5-2026-04-23', efforts: [] }] } as const;
     const t = tasks([...OFFERS, native]);
     const said = '2 models are called gpt-5.5: raw-openai:gpt-5.5 (your API key), codex-native:gpt-5.5-2026-04-23 (your ChatGPT plan) · `/switch 4 <id> high keep going` picks one';
-    expect(await switchSaid(t, ['#4', 'gpt-5.5', 'high', 'keep', 'going'], elsewhere)).toBe(said);
+    expect(await switchSaid(t, ['#4', 'gpt-5.5', 'high', 'keep', 'going'], elsewhere)).toEqual(ok(said));
     const unknown = tasks([native, { id: 'gemini', models: [{ model: 'gpt-5.5', efforts: [] }] }]);
-    expect(await switchSaid(unknown, ['4', 'gpt-5.5'], elsewhere)).toBe('2 models are called gpt-5.5: codex-native:gpt-5.5-2026-04-23 (your ChatGPT plan), gemini:gpt-5.5 (what pays is not known here) · `/switch 4 <id>` picks one');
+    expect(await switchSaid(unknown, ['4', 'gpt-5.5'], elsewhere)).toEqual(ok('2 models are called gpt-5.5: codex-native:gpt-5.5-2026-04-23 (your ChatGPT plan), gemini:gpt-5.5 (what pays is not known here) · `/switch 4 <id>` picks one'));
     expect([t.asked, unknown.asked]).toEqual([[], []]);
     await switchSaid(t, ['4', 'codex-native:gpt-5.5-2026-04-23'], elsewhere);
     await switchSaid(t, ['4', 'gpt-5-nano'], elsewhere);
@@ -128,10 +128,13 @@ describe('/switch (task row 50)', () => {
   it('lists where a task can go when it names none or one that is not here', async () => {
     const t = tasks();
     const listed = await switchSaid(t, ['4'], elsewhere);
-    expect(listed).toContain('codex: ');
-    expect(listed).toContain('/switch #4 <model|cli>');
-    expect(await switchSaid(t, ['4', 'gpt-9'], elsewhere)).toMatch(/^no model or CLI called gpt-9/u);
-    expect(await switchSaid(t, [], elsewhere)).toMatch(/^\/switch <task>/u);
+    expect(listed.ok && listed.value).toContain('codex: ');
+    expect(listed.ok && listed.value).toContain('/switch #4 <model|cli>');
+    // A name nothing offers is a refusal, with the list in the same words; the usage line is an answer.
+    const unknown = await switchSaid(t, ['4', 'gpt-9'], elsewhere);
+    expect(!unknown.ok && unknown.error).toMatch(/^no model or CLI called gpt-9 — \/switch #4 <model\|cli>/u);
+    const bare = await switchSaid(t, [], elsewhere);
+    expect(bare.ok && bare.value).toMatch(/^\/switch <task>/u);
     expect(t.asked).toEqual([]);
   });
 });

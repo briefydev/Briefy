@@ -26,6 +26,7 @@ import { DEFAULT_CONFIG, readConfig, writeConfig } from '../core/config.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { DEFAULT_THEME } from '../core/theme.js';
 import { err, ok, type Result } from '../core/result.js';
+import { diffOf } from './branch-diff.js';
 import { cancellationSignal } from '../core/abort.js';
 import { CANCELLED } from './dispatch.js';
 import { createElsewhere } from './repo-rows.js';
@@ -1602,6 +1603,17 @@ describe('asker', () => {
     const second = asker.ask('again?', []);
     expect(asker.denyAll()).toBe(1);
     expect(await second).toBe(NO_CLIENT);
+  });
+});
+
+describe('a typed command that refused', () => {
+  // A refusal is a turn that did not work: `/diff` of a task that is not here used to come back as an ordinary answer.
+  it('refuses a typed /diff of a task that is not here, in the words the diff read gives', async () => {
+    const repo = await tempRepo(), front = await bootedAt(repo);
+    const read = await diffOf(front.store, repo, '99', 'shown');
+    const said = await front.front.run('/diff 99');
+    expect([read.ok, said]).toEqual([false, err(read.ok ? '' : read.error)]);
+    await front.stop();
   });
 });
 

@@ -15,7 +15,7 @@ import { commandNamed, endpointOf, formOf, noSuchCommand, requiredArgs, usageOf,
 import { namedTask } from '../core/task-name.js';
 import { renameSaid } from './rename.js';
 import type { Off } from '../core/cut-off.js';
-import { err, orError, type Result } from '../core/result.js';
+import { err, ok, orError, type Result } from '../core/result.js';
 import { MEMORY } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
 import { memoryIdOf } from '../memory/rules.js';
@@ -77,7 +77,7 @@ type Command = (o: FrontOptions, front: Front, rest: readonly string[]) => Promi
 
 /** A diff read as markdown is a mess — "+ x" is a bullet, "---" is a rule. The terminal has to see code, and
  *  the fence is what says so; the RPC keeps the raw text for any client that colours it itself (R27). */
-const asDiff = (r: Result<string, string>): string => (r.ok ? ['```diff', r.value, '```'].join('\n') : r.error);
+const asDiff = (r: Result<string, string>): Result<string, string> => (r.ok ? ok(['```diff', r.value, '```'].join('\n')) : r);
 
 /** A task as typed: `7` or `#7`; none is ''. */
 const taskWord = (word: string | undefined): string => (word ?? '').replace(/^#/u, '');
@@ -293,13 +293,13 @@ const choicesFor = (o: FrontOptions, arg: string): readonly string[] => {
  *  error about the empty string it was handed (§13, complaints 2 and 3). */
 const usage = (o: FrontOptions, spec: Spec): string => [usageOf(spec), ...requiredArgs(spec).flatMap((a) => choicesFor(o, a))].join('\n');
 
-/** One task by id, whose refusal is handed on as it stands, or `all`: every task that is not over, one answer line each. */
+/** One task by id, or `all`: every task not over, a line each, refused only where every one refused. */
 const eachOpen = (o: FrontOptions, target: string, act: (id: string) => Result<string, string>): Answer => {
   if (target !== 'all') return act(target);
   const rows = o.store.tasks();
-  if (!rows.ok) return rows.error.message;
-  const open = rows.value.filter((r) => !TERMINAL.has(r.state));
-  return open.length === 0 ? 'nothing is running, paused or queued' : open.map((r) => orError(act(r.id))).join('\n');
+  if (!rows.ok) return err(rows.error.message);
+  const open = rows.value.filter((r) => !TERMINAL.has(r.state)), said = open.map((r) => act(r.id)), lines = said.map(orError).join('\n');
+  return open.length === 0 ? 'nothing is running, paused or queued' : said.some((r) => r.ok) ? lines : err(lines);
 };
 
 /** A turn from the relay or Telegram runs only the commands a phone may (security pass 2026-09-25), its name read

@@ -14,7 +14,7 @@ const ID = 'd1';
 const WAIT_MS = 2_000;
 
 /** A stand-in for one element the page writes into. */
-type Shown = { textContent: string; innerHTML: string; readonly addEventListener: () => void };
+type Shown = { textContent: string; innerHTML: string; value: string; readonly addEventListener: (type: string, listener: (e: unknown) => unknown) => void };
 
 /** The page's event stream: nothing arrives until a case feeds it an event (`Page.feed`). */
 const streams: Stream[] = [];
@@ -28,7 +28,7 @@ class Stream {
   }
 }
 
-type Page = { readonly press: (questionId: string, label: string) => unknown; readonly send: (questionId: string) => unknown; readonly calls: () => Promise<readonly unknown[]>; readonly said: () => string; readonly feed: (event: Readonly<Record<string, unknown>>) => Promise<unknown>; readonly cards: () => string };
+type Page = { readonly line: (text: string) => unknown; readonly press: (questionId: string, label: string) => unknown; readonly send: (questionId: string) => unknown; readonly calls: () => Promise<readonly unknown[]>; readonly said: () => string; readonly feed: (event: Readonly<Record<string, unknown>>) => Promise<unknown>; readonly cards: () => string };
 
 /** The page's script on stand-ins for the browser — one element per selector, the click it listens for, and a relay
  *  that answers every call with `answer`, sealed under the link's key — and the line it says under the cards. */
@@ -37,11 +37,11 @@ const pageAnswering = (answer: Readonly<Record<string, unknown>>): Page => {
   const boxes: string[] = [];
   const shown = new Map<string, Shown>();
   const element = (selector: string): Shown => {
-    const known = shown.get(selector) ?? { textContent: '', innerHTML: '', addEventListener: () => undefined };
+    const known = shown.get(selector) ?? { textContent: '', innerHTML: '', value: '', addEventListener: (type, listener) => { if (type === 'submit') submit = listener; } };
     shown.set(selector, known);
     return known;
   };
-  let click: (e: unknown) => unknown = () => undefined;
+  let click: (e: unknown) => unknown = () => undefined, submit: (e: unknown) => unknown = () => undefined;
   const document = {
     querySelector: element,
     addEventListener: (type: string, listener: (e: unknown) => unknown) => {
@@ -61,6 +61,7 @@ const pageAnswering = (answer: Readonly<Record<string, unknown>>): Page => {
   Reflect.apply(run, undefined, [document, { search: '?k=phone', pathname: `/p/${ID}`, hash: `#s=${key}` }, relay, Stream, () => 0]);
   const stream = streams.at(-1);
   return {
+    line: (text) => { element('input').value = text; return submit({ preventDefault: () => undefined }); },
     press: (questionId, label) => click({ target: { closest: () => ({ disabled: false, dataset: { q: questionId, a: label } }) } }),
     send: (questionId) => click({ target: { closest: () => ({ disabled: false, dataset: { q: questionId, send: '1' } }) } }),
     calls: () => Promise.all(boxes.map(async (box) => { const sent = await unseal(key, sealContext.call(ID), box); return sent.ok && isObject(sent.value) ? sent.value['params'] : sent; })),
@@ -69,6 +70,9 @@ const pageAnswering = (answer: Readonly<Record<string, unknown>>): Page => {
     cards: () => element('#cards').innerHTML,
   };
 };
+
+/** Whether the page says anything under the cards within a short wait. */
+const saysSomething = (page: Page): Promise<boolean> => until(() => page.said() !== '', WAIT_MS / 4);
 
 describe('a button pressed on the phone’s page', () => {
   it('for a card the daemon no longer holds, says so under the cards, in the daemon’s own sentence', async () => {
@@ -84,7 +88,29 @@ describe('a button pressed on the phone’s page', () => {
   it('taken, says nothing of it: the card comes down off the stream', async () => {
     const page = pageAnswering({ result: true });
     await page.press('q7', 'allow');
-    expect(await until(() => page.said() !== '', WAIT_MS / 4)).toBe(false);
+    expect(await saysSomething(page)).toBe(false);
+  });
+});
+
+// A line the daemon refused came back to the page and was thrown away; the reply area shows only what the stream
+// carries, and a refusal carries no reply.
+describe('a line sent from the phone’s page', () => {
+  it('refused, says why under the cards in the daemon’s words, until the next line', async () => {
+    const refused = 'every task refused: #3 is already done';
+    const page = pageAnswering({ error: refused });
+    page.line('/pause all');
+    expect(await until(() => page.said() !== '', WAIT_MS)).toBe(true);
+    expect(page.said()).toBe(refused);
+    page.line('/pause all');
+    expect(page.said()).toBe('');
+    expect(await until(() => page.said() === refused, WAIT_MS)).toBe(true);
+    expect(await page.calls()).toEqual([{ input: '/pause all' }, { input: '/pause all' }]);
+  });
+
+  it('answered, says nothing there: the answer comes on the stream', async () => {
+    const page = pageAnswering({ result: 'paused #3' });
+    page.line('/pause 3');
+    expect(await saysSomething(page)).toBe(false);
   });
 });
 

@@ -227,6 +227,12 @@ describe('the act tool (act)', () => {
     expect(await act.invoke({ verb: 'kill', id: 'all' }, c)).toEqual({ ok: true, value: 'ran /kill all' });
   });
 
+  // A command that refused reaches the model as a failed tool result in the command's own words, which name the task and why.
+  it('hands the model a refused command as an error, in the words the command said', async () => {
+    const refused = '#3 is already done — nothing is left to stop';
+    expect(await act.invoke({ verb: 'kill', id: 'all' }, { ...toolCtx(), command: () => Promise.resolve(err(refused)) })).toEqual(err(refused));
+  });
+
   // The table is the one source: its row opens a command to the chat, and the chat reads every row's help, so it never
   // says a command does not exist, nor invents one.
   it('runs only what the table opens to it, and that list is held here', () => {
