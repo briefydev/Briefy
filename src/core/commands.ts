@@ -153,7 +153,7 @@ export const COMMANDS: readonly Command[] = [
   //  · `/export`'s is "automatic, when a task starts". It is not: `writeRulesFiles` writes the worker's own
   //    worktree at spawn, and `exportManagedSection` writes the **developer's** AGENTS.md in their own checkout,
   //    which `rules-files.ts` says in as many words is deliberately not the same path. Nothing else does it.
-  { name: '/decisions', args: '', takes: BARE, help: 'Show this repo’s decisions', more: 'Numbered, newest first. Then what Briefy decided for you at full-auto, and what it set aside instead, each with what would release it.' , group: 'memory', menu: false },
+  { name: '/decisions', args: '[n]', takes: [[NUMBER]], help: 'Show this repo’s decisions', more: 'Numbered, newest first. Then what Briefy decided for you at full-auto, and what it set aside instead, each with what would release it: the newest 40 lines, with how many more there are.\nn: the newest n lines instead, up to 200.' , group: 'memory', menu: false },
   { name: '/export', args: '', takes: BARE, help: 'Write Briefy’s rules into this checkout', more: 'Writes the managed rules section, so your own tools read the rules too.' , group: 'repo', menu: false },
   // `/dismiss` came back typed (S155): its cut sent you to `x` in the review pane, and the chat, `briefy say` and an
   // MCP host have no pane. It runs the pane's own operation (`harness/dismiss.ts`), and the menu still offers the pane.

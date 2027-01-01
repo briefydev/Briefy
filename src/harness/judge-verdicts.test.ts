@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { permissionGate } from './permissions.js';
 import { bootHarness, keepRule } from './fixture.js';
-import { digestLines } from './digest.js';
+import { digestBody } from './digest.js';
 import { denialOf, MARKED_CLI, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { describePermission, paymentReach, worldChangeReach } from '../workers/describe.js';
 import { fixtureRepo } from '../workers/fixture.js';
@@ -37,7 +37,7 @@ const room = (o: { readonly profile: Profile; readonly dial?: Profile; readonly 
     ask: (req, mode = 'implement') => gate({ ...REF, mode }, req),
     keep: (text) => { keepRule({ store }, text, repo); },
     cards: () => seen.flatMap((e) => (e.type === 'question.asked' ? [e.text] : [])),
-    digest: () => digestLines(seen),
+    digest: () => digestBody(seen),
     ran: (name, input, taskId = '7') => { bus.emit({ type: 'worker.tool', taskId, workerId: 'w1', name, input, parent: null, id: '' }); },
     gave: (output) => { const answer = answerOf(output, { ok: true }); bus.emit({ ...answer, type: 'worker.result', taskId: '7', workerId: 'w1', id: '', lines: [...answer.lines] }); return answer; },
   };

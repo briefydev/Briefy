@@ -11,7 +11,8 @@ import { lastUndo } from '../core/undo.js';
 import { REVERSE_MS, reverseDecision, SAFEST, SUPERVISED, SUPERVISOR } from './answerer.js';
 import { createAnswerer } from './answers.js';
 import { createAsker, type Asker } from './ask.js';
-import { digestLines, digestText } from './digest.js';
+import { digestText } from './digest.js';
+import { digestBody } from './digest.js';
 import { bootHarness, filedTask } from './fixture.js';
 import { turnWatch } from './silence.js';
 import { tellPaused, tellRunning } from './tell-card.js';
@@ -73,7 +74,7 @@ const room = (o: { readonly taskless?: boolean; readonly dial?: Profile } = {}):
     ask: (question = QUESTION, options = OPTIONS, signal) => answerer.ask({ taskId: task, workerId: 'w' }, question, options, signal),
     reply: (answer) => asker.answer(asker.pending()[0]?.questionId ?? '', answer, 'owner'),
     cards: () => h.seen.flatMap((e) => (e.type === 'question.asked' ? [e.text] : [])),
-    digest: () => digestLines(h.seen),
+    digest: () => digestBody(h.seen),
     from: () => h.seen.flatMap((e) => (e.type === 'task.answered' ? [e.from] : [])),
     made: () => h.seen.flatMap((e) => (e.type === 'decision.made' ? [e] : [])),
     reverse: (now = NOW, question?: string) => reverseDecision({ tail: h.seen, taskId: task, now, bus: h.bus, tell, ...(question === undefined ? {} : { question }) }),
@@ -256,13 +257,14 @@ describe('one decision is one event, and the digest prints it once', () => {
     // when. Both would be one act on two rows, and `^Z` reading one of them (R7).
     const r = await asked();
     expect(r.seen.filter((e) => e.type === 'supervisor.decided')).toEqual([]);
-    expect(r.digest()).toEqual([`#1 answered “${QUESTION}”: ${SUPERVISED.text} — ${NOBODY}`]);
+    // Told that the answer no longer stands, the worker can undo what it did with it: `^Z` asks first, and is marked.
+    expect(r.digest()).toEqual([`#1 answered “${QUESTION}”: ${SUPERVISED.text} — ${NOBODY}  ^Z`]);
   });
 
   it('and the withdrawal is its own line, so a week’s digest shows both halves of one act', async () => {
     const r = await withdrawn();
-    expect(r.digest()).toHaveLength(2);
-    expect(r.digest()[1]).toBe(`#1 withdrew “${SUPERVISED.text}” on “${QUESTION}” — the question is yours again`);
+    // Ranked by what taking each back would cost (`reversal.ts`): the withdrawal has no inverse, so it comes first.
+    expect(r.digest()).toEqual([`#1 withdrew “${SUPERVISED.text}” on “${QUESTION}” — the question is yours again`, expect.stringContaining(`#1 answered “${QUESTION}”: ${SUPERVISED.text} — ${NOBODY}`)]);
   });
 
   it('reaches the digest the daemon actually prints, off the store and not off a list', async () => {

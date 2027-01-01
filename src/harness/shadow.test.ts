@@ -57,7 +57,7 @@ const room = (state: ShadowState): Room => {
     },
     agreement: () => agreementIn(h.store, REPO),
     status: () => shadowStatus(h.store, REPO, state),
-    digest: () => digestText(h.store, REPO, NOW, shadowDigestLine(h.store, REPO, state)),
+    digest: () => digestText(h.store, REPO, NOW, { shadow: shadowDigestLine(h.store, REPO, state) }),
     store: h.store,
     keep: () => {
       rules += 1;

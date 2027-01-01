@@ -14,7 +14,7 @@ import { oneStepWorker, quietWorker } from '../evals/kit.js';
 import { tempRepo } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import type { AskSaid, WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
-import { digestLines } from './digest.js';
+import { digestBody } from './digest.js';
 import { OUTSIDE_REQUEST, WRITE_REQUEST } from './fixture.js';
 import { SUPERVISED } from './answerer.js';
 
@@ -130,7 +130,7 @@ describe('a card already up when the dial reaches full-auto is Briefy’s to ans
   const seenOn = (b: Awaited<ReturnType<typeof mustBoot>>): { readonly digest: () => readonly string[]; readonly answered: () => readonly string[] } => {
     const seen: Stamped[] = [];
     b.bus.subscribe((e) => seen.push(e));
-    return { digest: () => digestLines(seen), answered: () => seen.flatMap((e) => (e.type === 'question.answered' ? [e.questionId] : [])) };
+    return { digest: () => digestBody(seen), answered: () => seen.flatMap((e) => (e.type === 'question.answered' ? [e.questionId] : [])) };
   };
 
   /** The card up, the way the user saw it: `taskId` waiting on a card of `kind`. */

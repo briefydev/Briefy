@@ -10,6 +10,8 @@ export const saidLines = (text: string): readonly string[] => text.split('\n').f
 /** `1 file` · `3 files`. The number is stringified here so a caller never has to, and so the two surfaces that
  *  count things cannot drift apart on how they say it. */
 export const plural = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
+/** Items as one list: `a`, `a and b`, `a, b and c`. */
+export const listed = (items: readonly string[]): string => (items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`);
 
 /** Things said of several, each said once with every one it is true of, in the order first said. */
 export const saidOnce = (said: readonly { readonly of: string; readonly what: string }[]): readonly { readonly what: string; readonly of: readonly string[] }[] =>

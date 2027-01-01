@@ -35,6 +35,7 @@ import { INVOCATIONS_V61, INVOCATIONS_V68, INVOCATIONS_V69, invocationStore, typ
 import { GOALS_BY_REQUEST, workRequestStore, type WorkRequestStore } from './work-request.js';
 import { TASK_RETRIES_V62, taskRetryStore, type TaskRetryStore } from './task-retries.js';
 import { DECIDING_V79, decidingStore, type DecidingStore } from './deciding.js';
+import { decisionCountStore, type DecisionCountStore } from './decision-count.js';
 import { issueStore, type IssueStore } from './store-issues.js';
 import { mustPassSchema } from './must-pass.js';
 import { askedSchema } from './usage-asked.js';
@@ -43,7 +44,7 @@ import { originSchema, originStore, type OriginStore } from './work-origin.js';
 import { noticeStore, type NoticeStore } from './store-notices.js'; import { envNameStore, type EnvNameStore } from './store-env-names.js';
 import { NATIVE_USAGE_V59, type NativeUsageStore } from './native-usage.js';
 
-export type Store = ReturnType<typeof taskTransactions> & UsageAccess & TaskRetryStore & DecidingStore & MemoryStore &
+export type Store = ReturnType<typeof taskTransactions> & UsageAccess & TaskRetryStore & DecidingStore & DecisionCountStore & MemoryStore &
   TaskStore &
   GoalStore &
   GrantStore &
@@ -346,7 +347,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
     };
     return {
       ...events, ...memories, ...tasks, ...goals,
-      ...taskTransactions(db), ...taskRetryStore(db, { ...tasks, ...events, close }), ...decidingStore(db),
+      ...taskTransactions(db), ...taskRetryStore(db, { ...tasks, ...events, close }), ...decidingStore(db), ...decisionCountStore(db),
       ...rowEventStore(db, { ...tasks, ...goals, ...prs, ...events }, taskCompletionPolicy({ ...receipts, ...events }, goalCompletionPolicy({ ...receipts, ...events, ...tasks, ...requests, ...workRequests, recent }, o.completionPolicy))),
       // Completion may enter only through the evidence-checked row/event transaction, including deferred writes.
       updateTask: (id, patch) => patch.state === 'done' ? err(new Error('task completion requires writeRowEvent and a receipt')) : tasks.updateTask(id, patch),

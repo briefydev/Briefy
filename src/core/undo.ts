@@ -245,16 +245,20 @@ type Made = Extract<Stamped, { readonly type: 'decision.made' }>;
  *  user's again. A decision made on it after the withdrawal stands. */
 const decisionKey = (e: { readonly taskId: string; readonly question: string }): string => `decision:${e.taskId}\n${e.question}`;
 
-/** The task's newest decision that no withdrawal spent, of `question` where it is given: what `decision.reverse` takes
- *  back, and what `^Z` offers (`lastUndo`), read by the same rule. */
-export const standingDecision = (tail: readonly Stamped[], taskId: string, question?: string): Made | undefined => {
-  const spent = new Set<string>();
+/** Every decision in `tail` that no withdrawal after it spent, oldest first: those the digest counts as decided. */
+export const standingDecisions = (tail: readonly Stamped[]): readonly Made[] => {
+  const spent = new Set<string>(), standing: Made[] = [];
   for (const e of [...tail].reverse()) {
     if (e.type === 'decision.reversed') spent.add(decisionKey(e));
-    else if (e.type === 'decision.made' && e.taskId === taskId && (question === undefined || e.question === question) && !spent.has(decisionKey(e))) return e;
+    else if (e.type === 'decision.made' && !spent.has(decisionKey(e))) standing.push(e);
   }
-  return undefined;
+  return standing.reverse();
 };
+
+/** The task's newest decision that no withdrawal spent, of `question` where it is given: what `decision.reverse` takes
+ *  back, and what `^Z` offers (`lastUndo`), read by the same rule. */
+export const standingDecision = (tail: readonly Stamped[], taskId: string, question?: string): Made | undefined =>
+  standingDecisions(tail).findLast((e) => e.taskId === taskId && (question === undefined || e.question === question));
 
 /** What a newer event has already put back, keyed as `isSpent` reads it: a chat edit by its `chat.unedited`, and a
  *  project that left by its row coming back (task row 104) — a second `^Z` restored the chat again over any `/clear`
