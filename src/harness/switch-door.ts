@@ -1,7 +1,7 @@
 // The door every switch comes through (task row 50): `s` on a row, `/switch`, the phone. It finds the adapter among
 // what this task can move to — a worker's adapters, or the CLIs a room opens on — and checks the model and the effort
 // against what their provider said (`catalog.ts factsOf`), so a typo is answered with the choices, never a dead worker.
-import { err, ok, orError, type Result } from '../core/result.js'; import { unlessCut } from '../core/cut-off.js';
+import { err, ok, type Result } from '../core/result.js'; import { unlessCut } from '../core/cut-off.js';
 import type { SwitchTo } from '../core/rpc.js';
 import { factsOf } from '../providers/catalog.js';
 import { choosing } from '../providers/choosing.js';
@@ -113,14 +113,14 @@ const effortAndLine = (rest: readonly string[]): { readonly effort?: string; rea
 };
 
 /** `/switch <task> <model|cli|cli:model> [effort] [words…]` (row 50). `on`: the CLI a task runs on. */
-export const switchSaid = async (tasks: Pick<TaskControls, 'switch' | 'switchOffers'>, words: readonly string[], on: (taskId: string) => string): Promise<string> => {
+export const switchSaid = async (tasks: Pick<TaskControls, 'switch' | 'switchOffers'>, words: readonly string[], on: (taskId: string) => string): Promise<Result<string, string>> => {
   const taskId = (words[WORD.task] ?? '').replace(/^#/u, ''), said = words[WORD.target], rest = words.slice(WORD.effort);
-  if (taskId === '') return '/switch <task> <model|cli> [effort] [a line for it]';
+  if (taskId === '') return ok('/switch <task> <model|cli> [effort] [a line for it]');
   const offers = tasks.switchOffers(taskId);
-  if (said === undefined) return choices(taskId, offers);
+  if (said === undefined) return ok(choices(taskId, offers));
   const targets = targetsOf(offers, said, on(taskId)), [target] = targets;
-  if (target === undefined) return `no model or CLI called ${said} — ${choices(taskId, offers)}`;
+  if (target === undefined) return err(`no model or CLI called ${said} — ${choices(taskId, offers)}`);
   const routes = targets.map((t) => ({ id: `${t.adapter}:${t.model ?? ''}`, pays: offers.find((o) => o.id === t.adapter)?.paid }));
   const list = choosing(said, routes, ['/switch', taskId, '<id>', ...rest].join(' '));
-  return list ?? orError(await tasks.switch(taskId, { ...target, ...effortAndLine(rest) }));
+  return list !== null ? ok(list) : tasks.switch(taskId, { ...target, ...effortAndLine(rest) });
 };

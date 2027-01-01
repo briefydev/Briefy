@@ -47,7 +47,7 @@ const groups={};for(const [tid,t] of st.tasks){const g=GROUP[t.state]||'queued';
 $('#board').innerHTML=['working','queued','ready','failed','done'].filter(g=>groups[g]).map(g=>'<div class="group">'+g+'</div>'+groups[g].join('')).join('');
 $('#reply').textContent=st.replies;$('#said').textContent=st.said};
 document.addEventListener('click',async e=>{const b=e.target.closest('button[data-q]');if(!b)return;const a=b.dataset.a,c=st.cards.get(b.dataset.q),several=c&&c.several;if(several&&a!==undefined){c.ticks=c.ticks.includes(a)?c.ticks.filter(o=>o!==a):[...c.ticks,a];st.said='';return draw()}const picked=several?c.options.filter(o=>c.ticks.includes(o)):[];if(several&&!picked.length){st.said='nothing is ticked yet';return draw()}b.disabled=true;const r=await call('question.answer',{questionId:b.dataset.q,answer:several?picked.join(', '):a,...(several?{picked}:{})});st.said=r&&r.error?r.error:'';draw()});
-$('form').addEventListener('submit',e=>{e.preventDefault();const v=$('input').value.trim();if(!v)return;$('input').value='';call('turn.run',{input:v})});
+$('form').addEventListener('submit',e=>{e.preventDefault();const v=$('input').value.trim();if(!v)return;$('input').value='';st.said='';draw();call('turn.run',{input:v}).then(r=>{if(r&&r.error){st.said=r.error;draw()}})});
 if(cryptoKey){const es=new EventSource(location.pathname+'/stream?k='+encodeURIComponent(key));
 es.addEventListener('snapshot',async e=>{const s=JSON.parse(e.data);st.away=s.now-s.seenAt;for(const ev of s.events)await take(ev);draw()});
 es.onmessage=async e=>{await take(JSON.parse(e.data));st.away=0;draw()}}draw();setInterval(()=>{st.away+=15000;draw()},15000);
