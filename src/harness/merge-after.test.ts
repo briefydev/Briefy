@@ -480,6 +480,9 @@ describe('the merge gate and a check’s own files', () => {
     // The first work of a project runs them as it brought them, and the row says so.
     const first = await worked({ 'README.md': 'a project\n' }, { 'scripts/tsc.sh': 'exit 0\n' });
     expect((await ranIn(git, first.repo, { sha: first.sha, from: first.from, checks })).map((c) => [c.ok, c.warning, c.pinned])).toEqual([[true, true, ['scripts/tsc.sh']]]);
+    // …also where the base could not start the script it lacks: bash says so with 127 wherever it runs.
+    const unstarted = [{ name: 'typecheck', run: 'bash scripts/tsc.sh', own: ['scripts/*.sh'] }];
+    expect((await ranIn(git, first.repo, { sha: first.sha, from: first.from, checks: unstarted })).map((c) => [c.ok, c.warning, c.pinned])).toEqual([[true, true, ['scripts/tsc.sh']]]);
   }, 60_000);
 
   // Run only as the landing commit had it, the program a check's command runs passed though the work broke it.

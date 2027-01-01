@@ -60,6 +60,11 @@ describe('the same red', () => {
 });
 
 describe('the starting commit', () => {
+  it('is never asked of a check that did not run: a program missing on both is no red the same way', async () => {
+    const t = await taskPast('a.ts', () => red('could not start: sh: node: command not found', { notChecked: true }));
+    expect([await t.ask(red('could not start: sh: node: command not found', { notChecked: true })), t.ran]).toEqual([{ branch: '', red: [] }, []]);
+  });
+
   it('is asked of the failing files alone, and says the red was there', async () => {
     const t = await taskPast('a.ts', () => red(FAILS));
     expect(await t.ask(red(FAILS, { failing: ['a.test.ts'] }))).toEqual({ branch: 'main', red: [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }] });

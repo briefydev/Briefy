@@ -14,7 +14,7 @@
 // run whose tree was dirty or moved under it — those are observations, not proof of a tree. A receipt that cannot be
 // read, or is older than its check allows, is a miss, run again, and said so on the evidence, as is a store that could
 // not be read or written.
-import { createHash } from 'node:crypto';
+import { hashOf as sha } from '../core/prefix.js';
 import { z } from 'zod';
 import { built } from '../core/build-info.js';
 import { attempt } from '../core/result.js';
@@ -96,7 +96,6 @@ const snapshot = async (cwd: string, tidy: Where['tidy']): Promise<Snapshot | nu
   return head === undefined || tree === undefined || common === undefined ? null : { common, tree, head };
 };
 
-const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
 const sorted = (o: object): readonly (readonly [string, unknown])[] => Object.entries(o).sort(([a], [b]) => a.localeCompare(b));
 
 /** The install a run stands on: by its name where Briefy gave it and nothing has written to it since. */

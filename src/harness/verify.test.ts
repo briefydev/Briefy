@@ -580,6 +580,25 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
     expect(v.checks.find((c) => c.name === 'go test')).toMatchObject({ ok: true, ungated: true, evidence: 'ran nothing: go: warning: "./..." matched no packages\nno packages to test' });
   });
 
+  // The shell's own exits: 127 for a program not found, 126 for one found but not run; a runner inside passes them on.
+  it('holds a check whose program could not start as not checked, never as a failed test', async () => {
+    const v = await gatedBy([{ name: 'test', run: 'briefy-no-such-program --test' }, { name: 'nested', run: "sh -c 'briefy-no-such-tool'" }, { name: 'unrun', run: 'exit 126' }]);
+    expect(v.passed).toBe(false);
+    const rows = ['test', 'nested', 'unrun'].map((name) => v.checks.find((c) => c.name === name));
+    expect(rows.map((c) => [c?.ok, c?.notChecked, c?.exit, c?.evidence.startsWith('could not start: a program it runs was not found')])).toEqual([[false, true, 127, true], [false, true, 127, true], [false, true, 126, true]]);
+  });
+
+  // `vitest run; missing-tool` exits 127 after its tests ran: what they found stays the red it is.
+  it('keeps a red whose tests were counted before a program could not start, with its failing cases', async () => {
+    const said = String.raw`printf 'test at sum.test.mjs:1:65
+✖ sum (1.4ms)
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed (3)
+'; briefy-no-such-tool`;
+    const red = await command('.', 'test', { file: '/bin/sh', args: ['-c', said] }, { ms: 60_000 });
+    expect([red.ok, red.notChecked, red.failedCases, red.evidence.includes('could not start')]).toEqual([false, undefined, ['sum.test.mjs > sum'], false]);
+  });
+
   it('takes a check its jail refused to start as nothing ran, never a red test for the user', async () => {
     const v = await gatedBy([{ name: 'test', run: "printf 'nice: setpriority: Operation not permitted\\nsandbox-exec: sandbox_apply: Operation not permitted\\n' >&2; exit 71" }]);
     expect([v.passed, v.ungated]).toEqual([true, true]);

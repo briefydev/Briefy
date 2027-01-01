@@ -20,8 +20,8 @@ import { leftOut } from './verify-sparse.js';
 import { awayOf } from '../workers/head.js'; import { freshenInstalls, uncommittedWork } from '../workers/worktree.js'; import { lackedIn, lackedRow } from '../workers/lacked-below.js';
 import { unfaithfulNames, unfaithfulSaid } from '../workers/unfaithful.js';
 import { daemonGit, LISTING_BYTES } from '../workers/daemon-git.js';
-import { countedOutput, executionOf, failedBy, failingOf, vitestStartupError } from './check-words.js';
-import { CHECKS_REFUSED, RAN_NOTHING, UNGATED, UNGATED_OWN } from '../core/words.js';
+import { countedOutput, executionOf, failedBy, failingOf, idleRow, vitestStartupError } from './check-words.js';
+import { CHECKS_REFUSED, UNGATED, UNGATED_OWN } from '../core/words.js';
 import { notRead, reviewRan, unreadIn } from './reviewed.js';
 import { saidNo, testsTouched, TEST_FILES } from './test-files.js';
 import { inSeries } from '../core/series.js';
@@ -117,7 +117,8 @@ export const command = async (cwd: string, name: string, jailed: Jailed, o: { re
   o.timed?.(laned.value.stdout, laned.value); const of = { ...runFacts(laned.value), execution: executionOf(`${laned.value.stdout}\n${laned.value.stderr}`) };
   const ran = ranOf(laned.value);
   const said = `${ran.stdout}\n${ran.stderr}`;
-  if (ranNothing(ran)) return { name, ok: true, ungated: true, evidence: `${RAN_NOTHING}: ${tail(said)}`, ...of };
+  const idle = idleRow(ran, tail(said), ranNothing);
+  if (idle !== null) return { name, ...idle, ...of };
   if (ran.exit === 0) return { name, ok: true, evidence: o.whole === true ? said.trim() : tail(countedOutput(ran.stdout, said)), ...of };
   // Only the last words are capped: failedBy reads all of said to retain every clone's two locations.
   const evidence = o.whole === true ? said.trim() : failedBy(ran, said, tail(said), ms);

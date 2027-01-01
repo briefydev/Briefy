@@ -72,10 +72,10 @@ const askable = async (row: TaskRow, red: readonly Check[]): Promise<{ readonly 
   return asked.length === 0 ? null : { cwd, base: base.value, asked };
 };
 
-/** The task's refused checks, read against the commit its diff starts at. */
+/** The task's refused checks, read against the commit its diff starts at; one never checked failed nothing to compare. */
 export const baseRedOn = (store: Pick<Store, 'tasks' | 'goal'>, runs: Runs = jailed): ReadBase => async (taskId, red) => {
   const row = taskRows(store).find((r) => r.id === taskId);
-  return row === undefined ? NONE : reachingAs(row.repo ?? '', taskId, () => redOnBase(store, { runs, row, red }));
+  return row === undefined ? NONE : reachingAs(row.repo ?? '', taskId, () => redOnBase(store, { runs, row, red: red.filter((c) => c.notChecked !== true) }));
 };
 const redOnBase = async (store: Pick<Store, 'goal'>, { runs, row, red }: { readonly runs: Runs; readonly row: TaskRow; readonly red: readonly Check[] }): Promise<BaseRed> => {
   const ask = await askable(row, red);
