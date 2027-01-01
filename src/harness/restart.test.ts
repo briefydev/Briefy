@@ -1488,6 +1488,19 @@ describe('work a restart interrupted', () => {
       .toEqual(hold === 'paused' ? ['resumed after an update · started a fresh session'] : []);
   });
 
+  it('leaves a filed review that ran and was paused to resume from its checkpoint, never filed anew', () => {
+    const store = freshStore(), { bus } = recording(store);
+    const loop = createReview({ store, bus, repo: REPO, start: vi.fn<StartTask>(), reviewerFor: () => '', saved: 'off', save: () => Promise.resolve() });
+    try {
+      const target = filed(store, 'blocked handoff', { state: 'done' });
+      store.updateTask(target, { branch: 'handoff' });
+      const job = fileReviewTask({ store, bus, start: () => undefined }, 'Review the handoff', 'review', { of: rowOf(store, target), from: 'handoff', inputState: { head: 'empty-head' }, persist: true });
+      if (!job.ok) throw new Error(job.error);
+      store.updateTask(job.value, { state: 'paused', branch: 'review/handoff', workerId: 'codex-9', summary: pausedOutcome(FOR_AN_UPDATE) });
+      expect(loop.resumeFiled(job.value)).toBeNull();
+    } finally { loop.stop(); store.close(); }
+  });
+
   it.each([
     { short: true, readable: true }, { short: false, readable: true },
     { short: true, readable: false }, { short: false, readable: false },
