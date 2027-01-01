@@ -407,6 +407,13 @@ describe('the effects', () => {
       fx.run();
     }
     expect(asked()).toBe(1);
+    // A chat turn may switch the branch the footer and the rail show: its end asks for the list again.
+    s.event(asStamped({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'commit this' }, { seq: 90, repo: '/demo' }));
+    fx.run();
+    s.event(asStamped({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1 }, { seq: 91, repo: '/demo' }));
+    fx.run();
+    fx.run();
+    expect([asked(), s.state().screen.busy]).toEqual([3, false]);
     s.patch({ focus: 'worker', replay: { taskId: '7', at: -1 } });
     fx.run();
     s.patch({ replay: { taskId: '7', at: 2 } });

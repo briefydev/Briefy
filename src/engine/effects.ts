@@ -179,7 +179,9 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
     // Every attach empties what was fetched — including an attach to the repo already open, or the rail's `repos`
     // heading would stand over nothing, so the attach counts in the key. One key, not one per screen: the cockpit shows
     // the repos all the time, so opening the repos screen needs no fetch of its own — what it reads is already fresh.
-    const key = `${String(st.attached_seq)}:${st.attached.folder}:${statesKey(st.tree, undefined)}:${String(st.screen.questions.length + st.screen.elsewhere.length)}`;
+    // A chat turn may switch the checkout's branch, and nothing else here moves for it: its end asks again. The list reads
+    // two files a repo and runs no git (`repo-rows.ts gitOf`), and nothing waits on its answer.
+    const key = `${String(st.attached_seq)}:${st.attached.folder}:${statesKey(st.tree, undefined)}:${String(st.screen.questions.length + st.screen.elsewhere.length)}:${String(st.screen.busy)}`;
     if (key === reposFor) return;
     reposFor = key;
     void client.call('repos.list').then((r) => {
