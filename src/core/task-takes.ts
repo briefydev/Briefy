@@ -20,8 +20,7 @@ const own = (t: TaskFacts): boolean => t.goal === '' && t.branch !== '';
 
 const TAKES: Readonly<Record<string, Takes>> = {
   '/kill': { takes: (t) => !WORK_ENDED.has(t.row), none: 'No task here is still going, so there is nothing to stop.' },
-  // A typed pause of a paused or blocked row is refused: no worker is running it (`harness/tasks.ts askWorker`).
-  '/pause': { takes: (t) => t.room || among('queued', 'running', 'verifying')(t), none: 'No task here can be paused: none is queued or running.' },
+  '/pause': { takes: (t) => t.room || among('queued', 'running', 'verifying', 'paused', 'blocked')(t), none: 'No task here can be paused: every one is finished.' },
   // Done and merged work is resumed by typing its id; it is not offered (`harness/task-stop.ts resumeTaskRow`).
   '/resume': { takes: among('paused', 'blocked', 'failed', 'dropped'), none: 'No task here is paused, blocked or failed, so there is nothing to resume.' },
   // A finished task takes a message only where its session was kept, which the client cannot see: it is offered.
