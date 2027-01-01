@@ -251,11 +251,11 @@ describe('the digest’s count and what it leaves out', () => {
     expect([read([merge(1), ...others(UNDO_TAIL - 1)]).lines, read([merge(1), ...others(UNDO_TAIL)]).lines]).toEqual([[`${line}  ^Z`], [line]]);
   });
 
-  // `^Z` names a review and goes no further: nothing spends it, so pressed again it names it again.
-  it('marks no line behind a review, which `^Z` stops at, and marks a decision made after it', () => {
+  // A review changes nothing and is no step of `^Z`: it passes over it, so the answers on both sides are its to take back.
+  it('marks a line behind a review as one made after it', () => {
     const made = (taskId: string, seq: number): Stamped => asStamped({ type: 'decision.made', taskId, question: 'retry?', answer: 'yes', until: 0, reason: 'safest' }, at(seq));
     const review = asStamped({ type: 'task.reviewed', taskId: '7', reviewTaskId: '8', adapter: 'codex', blockers: 0, blocking: 0, fixTaskId: '', findings: [] }, at(2));
-    expect(read([made('3', 1), review, made('4', 3)]).lines).toEqual(['#4 answered “retry?”: yes — safest  ^Z', '#3 answered “retry?”: yes — safest']);
+    expect(read([made('3', 1), review, made('4', 3)]).lines).toEqual(['#4 answered “retry?”: yes — safest  ^Z', '#3 answered “retry?”: yes — safest  ^Z']);
   });
 
   it('counts none of another repo’s decisions', () => {

@@ -20,7 +20,8 @@ takes back the last line you sent in one confirm that names it: every task it fi
 them. After `/kill 3` on one of them, `^Z` takes that line back too; `/resume 3` starts it again. The confirm comes down when your next line arrives, and if anything newer happened before you answer, nothing is
 taken back and it says so. Files the chat changed itself in one turn go back together too: one `^Z`, one confirm that
 counts and names them, each as the turn found it, and a file the turn made is removed. A file whose kept copy is gone
-is named with why, and the rest still go back.
+is named with why, and the rest still go back. A review changes nothing, so `^Z` passes over one, a task's review that lands in the
+middle of a turn included, to what came before it.
 
 ## Merges and conflicts
 

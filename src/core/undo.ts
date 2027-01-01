@@ -227,13 +227,13 @@ const inverseOf = (e: Stamped, lines: Lines): Undo | null => {
   return null;
 };
 
-/** Things that happened and cannot be taken back: named, so `^Z` says why instead of doing nothing. */
+/** Things that happened and cannot be taken back: named, so `^Z` says why instead of doing nothing. A review changes
+ *  nothing, so it is no step at all: `^Z` passes over it to what came before. */
 const IRREVERSIBLE: Readonly<Record<string, string>> = {
-  'task.reviewed': 'a review is a reading, not a change — there is nothing to undo',
   'goal.merged': 'a whole plan of tasks merged: undo them one at a time, newest first',
 };
 
-const CHANGED: ReadonlySet<string> = new Set(['task.merged', 'task.failed', 'memory.forgotten', 'task.reviewed', 'goal.merged', 'repo.left', 'repo.renewed', 'decision.made', 'task.created', 'chat.edited', 'chat.ran', 'files.copied']);
+const CHANGED: ReadonlySet<string> = new Set(['task.merged', 'task.failed', 'memory.forgotten', 'goal.merged', 'repo.left', 'repo.renewed', 'decision.made', 'task.created', 'chat.edited', 'chat.ran', 'files.copied']);
 
 /** A task the timeline overlay forked from a turn (T18 row 6): its brief opens with these words. Filing it is
  *  the one filing `^Z` takes back — stopping the fork before it has done anything — because it was a keypress
@@ -345,7 +345,7 @@ const turnEdits = (newest: Edited, older: readonly Stamped[], sofar: ReadonlySet
 /** How far back `^Z` reads: the newest this many events an undo could be about. */
 export const UNDO_TAIL = 200;
 /** The events an undo could be about; anything else is noise between them. */
-export const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'task.reviewed', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'decision.reversed', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
+export const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'decision.reversed', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
 
 /** One walk of a tail, newest first, with what a newer event put back and every line's tasks read over it first. */
 type Walk = { readonly spent: Set<string>; readonly lines: Lines; readonly newestFirst: readonly Stamped[] };
