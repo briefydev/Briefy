@@ -790,6 +790,25 @@ describe('the store showing one piece of work alone', () => {
     expect(values(shown.recent(TYPES, LOG, undefined))).toEqual([]);
   });
 
+  // A count has no limit to cut it, so it is asked of each task that has a decision, once, and never of every row.
+  it('counts the supervisor’s decisions and reads the parks still waiting of their work alone', () => {
+    const store = freshStore();
+    // Six tasks: theirs, a and b decided; three decided nothing.
+    const [mine = '', a = '', b = ''] = [1, 2, 3, 4, 5, 6].map(() => filed(store.addTask('work', 'implement')));
+    let asked = 0;
+    const of = (id: string): boolean => { asked += 1; return id === mine; };
+    const decided = (seq: number, taskId: string, until = 0): void => { store.appendEvent(stampedSchema.parse({ type: 'supervisor.decided', taskId, what: 'act', outcome: until === 0 ? 'allowed' : 'parked', lift: until === 0 ? '' : 'l', until, seq, at: seq })); };
+    // Theirs: 2 allowed, 1 parked until 150. Task a: parked until 200, 1 allowed; task b: parked until 50, 1 allowed; a task no row holds: 1 allowed.
+    decided(1, mine); decided(2, mine, 150); decided(3, mine); decided(4, a, 200); decided(5, a); decided(6, b, 50); decided(7, b); decided(8, 'ghost');
+    const shown = onlyWork(store, of);
+    expect([values(store.decidedCount()), values(shown.decidedCount())]).toEqual([{ parked: 3, other: 5 }, { parked: 1, other: 2 }]);
+    // Asked of the 4 ids with a decision (theirs, a, b, the ghost), not of the 6 rows.
+    expect(asked).toBe(4);
+    asked = 0;
+    // Waiting at 100: theirs (150) and a's (200); b's wait is over. Asked of the 2 ids waiting.
+    expect([values(store.parksWaiting(undefined, 100)).map((e) => e.seq), values(shown.parksWaiting(undefined, 100)).map((e) => e.seq), asked]).toEqual([[2, 4], [2], 2]);
+  });
+
   it('holds a list of a thousand ids and more in one read', () => {
     const store = freshStore();
     const ids = Array.from({ length: 1200 }, () => filed(store.addTask('work', 'implement')));
