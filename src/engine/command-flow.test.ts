@@ -317,4 +317,14 @@ describe('a command typed bare on a task’s own tab', () => {
     commandAction(s, deps, { kind: 'edit', index: 0 });
     await vi.waitFor(() => { expect(s.state().ui.commandForm?.choices.map((c) => c.value)).toEqual(['19']); });
   });
+
+  // A run's /undo after four landings showed an empty list and "No choices are available here yet".
+  it('says what /undo covers, and what takes back the chat’s edits and a merge, where no agent turn is there to put back', async () => {
+    const { s, run } = standing({ onTab: true });
+    s.event({ type: 'task.merged', taskId: '18', branch: 'b18', files: [], auto: false, seq: 5, at: 5, repo: '/demo' });
+    openCommandFlow(s, '/undo', () => undefined, run);
+    commandAction(s, deps, { kind: 'edit', index: 0 });
+    await vi.waitFor(() => { expect(s.state().ui.commandForm?.message).not.toBe(''); });
+    expect([s.state().ui.commandForm?.choices, s.state().ui.commandForm?.message]).toEqual([[], '/undo puts back files an agent CLI changed in its own tab (/drive), and none has here yet. ^Z takes back the newest change instead: the chat’s own edits, or a merge, as a revert commit.']);
+  });
 });
