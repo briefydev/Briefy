@@ -27,6 +27,7 @@ import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js';
 import { blockingIn, blockingOf, mustFixLine, openSaid } from './severity.js';
 import { newestVerdict, onBaseOf, saysUngated, verdictGate } from './nothing-ran.js';
 import { git } from '../core/git-output.js';
+import { heldMerge } from '../core/words.js';
 import { landingOf } from './lands-on.js';
 import { heldWorkId, tipOf, workOf, type Work } from './landed.js';
 import { isFrom } from '../memory/work-origin.js';
@@ -116,7 +117,7 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
   if (verdict?.checks.some((c) => c.empty === true) === true) return 'it changed nothing, so there is nothing to merge';
   // A run that ran nothing is no red: a note on the take (`verdictOn`). A red that was red on the base first is still red.
   if (gate === null || saysUngated(gate)) return null;
-  return `${gate}${onBase === undefined ? ', and the judge took it anyway' : ''} — yours to /merge ${work} or /drop ${work}`;
+  return `${gate} — ${heldMerge(work)}`;
 };
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
 

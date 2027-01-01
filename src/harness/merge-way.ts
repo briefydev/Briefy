@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { rm, writeFile } from 'node:fs/promises';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Git, type Result } from '../core/result.js';
 import { hookWidth, shortened } from '../core/phrase.js';
 import { withRulesAside } from '../workers/rules-files.js';
 import { BRIEFY_COAUTHOR, sameTrailer, taskTrace, tracedId } from '../workers/coauthor.js';
@@ -25,7 +25,6 @@ import { ownTemp } from '../workers/own-temp.js';
  *  in a sentence the developer reads. */
 export type Landable = { readonly branch: string; readonly worktree: string | null; readonly kind: 'task' | 'goal'; readonly label: string; readonly origin?: { readonly kind: string; readonly ref: string } | undefined } & Partial<Separate>;
 
-type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 /** git in the developer's repo, and git in the task's own checkout — the worker's directory, whose git is the
  *  pinned one with no hook or program that tree names (§1.51, `daemon-git.ts`): a replay run through a `.git` the
  *  worker pointed elsewhere ran that repo's hooks as the user, and under Husky 9 (`core.hooksPath=.husky/_`, an

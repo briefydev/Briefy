@@ -186,14 +186,25 @@ describe('what the daemon wakes the front with', () => {
     expect(pushed.join('\n').replace(EVENT_PREFIX, '')).toBe('task #6 done — added --json; PR not opened (gh blocked in jail) · still red, as before: 1 test already failing on main · no pull request: origin is a folder on this computer; the branch is pushed to origin/json-flag · /report 6 has the details');
   });
 
-  // Step 4 (#179): the verifier refused, the judge took the report, and the chat was told only "done".
-  it('says the red checks on the done line of a task the judge took over them', async () => {
-    const { bus, pushed, wake } = woken();
-    bus.emit({ type: 'task.verified', taskId: '5', passed: false, checks: [{ name: 'test', ok: false, evidence: 'Startup Error', rule: '' }, { name: 'lint', ok: true, evidence: '', rule: '' }, { name: 'typecheck', ok: false, evidence: 'TS5033', rule: '' }] });
-    bus.emit({ ...done, taskId: '5', branch: '' });
+  // Step 4 (#179): the verifier refused, the judge took the report, and the chat was told only "done". Run 4: a check
+  // whose program the sandbox could not start held the work, and the done line said Briefy lands it next. Held work is
+  // the person's to land, and a check that never ran says so in its row's own words.
+  it.each([
+    { checks: [{ name: 'test', ok: false, evidence: 'Startup Error', rule: '' }, { name: 'lint', ok: true, evidence: '', rule: '' }, { name: 'typecheck', ok: false, evidence: 'TS5033', rule: '' }], branch: '', said: 'accepted over red checks: test, typecheck · /report 5 has the details' },
+    { checks: [{ name: 'test', ok: false, notChecked: true, evidence: 'could not start: /bin/sh: node: command not found\nmore', rule: '' }], branch: 'feat/split', said: 'test could not start: /bin/sh: node: command not found · /merge 5 checks it again and lands it if green, /drop 5 discards it · /report 5 has the details' },
+    { checks: [{ name: 'lint', ok: false, evidence: '2 errors', rule: '' }, { name: 'test', ok: false, notChecked: true, evidence: 'not run: its own files could not be laid', rule: '' }], branch: 'feat/split', said: 'accepted over red checks: lint · test not run: its own files could not be laid · /merge 5 checks it again and lands it if green, /drop 5 discards it · /report 5 has the details' },
+    // Timed out alone: Briefy lands it where the merge queue takes it, and where not, its hold's own line says why.
+    { checks: [{ name: 'test', ok: false, evidence: 'timed out, not failed — stopped at 5m00s', rule: '' }], branch: 'feat/split', said: 'accepted over red checks: test · Briefy lands it next, or says why not · /report 5 has the details' },
+  ] as const)('says the red checks on the done line of a task taken over them, held as yours on full-auto: $said', async ({ checks, branch, said }) => {
+    const bus = createBus(), pushed: string[] = [];
+    const wake = createWake({ bus, push: (input) => { pushed.push(shownNews(input)); return Promise.resolve(); }, stands: () => standsOf({ state: 'done' }, { takes: true }) });
+    bus.emit({ type: 'task.verified', taskId: '5', passed: false, checks: [...checks] });
+    bus.emit({ ...done, taskId: '5', branch });
+    // Work on a branch waits for its review's end (`reviewing`); one that says nothing of its own lets the line go.
+    bus.emit({ type: 'task.unreviewed', taskId: '5', why: 'waived' });
     await until(() => pushed.join('\n').includes('#5'), WAIT_MS);
     wake.stop();
-    expect(pushed.join('\n').replace(EVENT_PREFIX, '')).toBe('task #5 done — added split · accepted over red checks: test, typecheck · /report 5 has the details');
+    expect(pushed.join('\n').replace(EVENT_PREFIX, '')).toBe(`task #5 done — added split · ${said}`);
   });
 
   it('pushes one turn per landing, never two at once, and batches what lands while one is reporting', async () => {

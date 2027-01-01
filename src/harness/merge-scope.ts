@@ -1,13 +1,12 @@
 // S251: a merge proves only the difference from its nearest checked tip. A missing or unusable proof falls back
 // to the whole gate; ancestry alone never makes a tree green.
-import type { Result } from '../core/result.js';
+import type { Git } from '../core/result.js';
 import type { DeclaredCheck } from './checks.js';
 import { greenGateAt, greenGateHeads, type GateProof } from './receipts.js';
 import type { Stood } from '../workers/check-packages.js';
 import type { Jail } from '../workers/jail.js';
 import type { Check } from './verify.js';
 
-type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 export type MergeScope = {
   readonly sha: string;
   readonly tree: string;

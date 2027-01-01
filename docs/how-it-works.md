@@ -1413,7 +1413,11 @@ When you open a CLI yourself, more of it is yours:
   Where it did not, the report is taken, not sent back, and the row says
   `still red, as before: 2 tests already failing on main`. It is still red, so full-auto does not merge it;
   where the run counts no cases, or was stopped at its time limit, it says
-  `accepted over red checks: test — the verifier: test failed the same way before this task began`. Where the judge
+  `accepted over red checks: test — the verifier: test failed the same way before this task began`. Work a red check
+  holds is yours to land: its done line says `/merge N checks it again and lands it if green, /drop N discards it`,
+  never that Briefy lands it next, and a check that never ran says so in its row's own words, not as a red taken over.
+  `/merge` runs the declared checks on the merged tree (or the merge queue runs the suite) and lands only on green; to
+  land such work, make the check pass, change what the repo declares, or merge it by hand. Where the judge
   gives no answer, the check stays red and goes back to the agent like any other, and the row says why. That happens
   when the chat is not up yet, when its model has no door without tools (an agent chat such as Cursor or Copilot, or
   integrated plan chat, `/settings plan-chat on`), when the call fails, or when the answer is neither yes nor no. The

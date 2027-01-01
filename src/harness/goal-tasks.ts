@@ -4,13 +4,12 @@
 // conflict nobody resolved — stays `done`. An enclosing landing commits its own rows and event with these tasks, after
 // all git reads settle. Carried tasks have no task.merged event: only the whole goal landed, so no child gets an undo
 // or a learned rule.
-import { ok, orThrow, type Result } from '../core/result.js';
+import { ok, orThrow, type Git, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { latestCompletion } from '../memory/task-completion.js';
 import { fixesIn } from './fix-line.js';
 import { board } from './task-row.js';
 
-type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
 type Reconciliation = { readonly finish?: () => Result<void, Error> };
 type Goal = { readonly id: string; readonly branch: string } & Reconciliation;

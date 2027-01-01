@@ -12,12 +12,13 @@ import { BY_YOU } from '../tools/types.js';
 import { FRONT } from '../core/budgets.js';
 import { PICTURE_ENDS } from '../core/files.js';
 import { goalDropState, goalTally, type EventBus, type NewsAbout, type Stamped } from '../core/events.js';
-import { STOPPED_BY_BRIEFY, FRONT_ONLY, liftSaid, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou, stopResumes } from '../core/words.js'; import { submodulesNote } from '../core/submodules.js';
+import { STOPPED_BY_BRIEFY, FRONT_ONLY, heldMerge, liftSaid, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou, stopResumes } from '../core/words.js'; import { submodulesNote } from '../core/submodules.js';
 export { shownNews } from '../core/words.js';
 import { UNGATED_HERE } from '../core/prefer.js';
 import { waitShort } from './goal-block.js';
 import { isGoalId } from '../core/goal.js';
-import { verdictGate } from './nothing-ran.js';
+import { saysUngated, verdictGate } from './nothing-ran.js';
+import { timedOutOnly } from './verify-scope.js';
 import { EVENT_PREFIX, type Act } from './front-state.js';
 import { clip } from './landing.js';
 import { blockingOf, mustFixLine } from './severity.js';
@@ -35,12 +36,16 @@ const NOTES_CHARS = 4000;
 /** One event by its name. Read here, never written: the runner alone says a task is done (`grading.test.ts`). */
 type Of<K extends Stamped['type']> = Extract<Stamped, { readonly type: K }>;
 /** What each task's newest verdict says beside `done`, by task id. */
-type Gates = ReadonlyMap<string, string>;
+type Gate = { readonly said: string; readonly holds: boolean };
+type Gates = ReadonlyMap<string, Gate>;
 /** Where a piece of work stands as a line of it is said: the goal it lands with, or null, and whose its landing is:
  *  yours, Briefy's or, once merged or gone on, nobody's. `resumes`: it ended short and `/resume` takes it up. */
 type Stands = (id: string) => { readonly goal: string | null; readonly landing: 'yours' | 'briefy' | 'none'; readonly resumes: boolean };
 /** The next step finished work has, off where it stands: never a merge of what is merged, or is being merged. */
 const landsNext = (id: string, stands: Stands, yours: string, lead = ''): string => (yours === '' ? '' : { yours, briefy: `${lead}Briefy lands it next, or says why not`, none: '' }[stands(id).landing]);
+/** Work its verdict holds is the person's to land, never Briefy's next, and `/merge` checks it again (`disposition.ts gateHold`). */
+const heldStands = (stands: Stands, gate: Gate | undefined): Stands => (gate?.holds === true ? (id) => ({ ...stands(id), landing: stands(id).landing === 'none' ? 'none' : 'yours' }) : stands);
+const heldNext = (id: string, gate: Gate | undefined, plain: string): string => (plain === '' || gate?.holds !== true ? plain : ` · ${heldMerge(id)}`);
 /** **A picture the line carried is said as a picture** (the phone, 2026-11-25): a sent one is named by its Mac path
  *  (`sent-pictures.ts`), which the goal's news quoted as the user's words; a file of the repo, by its own path, stays. */
 const PICTURE_PATH = new RegExp(String.raw`(^|\s)@\/\S+${PICTURE_ENDS}(?=\s|$)`, 'giu');
@@ -64,22 +69,21 @@ const wholeWhy = (text: string, id: string): string => {
   return line.length <= WHY_CHARS ? line : `${line.slice(0, WHY_CHARS)}… /report ${id} has the rest`;
 };
 
-/** **A finish no check ran is not news of a pass** (row 41, 2026-10-01): its row said `ungated`, and the front — told
- *  only "done" — reported done. Nor is one the judge took over red checks (step 4, #179). `gates`: what each task's
- *  newest verdict says beside `done` (`createWake` keeps them, `nothing-ran.ts verdictGate`). */
+/** **A finish no check ran is not news of a pass**: its row said `ungated`, and the front, told only "done", reported done.
+ *  Nor is one taken over red checks. `gates`: what each task's newest verdict says beside `done` (`createWake` keeps them,
+ *  `nothing-ran.ts verdictGate`), and whether it holds the work; a run past its time alone is Briefy's to land, or its hold says why. */
 const doneLine = (e: Of<'task.done'>, gates: Gates, stands: Stands): string | null => {
   // A review speaks through `task.reviewed`; its own done line would be the same news twice.
   if (e.reviewOf !== null) return null;
   const said = gates.get(e.taskId);
-  const gate = said === undefined ? '' : ` · ${said}`;
-  const goalOf = (id: string): string | null => stands(id).goal;
+  const gate = said === undefined ? '' : ` · ${said.said}`;
   // A goal's task lands with its goal, never by itself (2026-10-27: "/merge 2188" offered one piece of g176). The news says
   // the title, the result and the next command (walk 3, 2026-11-28: "show only whats needed"); the branch, and the goal it
   // lands with, go on the front's own line, never drawn (`words.ts FRONT_ONLY`).
-  const goal = goalOf(e.taskId);
+  const goal = stands(e.taskId).goal;
   const lands = e.branch === '' || goal !== null || e.changed === 0 ? '' : ` · /merge ${e.taskId} lands it, /drop ${e.taskId} discards it`;
   const known = e.branch === '' ? '' : `\n${FRONT_ONLY}its branch is ${e.branch}${goal === null ? '' : `; it lands with goal ${goal}`}`;
-  return `task #${e.taskId} done — ${head(e.summary)}${gate}${landsNext(e.taskId, stands, lands, ' · ')} · /report ${e.taskId} has the details${known === '' || e.changed === 0 ? known : `${known}; the branch goes once it lands`}`;
+  return `task #${e.taskId} done — ${head(e.summary)}${gate}${landsNext(e.taskId, heldStands(stands, said), heldNext(e.taskId, said, lands), ' · ')} · /report ${e.taskId} has the details${known === '' || e.changed === 0 ? known : `${known}; the branch goes once it lands`}`;
 };
 
 /** A stop you made is said as yours, never as a failure. How it is taken up again is the front's own line, never drawn. */
@@ -88,9 +92,8 @@ const failedLine = (e: Of<'task.failed'>, stands: Stands): string | null => {
   if (by !== null) return e.message.startsWith(STOPPED_BY_BRIEFY) ? null : `task #${e.taskId} stopped ${head(by)}${stands(e.taskId).resumes ? `\n${FRONT_ONLY}${stopResumes(e.taskId)} from where it stopped, when the user asks for it` : ''}`;
   const message = e.message.replace(`; ${STARTUP_HOLD}`, '');
   const hold = message === e.message ? '' : `${STARTUP_HOLD}; `;
-  return `task #${e.taskId} failed — ${wholeWhy(`${hold}${message}`, e.taskId)}${nextAfter(e)}`;
+  return `task #${e.taskId} failed — ${wholeWhy(`${hold}${message}`, e.taskId)}${e.message.startsWith('killed') ? '' : ` · /resume ${e.taskId} tries again from its checkpoint`}`;
 };
-const nextAfter = (e: Of<'task.failed'>): string => (e.message.startsWith('killed') ? '' : ` · /resume ${e.taskId} tries again from its checkpoint`);
 
 /** It names the command that reads what landed: named none, the front made one up — "check it out … via act diff 1",
  *  its own tool's name, on the first run (2026-09-30). A merge that lists no files says nothing of them (task row 62,
@@ -147,13 +150,12 @@ const taskLine = (e: Stamped, gates: Gates, stands: Stands): string | null => {
 
 const interruption = (e: Extract<Stamped, { type: 'goal.dropped' }>): string => { const state = goalDropState(e); return `goal ${e.goalId} ${state === 'awaiting' ? 'waits' : state} — ${head(e.reason)}`; };
 
-const NO_GATES: Gates = new Map();
 /** A question nobody but Briefy's safe line answered: a chat not asked it yet may still say better. */
 const answeredLine = (e: Extract<Stamped, { type: 'task.answered' }>): string | null => (e.from === 'supervisor' && e.taskId !== '' && e.chatAsked !== true ? `#${e.taskId} asked “${e.question}” and got Briefy's safe line, with nobody to ask — /tell ${e.taskId} <answer> answers it from what you know` : null);
 
 /** What one event says, in the words the front is woken with — or nothing, for an event that is not a landing.
  *  Each line names the next step in the product's own commands, so the front can offer it in the same breath. */
-export const wakeLine = (e: Stamped, gates: Gates = NO_GATES, stands: Stands = () => standsOf(undefined, { takes: false })): string | null => {
+export const wakeLine = (e: Stamped, gates: Gates = new Map(), stands: Stands = () => standsOf(undefined, { takes: false })): string | null => {
   // A goal done says its tally and two commands, never its summary: every task's own, said as each landed, read as noise
   // glued in one paragraph (the first-time walk, 2026-11-28). Failed, its why first (task row 102: cut off, the chat named
   // a cause of its own). Merged, it is said once: the `/merge` that asked for it says nothing more (`endedNews`).
@@ -193,16 +195,16 @@ export type SaidNews = Omit<News, 'line'> & { readonly line: string };
 const aboutOf = (e: Stamped): NewsAbout => ({ ...(e.type.startsWith('task.') && 'taskId' in e && typeof e.taskId === 'string' ? { taskId: e.taskId } : {}), ...(e.type.startsWith('goal.') && 'goalId' in e && typeof e.goalId === 'string' ? { goalId: e.goalId } : {}), ...(e.type === 'task.failed' || (e.type === 'goal.done' && e.failed > 0) ? { failed: true as const } : {}) });
 
 /** A verdict, kept for the finish it lets through: one that ran no check, or the judge took over red, is said done. */
-const heardVerdict = (gates: Map<string, string>, e: Of<'task.verified'>): void => {
+const heardVerdict = (gates: Map<string, Gate>, e: Of<'task.verified'>): void => {
   const gate = verdictGate(e);
   if (gate === null) gates.delete(e.taskId);
-  else gates.set(e.taskId, e.firstUngated === true ? `${gate} · ${UNGATED_HERE}` : gate);
+  else gates.set(e.taskId, { said: e.firstUngated === true ? `${gate} · ${UNGATED_HERE}` : gate, holds: !saysUngated(gate) && !timedOutOnly(e.checks) });
 };
 /** **What the take and the publication said after the verdict**: a red already red on the base is still red, as before
  *  (`recourse.ts answered`), and Briefy's word on the pull request (`lands-on.ts sayPublished`) rides the done line. */
-const heardAfter = (gates: Map<string, string>, e: Stamped): void => {
-  if (e.type === 'task.alert' && e.onBase !== undefined) gates.set(e.taskId, redAsBefore(e.onBase));
-  if (e.type === 'task.landing' && e.published !== undefined) gates.set(e.taskId, [gates.get(e.taskId), e.published].filter((part) => part !== undefined).join(' · '));
+const heardAfter = (gates: Map<string, Gate>, e: Stamped): void => {
+  if (e.type === 'task.alert' && e.onBase !== undefined) gates.set(e.taskId, { said: redAsBefore(e.onBase), holds: true });
+  if (e.type === 'task.landing' && e.published !== undefined) gates.set(e.taskId, { said: [gates.get(e.taskId)?.said, e.published].filter((part) => part !== undefined).join(' · '), holds: gates.get(e.taskId)?.holds === true });
 };
 
 export type Wake = { readonly stop: () => void };
@@ -312,7 +314,7 @@ export const createWake = (o: WakeOptions): Wake => {
   const stands: Stands = o.stands ?? ((id) => ({ goal: taskOf(id)?.goalId ?? null, landing: 'yours', resumes: false }));
   const reviews = reviewing(land, taskOf);
   // A task's newest verdict comes before its finish; the finish is said once, and lets it go.
-  const gates = new Map<string, string>();
+  const gates = new Map<string, Gate>();
   const off = o.bus.subscribe((e) => {
     if (e.type === 'task.verified') heardVerdict(gates, e);
     heardAfter(gates, e);

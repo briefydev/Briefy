@@ -9,7 +9,7 @@
 import { plural } from '../core/words.js'; import { isLockFile, lockSaid } from '../core/changes.js';
 import { tmpdir } from 'node:os';
 import { checkLimitMs, covered, type DeclaredCheck } from './checks.js';
-import { ok, type Result } from '../core/result.js';
+import { ok, type Git, type Result } from '../core/result.js';
 import { checkJail } from '../workers/shared-checks.js';
 import { checkoutAt } from './throwaway.js';
 import { clean, command, OWN_REFUSED, touchedIn, type Check } from './verify.js';
@@ -27,7 +27,6 @@ import { mergeScope, type MergeScope } from './merge-scope.js';
 import { refusedSaid } from '../workers/check-door.js';
 import { existsIn, planned, QUEUE_DECIDES, timedOutOnly } from './verify-scope.js';
 
-type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
 const WORDS_LINES = 2;
 

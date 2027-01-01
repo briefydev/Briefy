@@ -6,7 +6,7 @@
 // row stays `done` until then: the queue's own `/merge` lands it once main has the commit, or says it was sent back.
 import { sentBackWhy } from './queue-out.js';
 import type { EventBus } from '../core/events.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, type Git, type Result } from '../core/result.js';
 import { waitFor } from '../core/wait.js';
 import type { Store } from '../memory/store.js';
 import { defaultBranch } from '../workers/daemon-git.js';
@@ -14,7 +14,6 @@ import { pushChecked } from '../workers/landed-secrets.js';
 import { landedLine, said } from './merge-after.js';
 import { cutHolds } from './merge-wait.js';
 
-type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 type Work = { readonly id: string; readonly kind: 'task' | 'goal'; readonly landed: string | null };
 
 /** The brief a merge's trial commit carries for the repo's own commit hook to read (`merge-into.ts`): a task's own; for a goal, its line
