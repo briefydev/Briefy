@@ -12,6 +12,7 @@ import { beforeGoalReport, saveGoalReport } from './goal-report.js'; import type
 import type { Compiled } from '../memory/compile.js';
 import { partsOrRows } from '../memory/goal-parts.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
+import { letGoIn, letGoOf, letGoSaid, notInGoal, partSaid } from '../memory/removed.js';
 import type { Jail } from '../workers/jail.js';
 import type { Worktree } from '../workers/worktree.js';
 import type { Asker } from './ask.js';
@@ -33,7 +34,7 @@ import { createGoalRest } from './goal-rest.js'; import { goalCheckout, goalFold
 import { outOfCrew } from './crew.js';
 import { afterRow, STARTING_ROW, taskOutcome } from '../core/words.js';
 import type { TaskControls } from '../tools/types.js'; import { pausedGoal, pausedByParks } from './park.js'; import { nobodyAskedFor } from './never.js'; import { landingTitleOf } from '../ui/work-title.js';
-import { backToGoal, goalShut, goalStarts, says, startsWithout, withPredecessors } from './goal-waits.js';
+import { allLetGo, backToGoal, goalShut, goalStarts, missedBecause, says, startsWithout, withPredecessors } from './goal-waits.js';
 import { planParentGoal, discardGoalPlan, filePlanTasks } from './goal-planning.js';
 import { goalInputs, planWithInputs } from './goal-external-files.js';
 import type { WorkerAnswer } from './worker-answer.js'; import { joinedBy, type MoveOpen } from '../workers/sandbox-move.js';
@@ -93,9 +94,9 @@ export type Goals = { /** An admitted planning/advancement chain, rather than th
 
 
 /** What its landing and branch say against a goal: work not integrated, no branch at all (it integrated nothing: never a
- *  quiet green), and its branch's red check, the one gap a task may close (`goalCompletion`). */
-const landingNotes = (g: { readonly problems: readonly string[]; readonly noBranch: boolean; readonly verdict: GoalProof['checks'] }): { readonly notes: readonly string[]; readonly red: string } => ({
-  notes: [...g.problems.map((p) => `not integrated: ${p}`), ...(g.noBranch ? ['this work never got a branch: nothing was integrated'] : [])],
+ *  quiet green), every part let go (`allLetGo`), and its branch's red check, the one gap a task may close (`goalCompletion`). */
+const landingNotes = (g: { readonly problems: readonly string[]; readonly noBranch: boolean; readonly verdict: GoalProof['checks']; readonly allGone: string }): { readonly notes: readonly string[]; readonly red: string } => ({
+  notes: [...g.problems.map((p) => `not integrated: ${p}`), ...(g.noBranch ? ['this work never got a branch: nothing was integrated'] : []), ...(g.allGone === '' ? [] : [g.allGone])],
   red: g.verdict?.passed === false ? `its branch fails its own checks: ${g.verdict.text}` : '',
 });
 
@@ -133,7 +134,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
 
   const block = (row: TaskRow, on: readonly TaskRow[], why: string): void => { started.add(row.id); blockBehind({ store: o.store, bus: o.bus }, row, on, why); };
 
-  const landing = createLanding({ bus: o.bus, rowsOf, stateOf, fileTask: (goalId, brief, mode, { of, files }) => fileTask(goalId, brief, mode, { dependsOn: [of], origin: { kind: 'merge-fix', ref: of, facts: { files } } }), alone: () => nobodyAskedFor(o.profile()), titleOf: (row) => landingTitleOf(row.id, o.store), credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.repo) });
+  const landing = createLanding({ bus: o.bus, rowsOf, stateOf, letGo: (id) => letGoIn(o.store, id), fileTask: (goalId, brief, mode, { of, files }) => fileTask(goalId, brief, mode, { dependsOn: [of], origin: { kind: 'merge-fix', ref: of, facts: { files } } }), alone: () => nobodyAskedFor(o.profile()), titleOf: (row) => landingTitleOf(row.id, o.store), credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.repo) });
 
   type Ready = { readonly rows: readonly TaskRow[]; readonly from: string | null; readonly landed: ReadonlySet<string> };
 
@@ -144,22 +145,27 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     // A wait only a shared file made lets go of a task that stopped (S264): it starts once, from the branch as it is.
     const deps = predecessors(ready.rows, row, stateOf), held = heldBy(deps, stateOf);
     if (held.length > 0) { block(row, held, 'did not finish'); return; }
-    const failed = deps.filter((d) => FAILED_STATES.has(stateOf(d)));
+    const failed = deps.filter((d) => FAILED_STATES.has(stateOf(d)) || stateOf(d) === 'dropped');
     const running = deps.filter((d) => !DONE_STATES.has(stateOf(d)) && !failed.includes(d));
     if (running.length > 0) { says(o, row, afterRow(running.map((d) => d.id))); return; }
     // The plan dial holds every task at the gate; saying so on the row is the difference between a dial and a bug.
     if (o.profile() === 'plan') { o.store.updateTask(row.id, { summary: 'planned, not started (plan profile — Shift+Tab to change, /resume it to start)' }); return; }
     // A fix task is the thing that lands its dependency: it must never wait for it to be landed first.
     const missing = isFrom(row, 'merge-fix') ? [] : deps.filter((d) => !failed.includes(d) && !ready.landed.has(d.id));
-    // Not landed yet is not the same as never landing: a predecessor whose landing has not been concluded waits.
-    const unlanded = missing.filter((d) => !landing.stuck(ready.rows, d));
+    // Not landed yet is not the same as never landing: a predecessor whose landing has not been concluded waits. One the
+    // user let go never lands by itself, so it is started without, unless whether they did could not be read.
+    const letGo = missing.map((d) => ({ d, gone: letGoOf(o.store, d) }));
+    const unread = letGo.flatMap((x) => (x.gone !== null && 'unread' in x.gone ? [`${afterRow([x.d.id])} — ${letGoSaid(x.gone)}`] : []));
+    if (unread.length > 0) { says(o, row, unread.join(' · ')); return; }
+    const unlanded = letGo.filter((x) => x.gone === null && !landing.stuck(ready.rows, x.d)).map((x) => x.d);
     if (unlanded.length > 0) { says(o, row, afterRow(unlanded.map((d) => d.id))); return; }
     const missed = [...failed, ...missing];
+    const why = (d: TaskRow): string => missedBecause(stateOf(d), letGo.find((x) => x.d === d)?.gone ?? null);
     started.add(row.id);
-    const brief = withPredecessors(row, deps, missed);
+    const brief = withPredecessors(row, deps, missed, why);
     o.store.updateTask(row.id, { brief });
     says(o, row, STARTING_ROW);
-    if (missed.length > 0) o.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: startsWithout(missed) });
+    if (missed.length > 0) o.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: startsWithout(missed, why) });
     o.start(row.id, brief, asMode(row.mode), startsFrom(ready.rows, row, ready.from, ready.landed));
   };
 
@@ -179,10 +185,12 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     // The goal is the work you asked for: a review, and the fix a review asked for, are said in the summary but
     // never counted as the goal's own success or failure (R20 review).
     const mine = rows.filter((r) => r.reviewOf === null);
-    const parts = rows.map((r) => `#${r.id} ${taskOutcome({ state: stateOf(r), summary: clip(r.summary, PLAN.predecessorChars) })}`);
+    // A part the user let go none of whose work ever landed (`memory/removed.ts notInGoal`) is not the goal's work.
+    const gone = new Map(rows.map((r) => [r.id, notInGoal(o.store, r)]));
+    const parts = rows.map((r) => `#${r.id} ${partSaid(gone.get(r.id) ?? null, goalId) ?? taskOutcome({ state: stateOf(r), summary: clip(r.summary, PLAN.predecessorChars) })}`);
     const problems = goal === null ? [] : await landing.notIntegrated(goalId, goal); const verdict = await branchVerdict({ goalId, goal, rows, unlanded: problems }, parts.join(' · '));
-    const { notes, red } = landingNotes({ problems, noBranch: goal === null && o.repo !== '', verdict });
-    const done = mine.filter((r) => DONE_STATES.has(stateOf(r))).length;
+    const { notes, red } = landingNotes({ problems, noBranch: goal === null && o.repo !== '', verdict, allGone: allLetGo(mine, gone) });
+    const done = mine.filter((r) => DONE_STATES.has(stateOf(r)) && gone.get(r.id) === null).length;
     // A task you stopped, or removed from the crew, remains failed in the store, but is neither a success nor a failure
     // of the goal's requirements: the goal is read as it stands (`outOfCrew`, the rows `waitedOn` waits on none of).
     const failed = mine.filter((r) => !DONE_STATES.has(stateOf(r)) && !outOfCrew({ ...r, state: stateOf(r) }) && !handedOn(rows, r.id)).length + notes.length;

@@ -7,7 +7,7 @@ import { createBus } from '../core/events.js';
 import { err, ok } from '../core/result.js';
 import { goalIn, type Origin, type Store } from '../memory/store.js';
 import { reviewRef } from './review-fixture.js';
-import { freshStore, settled } from './fixture.js';
+import { freshStore, markRemoved, settled } from './fixture.js';
 import { createDisposition, disposeOf, type Verdict } from './disposition.js';
 import { ownerPaused } from './park.js';
 import { sweptOnto } from './landed.js';
@@ -347,6 +347,22 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     expect(alerts).toEqual([`shadow-held: not taken — full-auto not switched on: finished work waits for your /merge g1 · /mode, then ↵ switches it on`]);
   });
 
+  /** The reports goal, running on the checkout git describes (`reportsGit`), and its first task finished on its branch. */
+  const reportsPart = () => {
+    io.git.mockImplementation((_repo, args) => Promise.resolve(ok(reportsGit(args))));
+    const { store, bus, goal } = runningReports();
+    const [task = ''] = approveGoal({ store, bus }, goal, ['build the reports page']);
+    expect(fakeDone(store, task, { branch: 'feat/reports', base: reviewRef('reports-base'), adapter: 'codex' }).ok).toBe(true);
+    return { store, bus, goal, task };
+  };
+  /** The goal said done on full-auto: what its disposition merged, and what its row says after. */
+  const disposedAs = async (o: Pick<ReturnType<typeof reportsPart>, 'store' | 'bus' | 'goal'>, expected: readonly [readonly string[], string]): Promise<void> => {
+    const merged: string[] = [];
+    const disposed = createDisposition({ store: o.store, bus: o.bus, cwd: '', profile: () => 'full-auto', merge: (id) => { merged.push(id); return Promise.resolve(ok('')); } });
+    o.bus.emit({ type: 'goal.done', goalId: o.goal, summary: '#1 done', done: 1, failed: 0, notes: 0 });
+    await vi.waitFor(() => { expect([merged, goalIn(o.store, o.goal)?.summary]).toEqual(expected); });
+    disposed.stop();
+  };
   // 2026-10-28: take-main restarts the daemon after every landing, and g186, g164, g165 and g175 each finished on
   // full-auto with a task reviewed before the restart: held on "was reviewed before this daemon started" for a /merge.
   // …and g164 again on #2214, a merge it resolved, which no review ever reads: never reviewed, it asks no verdict.
@@ -359,10 +375,7 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
   ])('reads back earlier reviews, skips work outside review or the crew, and $how', async ({ recorded, left }) => {
     // The checkout declares one check, and the task's branch sits at REPORTS_HEAD with one source file changed: git
     // says so, and nothing else.
-    io.git.mockImplementation((_repo, args) => Promise.resolve(ok(reportsGit(args))));
-    const { store, bus, goal } = runningReports();
-    const [task = ''] = approveGoal({ store, bus }, goal, ['build the reports page']);
-    expect(fakeDone(store, task, { branch: 'feat/reports', base: reviewRef('reports-base'), adapter: 'codex' }).ok).toBe(true);
+    const { store, bus, goal, task } = reportsPart();
     expect(store.updateTask(task, { reviewFindings: '[]', review: { state: 'reviewed', blocking: 0, other: 0, confidence: 1, upTo: REPORTS_HEAD } }).ok).toBe(true);
     const resolved = taskOf(store, 'resolve goal/reports', goal, MERGE_FIX);
     const looked = taskOf(store, 'find where the reports page reads its data', goal);
@@ -371,14 +384,23 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     expect(fakeDone(store, looked, { branch: 'feat/look', mode: 'investigate' }).ok).toBe(true);
     const removed = taskOf(store, 'gather evidence for the reports page', goal);
     store.updateTask(removed, { state: 'failed', branch: 'feat/evidence', dismissedAt: 1 });
+    // A finished part the user took off the board before any review asks none either: its work is no part of the goal.
+    const letGo = taskOf(store, 'draft the reports copy', goal);
+    expect(fakeDone(store, letGo, { branch: 'feat/copy' }).ok).toBe(true);
+    markRemoved(store, letGo);
     expect(fakeGoalDone(store, goal, '').ok).toBe(true);
     // Reviewed clear by the daemon before this one: on the log, never on this process's bus.
     expect(store.nextSeq({ type: 'task.reviewed', taskId: task, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [], at: 1 })).not.toBeNull();
-    const merged: string[] = [];
-    const disposed = createDisposition({ store, bus, cwd: '', profile: () => 'full-auto', merge: (id) => { merged.push(id); return Promise.resolve(ok('')); } });
-    bus.emit({ type: 'goal.done', goalId: goal, summary: '#1 done', done: 1, failed: 0, notes: 0 });
-    await vi.waitFor(() => { expect([merged, goalIn(store, goal)?.summary]).toEqual([recorded ? [goal] : [], left]); });
-    disposed.stop();
+    await disposedAs({ store, bus, goal }, [recorded ? [goal] : [], left]);
+  });
+
+  // Removed after its work landed on the goal branch: that work is the goal's, so it is reviewed as any.
+  it('holds a goal on a part that landed and was then removed, unreviewed', async () => {
+    const { store, bus, goal, task } = reportsPart();
+    expect(store.nextSeq({ type: 'goal.landed', goalId: goal, taskId: task, outcome: 'landed', detail: '', fixTaskId: '', at: 1 })).not.toBeNull();
+    markRemoved(store, task);
+    expect(fakeGoalDone(store, goal, '').ok).toBe(true);
+    await disposedAs({ store, bus, goal }, [[], `not taken — task #${task}: no finished review of it is on record — /review ${task} buys one, /merge ${goal} lands it unread`]);
   });
 
   it('merges a goal that failed on its own branch once the last of its pieces’ PRs merges', () => {

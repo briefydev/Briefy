@@ -20,6 +20,7 @@ import { dialStill } from './merge-wait.js';
 import { heldInShadow } from './shadow.js';
 import { reviewFinished } from './findings.js';
 import { reviewable } from './review-session.js';
+import { leftOutOfGoal } from '../memory/removed.js';
 import { outOfCrew } from './crew.js';
 
 export type GoalInput = {
@@ -82,9 +83,10 @@ const ownTasks = (store: Store, goalId: string): readonly TaskRow[] => valuesOf(
 /** A verdict is asked only of the tasks a review reads (`reviewable`): a goal's merge plumbing, an investigation or a
  *  docs pass that changed nothing is never reviewed, so it never has one, and a goal holding such a task would wait for
  *  good on a verdict for a merge it resolved. Work removed from the crew or stopped by the user asks none either
- *  (`outOfCrew`), as in the goal's report. */
+ *  (`outOfCrew`, and a part the user let go none of whose work is on the goal branch, `memory/removed.ts
+ *  leftOutOfGoal`), as in the goal's report: work of it that landed is reviewed as any. */
 const tasksOf = (store: Store, goalId: string, verdict: GoalDeps['taskVerdict']): Promise<GoalInput['tasks']> =>
-  Promise.all(ownTasks(store, goalId).filter((r) => reviewable(store, r) && !outOfCrew(r)).map(async (r) => {
+  Promise.all(ownTasks(store, goalId).filter((r) => reviewable(store, r) && !outOfCrew(r) && !leftOutOfGoal(store, r)).map(async (r) => {
     const said = await verdict(r.id);
     return { id: r.id, verdict: said, unread: said === undefined && !reviewFinished(store, r.id) };
   }));

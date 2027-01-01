@@ -1004,8 +1004,8 @@ describe('goals', () => {
     await vi.waitFor(() => { expect(started.map((t) => t.taskId)).toEqual(['1', '2', '3']); }, WAIT);
     const brief = started[2]?.line ?? '';
     expect(brief).toContain('Already done for this goal:\n- task #2');
-    expect(brief).toContain('Planned before this task, but not on the goal branch: it did not finish, or never landed. Where your task needs its work, do that part too, or say plainly what is missing:\n- task #1: worker gave up');
-    expect(brief).not.toContain('- task #1: worker gave up\n- task #2');
+    expect(brief).toContain('Planned before this task, but not on the goal branch: it did not finish, or never landed, or the user let it go. Where your task needs its work, do that part too, or say plainly what is missing:\n- task #1, planned as: add the auth middleware\n  worker gave up');
+    expect(brief).not.toContain('  worker gave up\n- task #2');
     expect(h.seen.flatMap((e) => (e.type === 'task.alert' && e.taskId === '3' && e.kind === 'declared' ? [e.detail] : []))).toEqual(['starts without #1, which did not reach the goal branch — its brief says what is missing']);
     expect(h.seen.some((e) => (e.type === 'task.paused' || e.type === 'task.failed') && e.taskId === '3')).toBe(false);
     reportDone(h, '3');

@@ -3,13 +3,14 @@
 // left the others conflicting for good).
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
-import { afterRow } from '../core/words.js';
+import { afterRow, KILLED_BY_YOU } from '../core/words.js';
 import { join } from 'node:path';
 import { err, ok, type Result } from '../core/result.js';
 import { goalIn, taskIn, taskRows, type GoalRow } from '../memory/store.js';
+import { letGoIn } from '../memory/removed.js';
 import { NO_RULES, commitAll, gitSync, tempDir, tempRepo } from '../workers/fixture.js';
 import { createWorktree, type Worktree } from '../workers/worktree.js';
-import { bootHarness, filedTask, freshStore, goalRunnerOn, recordedHarness, recording, type GoalSession } from './fixture.js';
+import { bootHarness, filedTask, freshStore, goalRunnerOn, keepingIn, markRemoved, recordedHarness, recording, type GoalSession } from './fixture.js';
 import { isLanded, openGoal } from './integrate.js';
 import { isFrom, type Origin } from '../memory/work-origin.js';
 import { createLanding } from './landing.js';
@@ -49,7 +50,7 @@ const landingOf = (repo: string, store: ReturnType<typeof freshStore>, fixes: st
     fixes.push(id);
     return ok(id);
   };
-  return { seen, landing: createLanding({ ...(alone === undefined ? {} : { alone }), bus, rowsOf: () => taskRows(store).filter((r) => r.goalId === 'g1'), stateOf: (r) => r.state, fileTask, titleOf: (row) => landingTitleOf(row.id, store), credit: (message) => Promise.resolve({ message, omitted: '' }), worded: (message, at) => worded(git, repo, { message, ...at }), ...(landsOn === undefined ? {} : { landsOn }) }) };
+  return { seen, landing: createLanding({ ...(alone === undefined ? {} : { alone }), bus, rowsOf: () => taskRows(store).filter((r) => r.goalId === 'g1'), stateOf: (r) => r.state, letGo: (id) => letGoIn(store, id), fileTask, titleOf: (row) => landingTitleOf(row.id, store), credit: (message) => Promise.resolve({ message, omitted: '' }), worded: (message, at) => worded(git, repo, { message, ...at }), ...(landsOn === undefined ? {} : { landsOn }) }) };
 };
 /** Completed fixture work reopens before it can be parked or blocked, as the persisted lifecycle requires. */
 const interrupt = (store: ReturnType<typeof freshStore>, id: string, state: string): void => {
@@ -262,6 +263,33 @@ describe('a fix that conflicts in turn', () => {
   });
 });
 
+describe('a part the user let go', () => {
+  const landedIds = (seen: ReturnType<typeof recording>['seen']): readonly string[] => seen.flatMap((e) => (e.type === 'goal.landed' && e.outcome === 'landed' ? [e.taskId] : []));
+  it('is not landed, removed or stopped after it finished, and counts as no work left to land; back on the board, it lands', async () => {
+    const { goal, store, landing, seen, fixes } = await threeToLand();
+    markRemoved(store, '1');
+    expect(store.updateTask('2', { stopReason: 'stop from board', stopRevision: 1 }).ok).toBe(true);
+    await landing.land('g1', goal);
+    expect([landedIds(seen), fixes, await landing.notIntegrated('g1', goal)]).toEqual([['3'], [], []]);
+    store.updateTask('1', { dismissedAt: 0 });
+    await landing.land('g1', goal);
+    expect(fixes).toHaveLength(1);
+    expect(seen.filter((e) => e.type === 'goal.landed' && e.taskId === '1').map((e) => e.type === 'goal.landed' && e.outcome)).toEqual(['conflict']);
+  });
+
+  it('while its fix runs: the fix goes on, and what it finishes is not landed either', async () => {
+    const { repo, goal, store, landing, seen, fixes } = await threeToLand();
+    await landing.land('g1', goal);
+    expect(fixes).toHaveLength(1);
+    markRemoved(store, '2');
+    expect(store.updateTask(fixes[0] ?? '', { state: 'done', branch: await soakBranch(repo, 'fix/soak-2', '2') }).ok).toBe(true);
+    await landing.land('g1', goal);
+    // #3 waited its turn behind that fix; tried once it ended, it conflicts as before. Neither #2 nor its fix is work left to land.
+    const left = (await landing.notIntegrated('g1', goal)).map((p) => p.split(' ')[0]);
+    expect([landedIds(seen), taskIn(store, fixes[0] ?? '')?.state, left]).toEqual([['1'], 'done', ['#3']]);
+  });
+});
+
 describe('a goal’s conflicts on the same files', () => {
   it('file one fix at a time', async () => {
     const { store, goal, fixes, landing, seen } = await threeToLand();
@@ -424,5 +452,93 @@ describe('a goal whose folder is gone', () => {
     expect([existsSync(goal.path), gitSync(repo, HEADS)]).toEqual([false, heads]);
     expect(goalIn(g.h.store, id)).toMatchObject({ state: 'awaiting', summary: summary({ id, index }), worktree: goal.path, base: goal.base });
     ended(g);
+  });
+});
+
+// What waits on a part the user let go: it never lands by itself, so the waiter starts without it, told which and why.
+describe('a task waiting on a part the user let go', () => {
+  const alerts = (g: OnDisk): readonly string[] => g.h.seen.flatMap((e) => (e.type === 'task.alert' && e.taskId === g.index && e.kind === 'declared' ? [e.detail] : []));
+  it.each([
+    ['removed', (g: OnDisk) => { markRemoved(g.h.store, g.notes); }],
+    ['stopped', (g: OnDisk) => { expect(g.h.store.updateTask(g.notes, { stopReason: 'stop from board', stopRevision: 1 }).ok).toBe(true); }],
+  ] as const)('%s by the user: starts without it, its brief and row naming it, what it was and why', async (why, letGo) => {
+    const g = await goalOnDisk();
+    letGo(g);
+    expect(await stepped(g)).toEqual([[], 'queued', [g.index]]);
+    expect(taskIn(g.h.store, g.index)?.brief).toContain(`- task #${g.notes} (${why} by you), planned as: write the notes`);
+    expect(alerts(g)).toContain(`starts without #${g.notes} (${why} by you), which did not reach the goal branch — its brief says what is missing`);
+    ended(g);
+  });
+
+  it('is held where whether it was let go cannot be read, saying so, and nothing of it is landed', async () => {
+    const g = await goalOnDisk(), read = g.h.store.events.bind(g.h.store);
+    vi.spyOn(g.h.store, 'events').mockImplementation((id, limit, types, before) => (id === g.notes && types?.includes('task.dismissed') === true ? err(new Error('disk gone')) : read(id, limit, types, before)));
+    expect(await stepped(g)).toEqual([[], 'queued', []]);
+    expect(taskIn(g.h.store, g.index)?.lastAction).toBe(`${afterRow([g.notes])} — whether you let it go could not be read: disk gone`);
+    ended(g);
+  });
+
+  it('back on the board, is waited for as any part: it lands first', async () => {
+    const g = await goalOnDisk();
+    markRemoved(g.h.store, g.notes);
+    expect(g.h.store.updateTask(g.notes, { dismissedAt: 0 }).ok).toBe(true);
+    expect(await stepped(g)).toEqual([['landed'], 'queued', [g.index]]);
+    expect(alerts(g).filter((a) => a.startsWith('starts without'))).toEqual([]);
+    ended(g);
+  });
+});
+
+// Every part let go: the goal holds none of its work, so it is never met with an empty branch to merge.
+describe('a goal whose every part the user let go', () => {
+  const gone = (g: OnDisk): string => `every part was stopped or removed by you; none of its work is on the goal branch — /resume ${g.index} puts it back`;
+  /** `index` finished, with no branch of its own, and both parts taken off the board by the user. */
+  const bothRemoved = (g: OnDisk): void => {
+    expect(fakeDone(g.h.store, g.index).ok).toBe(true);
+    for (const id of [g.notes, g.index]) markRemoved(g.h.store, id);
+  };
+  /** The goal failed, and its summary says every part was let go. */
+  const failsSaying = (g: OnDisk): void => {
+    expect([goalIn(g.h.store, g.id)?.state, goalIn(g.h.store, g.id)?.summary.includes(gone(g))]).toEqual(['failed', true]);
+    ended(g);
+  };
+  it('finished and removed before landing, one with no branch at all: fails, saying so', async () => {
+    const g = await goalOnDisk();
+    bothRemoved(g);
+    expect(await stepped(g)).toEqual([[], 'done', []]);
+    failsSaying(g);
+  });
+
+  // Its newest landing is no record of all it brought: work of it that landed earlier is in, whatever came after.
+  it.each([
+    ['was removed', (g: OnDisk) => { markRemoved(g.h.store, g.notes); }],
+    ['ran on after it landed and was stopped by the user', (g: OnDisk) => {
+      expect(g.h.store.updateTask(g.notes, { state: 'queued' }).ok).toBe(true);
+      expect(g.h.store.updateTask(g.notes, { state: 'failed', summary: KILLED_BY_YOU, stopReason: 'stop from board', stopRevision: 1 }).ok).toBe(true);
+    }],
+    ['conflicted on its next landing and was removed', (g: OnDisk) => {
+      keepingIn(g.h.store).emit({ type: 'goal.landed', goalId: g.id, taskId: g.notes, outcome: 'conflict', detail: 'notes.md', fixTaskId: '' });
+      markRemoved(g.h.store, g.notes);
+    }],
+  ] as const)('a part that landed, then %s: its work counts as in, the goal is done as before, the other said not in it', async (_, after) => {
+    const g = await goalOnDisk();
+    expect(await stepped(g)).toEqual([['landed'], 'queued', [g.index]]);
+    after(g);
+    expect(fakeDone(g.h.store, g.index).ok).toBe(true);
+    markRemoved(g.h.store, g.index);
+    await stepped(g);
+    const row = goalIn(g.h.store, g.id);
+    expect([row?.state, row?.summary.includes(gone(g)), row?.summary.includes(`#${g.notes} stopped by you`), row?.summary.includes(`#${g.notes} removed by you`)]).toEqual(['done', false, false, false]);
+    expect(row?.summary).toContain(`#${g.index} removed by you — its work is not in ${g.id}`);
+    ended(g);
+  });
+
+  it('all stopped by the user before they finished: fails, saying so', async () => {
+    const g = await goalOnDisk();
+    for (const id of [g.notes, g.index]) {
+      expect(g.h.store.updateTask(id, { state: 'queued' }).ok).toBe(true);
+      expect(g.h.store.updateTask(id, { state: 'failed', summary: KILLED_BY_YOU, stopReason: 'stop from board', stopRevision: 1 }).ok).toBe(true);
+    }
+    await stepped(g);
+    failsSaying(g);
   });
 });

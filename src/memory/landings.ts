@@ -46,3 +46,15 @@ export const landedNothing = (store: Pick<Store, 'events'>, id: string): boolean
   const said = store.events(id, Number.MAX_SAFE_INTEGER, ['task.merged', 'goal.merged']), last = said.ok ? said.value.at(-1) : undefined;
   return (last?.type === 'task.merged' || last?.type === 'goal.merged') && last.nothing === true;
 };
+
+/** **Whether any of this task's work ever landed on its goal's branch**, itself or through the fix that carried it past a
+ *  conflict: any landing, where `GOAL_LANDED` reads only the newest of finished work, so work that landed and then ran on,
+ *  failed or conflicted is still in. Throws where its landings cannot be read. */
+export const everLanded = (store: Pick<Store, 'events'>, task: { readonly id: string; readonly goalId: string | null }, seen: ReadonlySet<string> = new Set()): boolean => {
+  const read = store.events(task.id, Number.MAX_SAFE_INTEGER, ['goal.landed']);
+  if (!read.ok) throw read.error;
+  const onward = new Set([...seen, task.id]);
+  return read.value.some((e) => e.type === 'goal.landed' && e.goalId === task.goalId && e.taskId === task.id
+    && (e.outcome === 'landed' || (e.fixTaskId !== '' && !onward.has(e.fixTaskId) && everLanded(store, { id: e.fixTaskId, goalId: task.goalId }, onward))));
+};
+
