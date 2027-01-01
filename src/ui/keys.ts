@@ -58,6 +58,7 @@ export const BINDINGS: readonly Binding[] = [
   { keys: '?', action: 'help; while filtering, use ^A ?', when: 'board pane' },
   { keys: 'a', action: 'attach to the selected worker: every key after it is the worker\'s, Esc included, until ^Q gives them back', when: 'worker selected' },
   { keys: '^L', action: 'redraw: back to the bottom, nothing open over the pane', when: 'always' },
+  { keys: '^O', action: 'every fold open, in the chat and on the panes — what a card or a failure folds behind +N ▸, a cut, a run of looking — and shut again', when: 'always' },
   { keys: '^Z', action: 'undo the last thing that changed something, or say why it cannot be undone', when: 'always' },
   { keys: '^Space', action: 'the Deck: one fuzzy list over commands, tasks and files — Tab completes, Enter runs', when: 'always' },
   { keys: '^F', action: 'free the mouse: reporting off so your terminal selects text again, and back on', when: 'always' },

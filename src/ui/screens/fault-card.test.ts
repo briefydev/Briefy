@@ -149,7 +149,10 @@ describe('a failed task, in the one set of words', () => {
     const fold = { id: 'fault:4', open: false, fault };
     const shut = faultRows(taskFailed('3', VENDOR), 80, fold);
     expect(shut.map((r) => r.hit)).toEqual(shut.map(() => ({ kind: 'call', id: 'fault:4', open: false })));
-    expect(said(shut.map((r) => r.cells))).toContain('+6 ▸');
+    // In the chat the fold names the key that opens it, which the corner's does not (`ctrl+o`, `ui.details`).
+    expect(said(shut.map((r) => r.cells))).toContain('+6 ▸ ctrl+o');
+    const mark = shut.find((r) => r.cells.some((cell) => cell.text === '▸ ctrl+o'))?.cells ?? [];
+    expect(mark.filter((cell) => cell.text.trim() !== '' && cell.ink !== 'blushed').map((cell) => [cell.text, cell.ink])).toEqual([['+6 ', 't4'], ['▸ ctrl+o', 't3']]);
     const open = faultRows(taskFailed('3', VENDOR), 80, { ...fold, open: true });
     expect(said(open.map((r) => r.cells))).toEqual(said(faultCard(taskFailed('3', VENDOR), 80, { whole: true, fault })));
     expect(new Set(open.map((r) => JSON.stringify(r.hit)))).toEqual(new Set([JSON.stringify({ kind: 'call', id: 'fault:4', open: true })]));

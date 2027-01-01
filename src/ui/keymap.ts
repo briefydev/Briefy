@@ -402,7 +402,7 @@ const GLOBAL_CTRL: Readonly<Record<string, (c: KeyContext) => Command[]>> = {
   // ^Q is the toggle between Briefy and the CLI you drive (task row 64, `leave-toggle.ts`, read first in `ctrlKey`).
   // Where that has nowhere to go it gives back what you addressed — the keys, or a worker your lines were going to.
   q: (c) => (c.focus === 'pty' ? [...detach(c.ui.attached)] : c.ui.attached === null ? [nowhere()] : [patch({ attached: null })]),
-  // ^O opens every fold on the worker panes — runs of looking, cut output, every edit's lines — and shuts them again:
+  // ^O opens every fold, in the chat and on the worker panes — a card's folded facts, runs of looking, cut output — and shuts them again:
   // the reference CLIs' one detail switch (the design, 2026-10-22). It is `/details`, on a key; a terminal you hold
   // keeps its own ^O, which never reaches this table (`keymap-stack.ts heldKeys`).
   o: (c) => [patch({ details: !c.ui.details })],

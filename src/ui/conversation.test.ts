@@ -2042,7 +2042,7 @@ describe('the flow map (UITodo C)', () => {
     const shut = card({});
     expect(shut.map((r) => r.hit)).toEqual(shut.map((_, i) => (i === 1 ? task : { kind: 'call', id, open: false })));
     expect([6, 7, 8].map((column) => inSpan(shut[1]?.hit ?? null, column))).toEqual([true, true, false]);
-    expect(said(shut)).toMatch(/✕ {2}#1 failed[\s\S]*\+\d+ ▸[\s\S]*→ \/resume 1/u);
+    expect(said(shut)).toMatch(/✕ {2}#1 failed[\s\S]*\+\d+ ▸ ctrl\+o[\s\S]*→ \/resume 1/u);
     expect(said(shut)).not.toContain('stderr line 12');
     const open = card({ [`front:${id}`]: true });
     expect(open.map((r) => r.hit)).toEqual(open.map((_, i) => (i === 1 ? task : { kind: 'call', id, open: true })));
@@ -2063,10 +2063,10 @@ describe('the flow map (UITodo C)', () => {
     };
     const wide = screen(120, 40);
     expect(wide.match(/✕ {2}#1 failed/gu)).toHaveLength(1);
-    expect(wide).toMatch(/Codex stopped\. Its program quit with code 1:[\s\S]*stderr line 6[\s\S]*\+6 ▸[\s\S]*→ \/resume 1 takes it up again/u);
+    expect(wide).toMatch(/Codex stopped\. Its program quit with code 1:[\s\S]*stderr line 6[\s\S]*\+6 ▸ ctrl\+o[\s\S]*→ \/resume 1 takes it up again/u);
     // At 80x24 the dock is too short for the card's title, so the corner keeps its own (slice 2's rule).
     const narrow = screen(80, 24);
-    expect(narrow).toMatch(/✕ {2}#1 failed[\s\S]*\+\d+ ▸[\s\S]*→ \/resume 1/u);
+    expect(narrow).toMatch(/✕ {2}#1 failed[\s\S]*\+\d+ ▸ ctrl\+o[\s\S]*→ \/resume 1/u);
     expect(narrow).toContain('/resume 1');
   });
 

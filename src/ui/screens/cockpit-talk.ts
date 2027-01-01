@@ -155,8 +155,13 @@ export const cutTop = (rows: readonly Row[], top: number): readonly Row[] => {
 const wholeTalk = (f: FrameInput, width: number): readonly Row[] => {
   // A picture's rows are blank cells under it, and say something.
   const end = f.talk.findLastIndex((r) => r.hit?.kind === 'picture' || r.cells.some((cell) => cell.text.trim() !== '')) + 1;
-  // The live edge keeps its rows whether or not anything is on them (A5): they are the dock's, not the transcript's.
-  return [...(end > 0 ? f.talk.slice(0, end) : [row('base', [c('t4', 'nothing yet')])]), ...tailRows({ ...f.conversation, width })];
+  // The live edge keeps its rows whether or not anything is on them (A5): they are the dock's, not the transcript's —
+  // save under a statement at the end that needs them, whose own rows give way only after that air (`statement-fit.ts`).
+  const tail = tailRows({ ...f.conversation, width });
+  const stated = end - (f.talk.slice(0, end).findLastIndex((r) => r.role === undefined) + 1);
+  const room = f.conversation.room;
+  const spent = room !== undefined && stated > 0 && stated + tail.length > room && tail.every((r) => r.cells.length === 0);
+  return [...(end > 0 ? f.talk.slice(0, end) : [row('base', [c('t4', 'nothing yet')])]), ...(spent ? [] : tail)];
 };
 
 const talkRowsOf = (f: FrameInput, width = f.conversation.width): readonly Row[] => {
@@ -201,6 +206,7 @@ export const dockOf = (f: FrameInput, tab: CockpitTab, rect: Rect): Dock => {
     hits: hitsOf(rows),
     pictures: rows.map((r) => r.picture ?? null),
     choices: rows.flatMap((r, i) => (r.choice === true ? [i] : [])),
+    keys: rows.flatMap((r, i) => (r.choice === true && r.role === 'keys' ? [i] : [])),
     strip: stripWith(f, dockField(rect), composerOf(f)),
     back: tab.panes[DOCK_ID]?.back ?? 0,
     ...(tab.panes[DOCK_ID]?.unseen === undefined ? {} : { unseen: tab.panes[DOCK_ID].unseen }),

@@ -13,7 +13,7 @@ import type { FrameInput } from './frame.js';
 import { BOARD_PANE, DIFF_PANE, boardTabOf, dockFills, drawnTree, panesIn, sizedOf, tabOf, type CockpitTab, type PaneRoom, type PaneRows } from '../cockpit-tree.js';
 import { boardOf, boardSubject, needsYou, type Board } from './board-model.js';
 import { boardRoom } from './cockpit-board.js';
-import { cardField, cardRise, type Dock, dockField, DOCK_ID, dockPane, dockRows, talking, talkingRows } from './cockpit-dock.js';
+import { cardField, cardRise, type Dock, dockField, DOCK_ID, dockPane, dockRows, keysDrawn, talking, talkingRows } from './cockpit-dock.js';
 import { alone, folded, riseOf, talkEver } from './cockpit-talk.js';
 import { countsOf, FILTER_OPTIONS } from './sidebar-crew.js';
 import { rowMenuFits, rowMenuLabels } from './row-menu.js';
@@ -355,7 +355,7 @@ const dockRoom = (f: FrameInput, tab: CockpitTab, r: ReturnType<typeof layout>):
   const { dock, modals } = dockAndModals(f, tab, r);
   const above = aboveOf({ modals, toasts });
   const rect = layout(f.size.columns, f.size.rows, grown(geometryOf(f), dock, r)).dock;
-  return { total: dock.lines.length, shown: paneRoom(dockPane(dock, rect, above), rect) };
+  return { total: dock.lines.length, shown: paneRoom(dockPane(dock, rect, above), rect), keys: keysDrawn(dock, rect, above) };
 };
 
 /** One view per frame input (task row 71). A frame input is the state's own (`session.ts perState`) and the view is

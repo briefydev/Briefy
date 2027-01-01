@@ -198,6 +198,7 @@ describe('E31 documented bindings', () => {
     ['click a call · Enter on a hovered call · ^C · y · drag', (c) => ({ ...c, input: 'y', key: NO_KEYS, editor: emptyEditor(), ui: { ...c.ui, selection: { pane: 'p1', from: { pane: 'p1', index: 0, column: 0 }, to: { pane: 'p1', index: 0, column: 3 } } } }), ['copy-selection']],
     ['a', (c) => ({ ...c, input: 'a', key: NO_KEYS, editor: emptyEditor(), rows: [{ taskId: '9', adapter: 'codex', state: 'running' }], terminals: ['codex'], ui: { ...c.ui, prefix: true, selected: '9' } }), ['patch']],
     ['^L', (c) => ({ ...c, input: 'l', key: { ...NO_KEYS, ctrl: true } }), ['patch']],
+    ['^O', (c) => ({ ...c, input: 'o', key: { ...NO_KEYS, ctrl: true } }), ['patch']],
     ['j k · y n e d · esc q', (c) => ({ ...c, input: 'j', key: NO_KEYS, focus: 'review', ui: { ...c.ui, focus: 'review' } }), ['review-key']],
     ['^Z', (c) => ({ ...c, input: 'z', key: { ...NO_KEYS, ctrl: true } }), ['call']],
     ['^Space', (c) => ({ ...c, input: '`', key: { ...NO_KEYS, ctrl: true } }), ['patch']],

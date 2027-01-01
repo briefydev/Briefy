@@ -137,7 +137,7 @@ export const keysOpened = (ui: Pick<Ui, 'cockpit' | 'selected'> & Partial<Pick<U
 /** The two letters that mean something on an empty draft and nothing else: `?` opens the keys, and `y` copies
  *  the pane's selection (T18 row 7) — vim's own word for it, on a key the composer has no other use for while
  *  it is empty. Null for every other key, which the draft takes. */
-export const emptyDraftKey = (c: Pick<KeyContext, 'input' | 'key' | 'editor' | 'ui' | 'focus' | 'busy' | 'popup' | 'chips'>): Command[] | null => {
+export const emptyDraftKey = (c: Pick<KeyContext, 'input' | 'key' | 'editor' | 'ui' | 'focus' | 'busy' | 'popup' | 'chips' | 'panes'>): Command[] | null => {
   if (c.editor.text !== '' || c.key.ctrl || c.key.meta) return null;
   if (c.input === '?') return [keysOpened(c.ui, c.focus)];
   if (c.input === 'y' && c.ui.selection !== null) return [{ type: 'copy-selection' }];

@@ -5,12 +5,24 @@ import { offerLettersOf, offerOnOf, weighty } from './offer.js';
 import { decisionOf } from './screens/offer-card.js';
 import type { Command, KeyContext } from './keymap.js';
 import { patch } from './keymap-cmd.js';
+import { DOCK_PANE, shownBack, tabOf } from './cockpit-tree.js';
 
 /** Whether the offer under the latest reply could have the keys: the composer is yours and empty of a popup, and Briefy
  *  is not mid-turn. One reading for its `↓`, its letters, its Enter and its Esc (R7). */
 export const offerKeys = (c: Pick<KeyContext, 'ui' | 'focus' | 'busy' | 'popup' | 'chips'>): boolean => c.chips.length > 0 && c.focus === 'input' && c.ui.attached === null && !c.busy && c.popup === null;
 
 type OfferContext = Pick<KeyContext, 'ui' | 'focus' | 'busy' | 'popup' | 'chips'>;
+type TakeContext = OfferContext & Pick<KeyContext, 'panes'>;
+
+/** **A key takes an option only in sight.** Every key that acts on the offer passes here, Esc's `Not now` included. Read
+ *  back past its options, the press brings the offer into view and takes nothing; the next one acts. A press that would
+ *  change nothing on screen — the dock already at its live end, short of rows or covered — acts as it always has, so
+ *  no key goes dead. */
+export const inSight = (c: TakeContext, taken: Command[] | null): Command[] | null => {
+  const dock = c.panes[DOCK_PANE];
+  const back = tabOf(c.ui.cockpit).panes[DOCK_PANE]?.back ?? 0;
+  return taken === null || dock?.keys !== false || back <= 0 ? taken : [patch({ cockpit: shownBack(c.ui.cockpit, DOCK_PANE, 0, dock) })];
+};
 
 /** **Where you stand on the offer, or null: typing always types**. Were an offer's letters its own on any empty line,
  *  the first key of a line you mean to type would run a command — `m` of `make it faster` would merge a task, `p` pause
@@ -28,10 +40,10 @@ export const offerShown = (c: OfferContext & Pick<KeyContext, 'editor'>): { read
 
 /** A chip's key (T19 row 2): the letter under the latest reply, where its letters run (`lettersRun`), runs the line the
  *  chip stands for, as if typed (`line`, pass 4 §2). Any other letter is typed, as it always was. */
-export const chipKey = (c: OfferContext & Pick<KeyContext, 'input'>): Command[] | null => {
+export const chipKey = (c: TakeContext & Pick<KeyContext, 'input'>): Command[] | null => {
   if (!lettersRun(c)) return null;
   const chip = c.chips.find((x) => x.key === c.input);
-  return chip === undefined ? null : [{ type: 'line', text: chip.line }];
+  return chip === undefined ? null : inSight(c, [{ type: 'line', text: chip.line }]);
 };
 
 /** The option at `index` taken: its line, as its letter would run it — past the options, `Not now`, which puts the offer
@@ -66,7 +78,8 @@ const walked = (c: OfferContext & Pick<KeyContext, 'key'>, o: { readonly at: num
  *  steps onto it, and from there ↑/↓ walk the `→`. Until you step on, ↑ is the line's own (history, a waiting line). A
  *  letter is still typed (`lettersRun`), and a digit after anything typed is typed: this runs only on an empty line
  *  (`keymap-cockpit.ts emptyDraftKey`). */
-export const decisionKey = (c: OfferContext & Pick<KeyContext, 'key' | 'input'>): Command[] | null => {
+export const decisionKey = (c: TakeContext & Pick<KeyContext, 'key' | 'input'>): Command[] | null => inSight(c, stepped(c));
+const stepped = (c: OfferContext & Pick<KeyContext, 'key' | 'input'>): Command[] | null => {
   const at = c.chips[0]?.at;
   if (!offerKeys(c) || at === undefined) return null;
   const decision = decisionOf(c.chips);
@@ -79,8 +92,8 @@ export const decisionKey = (c: OfferContext & Pick<KeyContext, 'key' | 'input'>)
 
 /** **The decision's Enter** (the design, 2026-10-22): the option `→` stands on, as its number would — and nothing at
  *  all until you have stepped onto the offer: Enter on an empty line never acts by itself. */
-export const decisionEnter = (c: OfferContext): Command[] | null => {
+export const decisionEnter = (c: TakeContext): Command[] | null => {
   const on = stoodOn(c);
   const decision = on === null ? null : decisionOf(c.chips);
-  return decision === null || on === null ? null : taken(decision, on, c.chips[0]?.at);
+  return decision === null || on === null ? null : inSight(c, taken(decision, on, c.chips[0]?.at));
 };

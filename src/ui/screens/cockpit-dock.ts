@@ -37,6 +37,8 @@ export type Dock = {
   readonly pictures?: readonly (Placement | null)[];
   /** Which of those rows are an open offer's (`offer-card.ts`): what a toast must not be drawn over. */
   readonly choices?: readonly number[];
+  /** Which of them are its options (`statement-fit.ts` role `keys`). */
+  readonly keys?: readonly number[];
   /** The conversation range, drawn by the same pane selection as worker output. */
   readonly selection?: Pane['selection'];
   /** Where the pointer is, when it is over the dock: the row under it lifts (T18 row 4). */
@@ -230,13 +232,20 @@ export const dockPane = (d: Dock, rect: Rect, above: Above = NOTHING_ABOVE): Pan
   return lift === undefined ? told : { ...told, lift };
 };
 
+/** Which of the dock's rows `at` are on screen, as field rows. */
+const drawnOf = (d: Dock, at: readonly number[], o: { readonly rect: Rect; readonly above: Above }): { readonly field: Rect; readonly rows: readonly number[] } => {
+  const pane = dockPane(d, o.rect, o.above);
+  const { field, top } = windowInto(pane, o.rect);
+  const pad = pane.lines.length - d.lines.length;
+  return { field, rows: at.map((i) => i + pad - top).filter((r) => r >= 0 && r < field.h) };
+};
+/** Whether every option of an open offer is on screen: a key takes only an option the reader can see (`keymap-cockpit.ts`). */
+export const keysDrawn = (d: Dock, rect: Rect, above: Above = NOTHING_ABOVE): boolean => drawnOf(d, d.keys ?? [], { rect, above }).rows.length === (d.keys ?? []).length;
+
 /** Where an open offer's rows are on screen, the dock's width across, or null where none is in view: a toast in the
  *  corner stands above them (the third walk: `3. Not now` under `● task #20 is between legs…`). */
 export const choiceRect = (d: Dock, rect: Rect, above: Above = NOTHING_ABOVE): Rect | null => {
-  const pane = dockPane(d, rect, above);
-  const { field, top } = windowInto(pane, rect);
-  const pad = pane.lines.length - d.lines.length;
-  const rows = (d.choices ?? []).map((i) => i + pad - top).filter((r) => r >= 0 && r < field.h);
+  const { field, rows } = drawnOf(d, d.choices ?? [], { rect, above });
   if (rows.length === 0) return null;
   const y = field.y + Math.min(...rows);
   return { x: rect.x, y, w: rect.w, h: field.y + Math.max(...rows) + 1 - y };
