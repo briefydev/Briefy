@@ -9,7 +9,7 @@ import { basename, join } from 'node:path';
 import { compileMemory } from '../memory/compile.js';
 import { shownPrs } from '../memory/store-prs.js';
 import { planPath } from './plan-doc.js';
-import { lineUndo, UNDO_TAIL, UNDOABLE, undoHandler } from './undo-door.js';
+import { lineUndo, undoHandler } from './undo-door.js';
 import { putBack } from './own-door.js';
 import { putProjectBack } from './snapshot.js';
 import { reverseDecision } from './answerer.js';
@@ -252,8 +252,10 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   // `^Z` on an answer the supervisor gave a worker instead of asking you (part E item 3). The whole of what a
   // reversal *is* lives in `harness/answerer.ts`; this is the terminal path to it, which is all a handler is.
   handlers.set('decision.reverse', taking(taskParams, 'decision.reverse needs {taskId}', async (p, who) => {
-    const tail = store.recent(UNDOABLE, UNDO_TAIL);
-    return (await heardFrom(who))(p.taskId, () => reverseDecision({ tail: tail.ok ? tail.value : [], taskId: p.taskId, now: Date.now(), bus: b.bus, tell: (taskId, text, by) => b.tasks.tell(taskId, text, by) }));
+    // The task's own decisions, every one: a busy log elsewhere never hides one still inside its window.
+    const tail = store.events(p.taskId, Number.MAX_SAFE_INTEGER, ['decision.made', 'decision.reversed']);
+    if (!tail.ok) return err(`nothing was withdrawn: the decisions of #${p.taskId} could not be read (${tail.error.message})`);
+    return (await heardFrom(who))(p.taskId, () => reverseDecision({ tail: tail.value, taskId: p.taskId, now: Date.now(), bus: b.bus, tell: (taskId, text, by) => b.tasks.tell(taskId, text, by) }));
   }));
   // `^Z` after `/repo archive` or `/repo remove` (E7): the row comes back. Archiving wrote two fields of one
   // config file, so this writes them the other way round — no path on disk is opened by either direction.

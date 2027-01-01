@@ -380,5 +380,9 @@ export type EventWindow = {
   /** Only alerts of this kind, applied before the limit. It walks the stamp's alerts until `limit` match, so it is for a
    *  read a person asks for, never one that runs on every event or paint. */
   readonly kind?: Extract<Stamped, { readonly type: 'task.alert' }>['kind'];
+  /** Only events of this line you sent, applied before the limit: its tasks (`task.created`) and copies (`line.id`), the
+   *  project made or set up for it (`made.key`, `setup.line`), and its undo (`line`). Like `kind`, for a read a person
+   *  asks for. */
+  readonly line?: string;
   readonly order?: 'oldest' | 'newest';
 };

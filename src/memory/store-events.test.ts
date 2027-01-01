@@ -80,6 +80,31 @@ describe('a task read by its id', () => {
   });
 });
 
+describe('a line read by its key', () => {
+  /** How many other lines' tasks stand after the line's first: past any window a newest-so-many read keeps. */
+  const OTHERS = 300;
+  const stamped = (seq: number) => ({ seq, at: seq, repo: '/r' });
+  const filed = (taskId: string, id: string, seq: number): Stamped => ({ type: 'task.created', taskId, brief: `about ${id}`, compiled: null, line: { id, text: 'add a README' }, ...stamped(seq) });
+
+  it('finds every event of the line, however old, and none of another line or one that only names it', () => {
+    const store = seedStore([]);
+    const others = Array.from({ length: OTHERS }, (_, i) => filed(String(i + 10), `r1:t${String(i + 10)}`, i + 2));
+    put(store, [
+      filed('1', 'r1:t1', 1), ...others,
+      filed('2', 'r1:t1', 400), filed('3', 'r1:t10', 401), { type: 'task.created', taskId: '4', brief: 'r1:t1', compiled: null, ...stamped(402) },
+      { type: 'files.copied', folder: '/p', commit: 'c', files: [], line: { id: 'r1:t1', text: 'add a README' }, ...stamped(403) },
+      { type: 'repo.initialised', folder: '/n', files: 0, ignored: false, how: 'hand', setup: { line: 'r1:t1', ignore: '' }, made: { place: 'p', line: 'l', asked: 'h', key: 'r1:t2', copies: [], ignore: '' }, ...stamped(404) },
+      { type: 'line.undone', line: 'r1:t1', tasks: ['1', '2'], ...stamped(405) },
+    ]);
+    const types = ['task.created', 'files.copied', 'repo.initialised', 'line.undone'];
+    expect(seqs(store.recent(types, Number.MAX_SAFE_INTEGER, undefined, { line: 'r1:t1' }))).toEqual([1, 400, 403, 404, 405]);
+    // Filtered before the limit: the newest of the line, never the newest of the log.
+    expect(seqs(store.recent(['task.created'], 1, undefined, { line: 'r1:t1' }))).toEqual([400]);
+    expect(seqs(store.recent(types, Number.MAX_SAFE_INTEGER, undefined, { line: 'r1:t2' }))).toEqual([404]);
+    store.close();
+  });
+});
+
 describe('finished work sealed into a tape', () => {
   const milestone = (seq: number): Stamped => ({ type: 'task.done', taskId: '7', summary: 'done', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: 'b', firstDone: false, reviewOf: null, seq, at: seq, repo: '/r' });
 

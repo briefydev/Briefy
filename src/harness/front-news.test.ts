@@ -11,7 +11,7 @@ import { listeningModel, onlyModel } from './model-fixture.js';
 import { writeConfig } from '../core/config.js';
 import { OWN_WORK_HERE, SET_TO_SANDBOX } from '../core/own-work.js';
 import { paths } from '../core/paths.js';
-import { err, ok } from '../core/result.js';
+import { err, ok, valuesOf } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
 import type { Launch, Provider, StreamEvent } from '../providers/types.js';
 import { twoSeats } from '../providers/two-sessions.js';
@@ -866,14 +866,15 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
   };
 
   it.each([
-    ['by its task alone, where another sender sent it', false, 'take back a line not known to be the user’s own: #'],
-    ['in its words, where it is theirs', true, 'take back your line “add split”: #'],
+    ['by its task alone, where another sender sent it', false, 'take back a line not known to be the user’s own'],
+    ['in its words, where it is theirs', true, 'take back your line “add split”'],
   ] as const)('names the line an undo takes back to the person’s session %s, on a no and on a yes, and quotes it on the card', async (_how, here, said) => {
     const chat = await given([['add split', here]]), { b, ids: [id = ''], stop } = chat;
     const kill = vi.spyOn(b.tasks, 'kill').mockReturnValue(ok('stopped')), quoted = `Take back your line “add split”? #${id} stops.`;
     const { cards, told } = await undone(chat);
     expect(cards).toEqual([quoted, quoted]);
-    expect(told).toEqual([expect.stringContaining(`nothing was undone, the answer was no: ${said}${id} stops`), expect.stringContaining(`undone: ${said}${id} stops`)]);
+    // Asked, the confirm's promise; after the yes, what came of it.
+    expect(told).toEqual([expect.stringContaining(`nothing was undone, the answer was no: ${said}: #${id} stops`), expect.stringContaining(`undone: ${said} · #${id} stopped`)]);
     expect([told.map((text) => text.includes('add split')), kill.mock.calls.map(([task]) => task)]).toEqual([[here, here], [id]]);
     await stop();
   });
@@ -882,11 +883,19 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     const chat = await given([['add split', true]]), { b, ids: [id = ''], over, stop } = chat;
     calls = (words) => (words.includes('the work you handed out has ended') ? { name: 'delegate', input: { task: 'trim the rows', mode: 'implement' } } : null);
     await over(id);
-    const rows = b.store.tasks(), ref = rows.ok ? rows.value[1]?.origin?.ref : undefined;
+    const ids = (): readonly string[] => valuesOf(b.store.tasks()).map((r) => r.id);
+    // The chat's own turn filed #2, with no line of its own; "add join" is sent under its request's ref.
+    const before = ids(), handed = valuesOf(b.store.tasks())[1], ref = handed?.origin?.ref;
     await handlersFor(b).handlers.get('turn.run')?.({ input: 'add join', ref }, undefined, () => Promise.resolve('program'));
-    vi.spyOn(b.tasks, 'kill').mockReturnValue(ok('stopped'));
+    // The task the line itself filed: the one row new since it was sent.
+    const filed = ids().filter((taskId) => !before.includes(taskId)), [own = ''] = filed;
+    const kill = vi.spyOn(b.tasks, 'kill').mockReturnValue(ok('stopped'));
     const { told } = await undone(chat);
-    expect(told.map((text) => [text.includes('take back a line not known to be the user’s own: #'), text.includes('add join')])).toEqual([[true, false], [true, false]]);
+    // On the no, the confirm's promise by the line's own task; on the yes, what came of it; its words in neither. The
+    // work the chat handed out, whose ref the line was only sent under, is left alone.
+    const said = 'take back a line not known to be the user’s own';
+    expect(told).toEqual([expect.stringContaining(`nothing was undone, the answer was no: ${said}: #${own} stops`), expect.stringContaining(`undone: ${said} · #${own} stopped`)]);
+    expect([filed.length, own === handed?.id, kill.mock.calls.map(([task]) => task), told.map((text) => text.includes('add join'))]).toEqual([1, false, [own], [false, false]]);
     await stop();
   });
 

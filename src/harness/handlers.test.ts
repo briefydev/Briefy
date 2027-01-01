@@ -26,7 +26,8 @@ import { PICTURES_TOO_LARGE } from '../core/sent-refusals.js';
 import { saidOnTheBus } from '../ui/client.js';
 import { OWN_WORK_HERE } from '../core/own-work.js';
 import { NOT_SEVERAL } from '../core/card-words.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, valuesOf, type Result } from '../core/result.js';
+import { UNDO_TAIL } from './undo-door.js';
 import { holdSettings, settingIn } from '../core/setting.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { adapterOf, bootScripted, capabilityNamed, mustBoot, quietWorker, reportWith, type WorkerEvent } from '../evals/kit.js';
@@ -1036,10 +1037,10 @@ describe('^Z on a line you sent', () => {
   /** Every card answered yes. */
   const yes = (id: string, at: Booted): void => { at.asker.answer(id, 'y'); };
   /** An attachment with one line's task filed, its stops counted, and every card it raises answered by `answer`. */
-  const lineFiled = async (answer: (questionId: string, b: Booted) => void): Promise<{ readonly b: Booted; readonly undo: () => Promise<unknown>; readonly kills: string[]; readonly handlers: ReturnType<typeof handlersFor>['handlers'] }> => {
+  const lineFiled = async (answer: (questionId: string, b: Booted) => void, o: { readonly refused?: (id: string) => boolean } = {}): Promise<{ readonly b: Booted; readonly undo: () => Promise<unknown>; readonly kills: string[]; readonly handlers: ReturnType<typeof handlersFor>['handlers'] }> => {
     const booted = await freshBoot();
     const kills: string[] = [];
-    const b: Booted = { ...booted, tasks: { ...booted.tasks, kill: (id) => { kills.push(id); return ok(`#${id} stopped`); } } };
+    const b: Booted = { ...booted, tasks: { ...booted.tasks, kill: (id) => { kills.push(id); return o.refused?.(id) === true ? err(`#${id} is not running`) : ok(`#${id} stopped`); } } };
     b.bus.subscribe((e) => { if (e.type === 'question.asked') answer(e.questionId, b); });
     b.bus.emit({ type: 'task.created', taskId: '1', brief: 'add a README', compiled: null, line });
     const { handlers } = handlersFor(b);
@@ -1048,7 +1049,7 @@ describe('^Z on a line you sent', () => {
 
   it('stops its task on y, and a second ^Z restarts nothing', async () => {
     const { b, undo, kills } = await lineFiled(yes);
-    expect(await undo()).toBe('undone: take back your line “add a README”: #1 stops');
+    expect(await undo()).toBe('undone: take back your line “add a README” · #1 stopped');
     b.bus.emit({ type: 'task.failed', taskId: '1', message: 'killed by you: taken back' });
     expect([await undo(), kills]).toEqual(['nothing to undo', ['1']]);
     await b.stop();
@@ -1063,7 +1064,7 @@ describe('^Z on a line you sent', () => {
     // As `boot.ts undo` hands it on: the chat's confirm goes with the call, so the key's own is not raised too.
     const viaChat: NonNullable<ToolContext['undo']> = async (ask) => { const r = await (b.undoTo?.current ?? (() => Promise.resolve(err('none'))))({ asked: ask }); return r.ok ? ok(String(r.value)) : r; };
     const ctx = (answer: string): ToolContext => ({ ...toolCtx(), undo: viaChat, ask: (text) => { asked.push(text); return Promise.resolve(answer); } });
-    expect([await act.invoke({ verb: 'undo' }, ctx('y')), kills]).toEqual([ok('undone: take back your line “add a README”: #1 stops'), ['1']]);
+    expect([await act.invoke({ verb: 'undo' }, ctx('y')), kills]).toEqual([ok('undone: take back your line “add a README” · #1 stopped'), ['1']]);
     // A stop with no line is restarted by ^Z with no card; asked by the chat, it is confirmed first, and a no takes nothing back.
     b.bus.emit({ type: 'task.failed', taskId: '2', message: 'killed by you' });
     expect(await act.invoke({ verb: 'undo' }, ctx('n'))).toEqual(ok('nothing was undone, the answer was no: restart #2 from its last checkpoint'));
@@ -1094,7 +1095,7 @@ describe('^Z on a line you sent', () => {
     const folder = await tempRepo();
     const forged = { line: line.id, tasks: ['1', '7'], made: { folder, place: 'x', copies: [], ignore: '' }, born: { folder, ignore: '' } };
     const r = await handlers.get('line.undo')?.(forged);
-    expect([r?.ok === true ? r.value : r, kills, existsSync(join(folder, '.git'))]).toEqual(['', ['1'], true]);
+    expect([r?.ok === true ? r.value : r, kills, existsSync(join(folder, '.git'))]).toEqual(['#1 stopped', ['1'], true]);
     await b.stop();
   });
 
@@ -1120,6 +1121,72 @@ describe('^Z on a line you sent', () => {
     b.bus.emit({ type: 'files.copied', folder, commit, files: [{ at: 'Footage/a.mov', source, bytes: 6 }], line });
     const said = await undo();
     expect([typeof said === 'string' && said.includes(' · Briefy took back the 1 copy it made'), existsSync(join(folder, 'Footage', 'a.mov')), existsSync(source)]).toEqual([true, false, true]);
+    await b.stop();
+  });
+
+  /** More undoable events than the undo window holds, none of them one ^Z offers: all before them falls out of it. */
+  const pushedPast = (b: Booted): void => {
+    for (let i = 0; i < UNDO_TAIL; i++) b.bus.emit({ type: 'task.reverted', taskId: String(100 + i), branch: 'b', summary: '' });
+  };
+  /** The line events `line.undo` has written. */
+  const undone = (b: Booted): number => valuesOf(b.store.recent(['line.undone'], Number.MAX_SAFE_INTEGER)).length;
+
+  it('names every task of a line the undo window cuts through, and stops exactly those', async () => {
+    const { b, undo, kills } = await lineFiled(yes);
+    pushedPast(b);
+    b.bus.emit({ type: 'task.created', taskId: '2', brief: 'add a README', compiled: null, line });
+    expect([await undo(), kills, undone(b)]).toEqual(['undone: take back your line “add a README” · #1 and #2 stopped', ['1', '2'], 1]);
+    await b.stop();
+  });
+
+  it.each([
+    ['no such line', 'r9:t9', 'nothing was taken back: no line with that key is on the log', 0],
+    ['a line taken back already', line.id, 'nothing more was taken back: that line was taken back already', 1],
+  ])('says %s and writes nothing', async (_case, key, said, before) => {
+    const { b, handlers, kills } = await lineFiled(yes);
+    if (before === 1) b.bus.emit({ type: 'line.undone', line: line.id, tasks: ['1'] });
+    expect([await handlers.get('line.undo')?.({ line: key }), kills, undone(b)]).toEqual([err(said), [], before]);
+    await b.stop();
+  });
+
+  it('says by number the tasks that had ended, and spends the line so ^Z goes on', async () => {
+    const { b, undo, kills } = await lineFiled(yes, { refused: () => true });
+    for (const id of ['2', '3', '4']) b.bus.emit({ type: 'task.created', taskId: id, brief: 'add a README', compiled: null, line });
+    // No row for them is left: each reads as over (`isOver`), and its stop was refused.
+    expect([await undo(), kills.length, undone(b)]).toEqual(['undone: take back your line “add a README” · #1, #2, #3 and 1 more had already ended', 4, 1]);
+    expect(await undo()).toBe('nothing to undo');
+    await b.stop();
+  });
+
+  // `kill` refuses for more than an ended task: a refusal on a task its row says still runs is said in its own words.
+  it('stops what it can, names a task still running with why, and keeps the line and what it made for ^Z to try again', async () => {
+    const refused = new Set<string>(), { b, undo, kills } = await lineFiled(yes, { refused: (id) => refused.has(id) });
+    // #1 and the task still running each have a row of their own, not finished; only the second one's stop is refused.
+    const first = b.store.addTask('add a README', 'implement'), row = b.store.addTask('add a README', 'implement'), running = row.ok ? row.value : '';
+    expect([first, running]).toEqual([ok('1'), '2']);
+    refused.add(running);
+    b.bus.emit({ type: 'task.created', taskId: running, brief: 'add a README', compiled: null, line });
+    const folder = await tempRepo();
+    b.bus.emit({ type: 'repo.initialised', folder, files: 1, ignored: false, how: 'hand', setup: { line: line.id, ignore: '' } });
+    expect([await undo(), kills, existsSync(join(folder, '.git'))]).toEqual([`undone: take back your line “add a README” · #1 stopped · #${running} still runs: #${running} is not running · the rest of the line stays while a task of it runs — ^Z tries again`, ['1', running], true]);
+    expect(valuesOf(b.store.recent(['line.undone'], 1))).toMatchObject([{ tasks: ['1'], left: [running] }]);
+    // The line is offered again; the task it stopped is not offered back as a restart.
+    expect(await undo()).toMatch(/^undone: take back your line “add a README” · /u);
+    await b.stop();
+  });
+
+  it('withdraws a decision the rest of the log has pushed past the undo window', async () => {
+    const { b, handlers } = await lineFiled(yes);
+    const told: string[] = [];
+    b.bus.emit({ type: 'decision.made', taskId: '1', question: 'retry?', answer: 'yes', reason: 'safest', until: Number.MAX_SAFE_INTEGER });
+    pushedPast(b);
+    vi.spyOn(b.tasks, 'tell').mockImplementation((id) => { told.push(id); return ok('queued'); });
+    const here = (): Promise<'here'> => Promise.resolve('here');
+    const first = await handlers.get('decision.reverse')?.({ taskId: '1' }, undefined, here), second = await handlers.get('decision.reverse')?.({ taskId: '1' }, undefined, here);
+    expect([first?.ok, second, told]).toEqual([true, err('briefy\'s answer to #1 was already withdrawn: the question is yours'), ['1']]);
+    // A log it cannot read is said so, never taken for one with nothing decided.
+    vi.spyOn(b.store, 'events').mockReturnValue(err(new Error('disk I/O error')));
+    expect(await handlers.get('decision.reverse')?.({ taskId: '1' }, undefined, here)).toEqual(err('nothing was withdrawn: the decisions of #1 could not be read (disk I/O error)'));
     await b.stop();
   });
 

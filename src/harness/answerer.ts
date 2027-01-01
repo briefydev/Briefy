@@ -6,6 +6,7 @@ import type { EventBus, Stamped } from '../core/events.js';
 import { err, ok } from '../core/result.js';
 import type { Result } from '../core/result.js';
 import type { Image } from '../providers/types.js';
+import { standingDecision } from '../core/undo.js';
 
 /** What the supervisor is given: the worker's question and what it offered. */
 export type Ask = {
@@ -49,6 +50,15 @@ const reversalTell = (o: { readonly question: string; readonly withdrawn: string
     ? `briefy is withdrawing the answer it gave you: to “${o.question}” it said “${o.withdrawn}”, and that no longer stands. Do not act on it. The owner is being asked instead — put the question in needs_answer and carry on with what does not depend on it.`
     : `briefy is withdrawing the answer it gave you: to “${o.question}” it said “${o.withdrawn}”, and the answer now is “${o.instead}”. Undo anything you did on the first answer that cannot stand beside the second.`;
 
+/** Whether the event was written: null is a closed store, a throw a failed write. */
+const wrote = (emit: () => Stamped | null): boolean => {
+  try {
+    return emit() !== null;
+  } catch {
+    return false;
+  }
+};
+
 /** **Taking a decision back** (`^Z`). There must be a decision, still inside its window: one a worker acted on long ago is
  *  not one an undo can honestly reverse. The worker is told in one message, with the withdrawn answer and what stands instead. */
 export const reverseDecision = (o: {
@@ -64,14 +74,17 @@ export const reverseDecision = (o: {
    *  nothing. */
   readonly tell: (taskId: string, text: string, by: 'briefy') => Result<string, string>;
 }): Result<string, string> => {
-  const made = [...o.tail].reverse().find((e): e is Extract<Stamped, { readonly type: 'decision.made' }> => e.type === 'decision.made' && e.taskId === o.taskId && (o.question === undefined || e.question === o.question));
-  if (made === undefined) return err(`nothing briefy decided for #${o.taskId} is still on the log`);
+  const made = standingDecision(o.tail, o.taskId, o.question);
+  if (made === undefined) return err(o.tail.some((e) => e.type === 'decision.made' && e.taskId === o.taskId) ? `briefy's answer to #${o.taskId} was already withdrawn: the question is yours` : `nothing briefy decided for #${o.taskId} is on its log`);
   if (o.now > made.until) return err(`that answer’s window has closed — #${o.taskId} has had it for long enough to have acted on it, so /tell it what you want instead`);
   // Briefy's words, not the user's: never offered back to them as a lesson they had to say.
   const instead = o.instead ?? '';
   const told = o.tell(o.taskId, reversalTell({ question: made.question, withdrawn: made.answer, instead }), 'briefy');
   if (!told.ok) return told;
-  o.bus.emit({ type: 'decision.reversed', taskId: o.taskId, question: made.question, withdrawn: made.answer, instead });
+  // Told first: a withdrawal written but never told would say the worker stopped acting on an answer it still holds.
+  if (!wrote(() => o.bus.emit({ type: 'decision.reversed', taskId: o.taskId, question: made.question, withdrawn: made.answer, instead }))) {
+    return err(`#${o.taskId} was told “${made.answer}” no longer stands, but the withdrawal could not be written: ^Z may offer it again`);
+  }
   return ok(`withdrawn: #${o.taskId} was told “${made.answer}” no longer stands, and the question is yours again`);
 };
 

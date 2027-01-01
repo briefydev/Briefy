@@ -11,7 +11,7 @@ import { CLI_OWN_WORK } from './words.js';
 import { err, ok, type Result } from './result.js';
 
 export type Undo =
-  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string; /** `says` for the person's own session, where it quotes a line or command that is not theirs (`saysTo`). */ readonly unquoted?: string }
+  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string; /** What `says` ends with after `: `, the confirm's promise: left out of the answer once the call says what came of it. */ readonly promised?: string; /** `says` for the person's own session, where it quotes a line or command that is not theirs (`saysTo`). */ readonly unquoted?: string }
   | { readonly kind: 'none'; readonly says: string };
 
 /** A repo's rows set aside because its folder turned out to hold a different repo (`renew.ts`): the inverse is
@@ -63,7 +63,7 @@ const lineInverse = (line: Line, lines: Lines, tasks: readonly string[]): Undo =
   const stops = tasks.length === 0 ? 'nothing was started' : `${named} ${tasks.length === 1 ? 'stops' : 'stop'}`;
   const made = lines.made.get(line.id);
   const born = lines.born.get(line.id);
-  return { kind: 'call', method: 'line.undo', params: { line: line.id, tasks: [...tasks], ...(made === undefined ? {} : { made }), ...(born === undefined ? {} : { born }) }, says: `take back your line ${quoted(line.text)}: ${stops}`, unquoted: `take back a line not known to be the user’s own: ${stops}`, confirm: `Take back your line ${quoted(line.text)}? ${stops}${backSaid(made, born, lines.copied.get(line.id))}.` };
+  return { kind: 'call', method: 'line.undo', params: { line: line.id, tasks: [...tasks], ...(made === undefined ? {} : { made }), ...(born === undefined ? {} : { born }) }, says: `take back your line ${quoted(line.text)}: ${stops}`, promised: stops, unquoted: `take back a line not known to be the user’s own: ${stops}`, confirm: `Take back your line ${quoted(line.text)}? ${stops}${backSaid(made, born, lines.copied.get(line.id))}.` };
 };
 
 /** The tasks filed with a line's very words: an id alone does not say two lines are one. */
@@ -112,13 +112,25 @@ const editInverse = (e: Edited): Extract<Undo, { kind: 'call' }> => {
   return { kind: 'call', method: 'chat.unedit', params: { path: e.path, id: e.id, kept: e.kept }, says, confirm: `${asked(says)} Anything changed in it since is lost too.` };
 };
 
-/** How many of a turn's files its confirm names before it counts the rest. */
+/** How many things a confirm or an answer names before it counts the rest. */
 const NAMED = 3;
+/** What stopping each of a line's tasks came to: stopped, over before it, or still running with the refusal's words. */
+export type Stops = { readonly stopped: readonly string[]; readonly ended: readonly string[]; readonly running: readonly (readonly [string, string])[] };
+/** What came of the stops, each task said once. */
+export const stopsSaid = (s: Stops): readonly string[] => [
+  ...(s.stopped.length === 0 ? [] : [`${numbered(s.stopped)} stopped`]),
+  ...(s.ended.length === 0 ? [] : [`${numbered(s.ended)} had already ended`]),
+  ...s.running.map(([id, why]) => `#${id} still runs: ${why}`),
+];
+const numbered = (ids: readonly string[]): string => namedList(ids.map((id) => `#${id}`), ' and ');
+/** `names` in one clause: the first few, then how many more. */
+const namedList = (names: readonly string[], and = ', '): string =>
+  names.length > NAMED ? `${names.slice(0, NAMED).join(', ')} and ${String(names.length - NAMED)} more` : names.join(and);
 
 /** What taking a turn's files back does, said in one line: `files` is each file once, as the turn first found it. */
 const turnSays = (files: readonly Edited[]): string => {
   const names = files.map((e) => basename(e.path));
-  const listed = names.length > NAMED ? `${names.slice(0, NAMED).join(', ')} and ${String(names.length - NAMED)} more` : names.join(', ');
+  const listed = namedList(names);
   const made = files.filter((e) => e.kept === null).length;
   const back = files.length - made, who = whoEdited(files[0] ?? {});
   if (made === 0) return `put ${String(back)} files back as they were before ${who} changed them (${listed})`;
@@ -179,6 +191,9 @@ const ownLine = (undo: Extract<Undo, { kind: 'call' }>, params: unknown): boolea
   const own = typeof params === 'object' && params !== null && 'own' in params ? params.own : undefined, tasks: unknown = undo.params['tasks'];
   return undo.method === 'line.undo' && isOwn(own) && Array.isArray(tasks) && tasks.length > 0 && tasks.every((id: unknown) => typeof id === 'string' && own(id));
 };
+/** What an undo did, said after it: its confirm's promise left out where the call says what came of it. */
+export const didOf = (undo: Extract<Undo, { kind: 'call' }>, says: string): string =>
+  undo.promised !== undefined && says.endsWith(`: ${undo.promised}`) ? says.slice(0, -`: ${undo.promised}`.length) : says;
 /** What an undo says to the chat that asked: in the person's own session (`here`), a line or command not known to be theirs by a reference alone. */
 export const saysTo = async (undo: Undo, params: unknown, who: (() => Promise<string>) | undefined): Promise<string> =>
   (undo.kind === 'call' && undo.unquoted !== undefined && !ownLine(undo, params) && await who?.() === 'here' ? undo.unquoted : undo.says);
@@ -225,6 +240,22 @@ const CHANGED: ReadonlySet<string> = new Set(['task.merged', 'task.failed', 'mem
  *  on an overlay, not a line you typed. */
 const FORK = /^fork #\d+ from turn \d+/u;
 
+type Made = Extract<Stamped, { readonly type: 'decision.made' }>;
+/** **A withdrawal spends its question**: every decision of it before the `decision.reversed`, since the question is the
+ *  user's again. A decision made on it after the withdrawal stands. */
+const decisionKey = (e: { readonly taskId: string; readonly question: string }): string => `decision:${e.taskId}\n${e.question}`;
+
+/** The task's newest decision that no withdrawal spent, of `question` where it is given: what `decision.reverse` takes
+ *  back, and what `^Z` offers (`lastUndo`), read by the same rule. */
+export const standingDecision = (tail: readonly Stamped[], taskId: string, question?: string): Made | undefined => {
+  const spent = new Set<string>();
+  for (const e of [...tail].reverse()) {
+    if (e.type === 'decision.reversed') spent.add(decisionKey(e));
+    else if (e.type === 'decision.made' && e.taskId === taskId && (question === undefined || e.question === question) && !spent.has(decisionKey(e))) return e;
+  }
+  return undefined;
+};
+
 /** What a newer event has already put back, keyed as `isSpent` reads it: a chat edit by its `chat.unedited`, and a
  *  project that left by its row coming back (task row 104) — a second `^Z` restored the chat again over any `/clear`
  *  made since, and reopened the folder's thread for nothing. */
@@ -233,12 +264,13 @@ const spends = (e: Stamped, spent: Set<string>): void => {
   if (e.type === 'chat.unran') spent.add(`ran:${e.id}`);
   if (e.type === 'task.reverted') spent.add(`merge:${e.taskId}`);
   if (e.type === 'repo.joined') spent.add(`row:${e.path}`);
+  if (e.type === 'decision.reversed') spent.add(decisionKey(e));
 };
 /** **A line taken back is spent whole, wherever its events fall**: the stop the undo made may land after its
  *  `line.undone`, so these are read over the whole tail first — that stop is never offered as a restart. */
 const lineSpends = (e: Stamped, spent: Set<string>): void => {
   if (e.type !== 'line.undone') return;
-  spent.add(`line:${e.line}`);
+  if ((e.left ?? []).length === 0) spent.add(`line:${e.line}`);
   for (const id of e.tasks) spent.add(`task:${id}`);
 };
 /** The key a thing put back is spent under, or null for a thing nothing spends. */
@@ -247,6 +279,7 @@ const spentKey = (e: Stamped): string | null => {
   if (e.type === 'chat.ran') return `ran:${e.id}`;
   if (e.type === 'repo.left') return `row:${e.path}`;
   if (e.type === 'task.merged') return `merge:${e.taskId}`;
+  if (e.type === 'decision.made') return decisionKey(e);
   if (e.type === 'task.created' || e.type === 'files.copied') return e.line === undefined ? null : `line:${e.line.id}`;
   return e.type === 'task.failed' ? `task:${e.taskId}` : null;
 };
