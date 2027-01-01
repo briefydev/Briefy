@@ -61,7 +61,7 @@ describe('a saved answer request belongs to the request it was asked for', () =>
   it('retains a left-behind planner for its own caller and runs an unrelated ask as itself', () => board(async (store, bus) => {
     void answerInWorker({ store, bus, runner: hangs })(OLD, { mode: 'investigate' });
     startedJob(store, '1');
-    afterRestart(store, bus, '', undefined);
+    afterRestart(store, bus, '', {});
     const run = answers('{"plan":["the egress card"]}');
     expect(await answerInWorker({ store, bus, runner: { run } })(NEW, { mode: 'investigate' })).toEqual(ok('{"plan":["the egress card"]}'));
     expect(run.mock.calls[0]?.[1]).toContain(NEW);

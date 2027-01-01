@@ -55,13 +55,13 @@ describe('a chat shell line and the daemon', () => {
     bus.emit({ type: 'tool.called', turnId: 't3', callId: 'c3', name: 'shell', input: { command: 'npm run dev' } });
     bus.emit({ type: 'tool.called', turnId: 't4', callId: 'shell', name: 'shell', input: { command: 'sleep 600' } });
     const after = recording(store);
-    afterRestart(store, after.bus, REPO, undefined);
+    afterRestart(store, after.bus, REPO, {});
     expect(after.seen.flatMap((e) => (e.type === 'turn.error' ? [[e.turnId, e.message]] : []))).toEqual([
       ['t3', 'Stopped at daemon restart: npm run dev'],
       ['t4', 'Stopped at daemon restart: sleep 600'],
     ]);
     const again = recording(store);
-    afterRestart(store, again.bus, REPO, undefined);
+    afterRestart(store, again.bus, REPO, {});
     expect(again.seen.filter((e) => e.type === 'turn.error')).toEqual([]);
     store.close();
   });

@@ -120,7 +120,7 @@ describe('a login the vendor refused', () => {
 const restartState = (h: ReturnType<typeof recordedHarness>) => {
   const asker = createAsker(h.bus);
   closeLeftCards(h.store, h.bus, asker);
-  return { asker, found: afterRestart(h.store, h.bus, h.repo, undefined) };
+  return { asker, found: afterRestart(h.store, h.bus, h.repo, {}) };
 };
 
 /** Drive the production hold boundary with diagnostic facts, without a CLI or account. */

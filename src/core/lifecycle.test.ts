@@ -196,7 +196,7 @@ describe('the authoritative persisted lifecycles', () => {
     const parentBefore = parentRow();
     try {
       expect(taskOwnership(store, before).status).toBe('ownerless');
-      const restarted = afterRestart(store, bus, '/isolated', undefined);
+      const restarted = afterRestart(store, bus, '/isolated', {});
       expect(restarted.refiled).not.toContain('1');
       const repaired = valueOf(store.task('1'));
       if (repaired === null) throw new Error('lost task');
@@ -211,7 +211,7 @@ describe('the authoritative persisted lifecycles', () => {
       const reopened = valueOf(openStore(path));
       try { expect(reopened.task('1')).toEqual(store.task('1')); } finally { reopened.close(); }
       const count = seen.length;
-      afterRestart(store, bus, '/isolated', undefined);
+      afterRestart(store, bus, '/isolated', {});
       // Unknown parents are diagnosed on every boot; the child's ownership repair must stay idempotent.
       expectParentDiagnostics(seen.slice(count), parent, parentState);
       expect(store.task('1')).toEqual({ ok: true, value: repaired });
@@ -241,7 +241,7 @@ describe('the authoritative persisted lifecycles', () => {
     const before = store.task('1');
     db.exec("CREATE TRIGGER refuse_owner BEFORE INSERT ON events WHEN NEW.type = 'task.alert' BEGIN SELECT RAISE(ABORT, 'ownership save refused'); END");
     try {
-      afterRestart(store, bus, '/isolated', undefined);
+      afterRestart(store, bus, '/isolated', {});
       expect(store.task('1')).toEqual(before);
       expect(valueOf(store.events('1', 20))).toEqual([]);
       expect(seen.some((event) => event.type === 'task.alert' && event.detail.includes('ownership repaired'))).toBe(false);

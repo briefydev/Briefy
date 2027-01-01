@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { whoStopped } from './who-stopped.js';
+import { BY_YOUR_STOP } from '../../core/words.js';
 
 const declaredRed = { ok: false, declared: true } as const;
 
@@ -22,6 +23,7 @@ describe('whoStopped', () => {
 
   it('counts a pause for a restart or an update as Briefy’s, and sign-in trouble as the world outside', () => {
     expect(whoStopped('by a restart', undefined)).toBe('briefy');
+    expect(whoStopped(BY_YOUR_STOP, undefined)).toBe('owner');
     expect(whoStopped('for an update', undefined)).toBe('briefy');
     expect(whoStopped('the worker is not signed in', undefined)).toBe('outside');
   });

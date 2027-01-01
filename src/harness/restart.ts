@@ -10,7 +10,7 @@
 import { namesWayBack, NOT_STARTED, stranded } from '../core/board.js';
 import { QUEUED } from '../core/limits.js';
 import type { Rank } from '../core/semaphore.js';
-import { BY_A_RESTART, FOR_AN_UPDATE, pausedLine, resumeLift } from '../core/words.js';
+import { BY_A_RESTART, daemonWent, FOR_AN_UPDATE, pausedLine, resumeLift } from '../core/words.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { lifecycleState, type Lifecycle } from '../core/lifecycle.js';
 import { pinFromRepo } from '../workers/daemon-git.js';
@@ -41,8 +41,11 @@ import { filedReview, ownsWork, rowsAtBoot, taskOwnership } from './work-owner.j
 const repair = (o: { readonly store: Store; readonly bus: EventBus }, r: TaskRow, patch: TaskPatch, event: Parameters<typeof moveTask>[3]): boolean =>
   rowSaved(o.bus, r.id, moveTask(o, { id: r.id, expectedState: r.state }, patch, event));
 
-/** A task held for an update keeps that hold; any other task was only interrupted. */
-const interrupted = (r: TaskRow): Pause => r.heldBy === 'user' ? { why: BY_YOU, lift: resumeLift(r.id) } : heldForUpdate(r) ? { why: FOR_AN_UPDATE, lift: resumeLift(r.id) } : (r.ownerToken ?? '') !== '' ? claimPause(r.id) : { why: BY_A_RESTART, lift: resumeLift(r.id) };
+/** A cut row's open cards, and how the last daemon went. */
+type Cut = { readonly left: readonly string[]; readonly went?: string | undefined };
+
+/** A task held for an update keeps that hold; any other task was only interrupted, as the last daemon `went`. */
+const interrupted = (r: TaskRow, went: string | undefined): Pause => r.heldBy === 'user' ? { why: BY_YOU, lift: resumeLift(r.id) } : heldForUpdate(r) ? { why: FOR_AN_UPDATE, lift: resumeLift(r.id) } : (r.ownerToken ?? '') !== '' ? claimPause(r.id) : { why: went ?? BY_A_RESTART, lift: resumeLift(r.id) };
 
 /** Filed by a line typed before the folder had a repo: what it forks from never existed, so the line is asked
  *  for again rather than resumed. */
@@ -95,10 +98,10 @@ const wasRunning = (r: TaskRow): boolean => r.state === 'running' || r.state ===
 
 /** A pause a restart made, said like any other ending: the row carries the sentence the event makes, so the board and the
  *  stream cannot disagree. A second restart finds the row `paused` and says nothing again. */
-const paused = (store: Store, bus: EventBus, r: TaskRow, left: readonly string[] = []): boolean => {
-  const was = interrupted(r);
+const paused = (store: Store, bus: EventBus, r: TaskRow, cut: Cut = { left: [] }): boolean => {
+  const was = interrupted(r, cut.went);
   // …and the decisions its cards were waiting on, said where the pause is (front-door E4, `cards-left.ts`).
-  const p = was.why === BY_A_RESTART ? { ...was, why: leftWhy(was.why, r.id, left) } : was;
+  const p = daemonWent(was.why) ? { ...was, why: leftWhy(was.why, r.id, cut.left) } : was;
   return repair({ store, bus }, r, { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: heldForUpdate(r) && r.heldBy !== 'user' ? r.summary : pausedLine(p.why, p.lift) }, { type: 'task.paused', why: p.why, lift: p.lift });
 };
 
@@ -204,7 +207,7 @@ const inQueueOrder = (store: Store, rows: TaskRow[]): readonly TaskRow[] => {
 type Restarted = { readonly cut: readonly string[]; readonly queued: readonly TaskRow[]; readonly reread?: readonly string[]; readonly refiled?: readonly string[]; /** Waited for before any worker spawns (`pinCheckouts`). */ readonly laidOut: Promise<void> };
 /** A task the restart cut short is paused and said so, and true where that pause was written — all but a room,
  *  which is not paused (`rooms.ts revive`). */
-const cutShort = (store: Store, bus: EventBus, r: TaskRow, left: readonly string[]): boolean => {
+const cutShort = (store: Store, bus: EventBus, r: TaskRow, cut: Cut): boolean => {
   // Restore the handoff's pause before goals and reviews read it. It is update recovery on every dial,
   // retaining its exact summary, never an ordinary stranded row or a crash-only full-auto restart.
   if (heldForUpdate(r)) {
@@ -212,15 +215,15 @@ const cutShort = (store: Store, bus: EventBus, r: TaskRow, left: readonly string
     return false;
   }
   if (!wasRunning(r) || r.room !== '') return false;
-  return paused(store, bus, r, left);
+  return paused(store, bus, r, cut);
 };
 
-const repairIdle = (o: { readonly store: Store; readonly bus: EventBus; readonly onPerson: ReadonlySet<string | undefined>; readonly left: readonly string[] }, row: TaskRow): boolean => {
+const repairIdle = (o: { readonly store: Store; readonly bus: EventBus; readonly onPerson: ReadonlySet<string | undefined>; readonly cut: Cut }, row: TaskRow): boolean => {
   const waiting = needsWaiting(row, o.onPerson);
   if (waiting) aged(o.store, o.bus, row);
   // Update holds may write a pause even without a worker. Never follow that attempt with another repair.
-  if (heldForUpdate(row)) return cutShort(o.store, o.bus, row, o.left);
-  const cut = cutShort(o.store, o.bus, row, o.left);
+  if (heldForUpdate(row)) return cutShort(o.store, o.bus, row, o.cut);
+  const cut = cutShort(o.store, o.bus, row, o.cut);
   // Existing repair failures stay failures; never follow a refused pause/wait with a different repair.
   if (!waiting && !wasRunning(row)) reownMissing(o.store, o.bus, row, o.onPerson);
   return cut;
@@ -246,7 +249,7 @@ const reportUnknownStates = (store: Store, bus: EventBus, repo: string, rows: re
 }; const userStopped = (row: TaskRow | null | undefined): boolean => (row?.stopReason ?? '') !== '';
 /** What the boot found, and the tasks a restart only interrupted, which are what may go on
  *  by themselves (`boot.ts`, on the one dial on which Briefy acts unasked). */
-export const afterRestart = (store: Store, bus: EventBus, repo: string, pool: Pool | undefined): Restarted => {
+export const afterRestart = (store: Store, bus: EventBus, repo: string, { pool, went }: { readonly pool?: Pool | undefined; readonly went?: string | undefined }): Restarted => {
   const reread = leftReviews(store, bus);
   endLeftShortJobs(store, bus, reread);
   endLeftShellLines(store, bus);
@@ -259,7 +262,7 @@ export const afterRestart = (store: Store, bus: EventBus, repo: string, pool: Po
     // A second recovery in the same process must never pause the first runner's live work.
     if (ownsWork(store, 'task', r.id) || userStopped(r)) { if (userStopped(r)) inheritCheckout(pool, r, repo); continue; }
     if (!onPerson.has(r.id) && (slotWaiter(r) || untaken(r))) queued.push(r);
-    else if (repairIdle({ store, bus, onPerson, left: left.get(r.id) ?? [] }, r)) cut.push(r.id);
+    else if (repairIdle({ store, bus, onPerson, cut: { left: left.get(r.id) ?? [], went } }, r)) cut.push(r.id);
     inheritCheckout(pool, r, repo);
   }
   // A kept short job is started from its own saved request (`startKept`), never refiled from the reviewed task's branch.

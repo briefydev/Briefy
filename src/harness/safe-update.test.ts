@@ -111,7 +111,7 @@ describe('an update that cuts no agent (task row 128)', () => {
         await vi.advanceTimersByTimeAsync(EVERY_MS);
         expect(stopped).toBe(index === jobs.length - 1 ? 1 : 0);
       }
-      afterRestart(store, bus, '/repo', undefined);
+      afterRestart(store, bus, '/repo', {});
       expect(jobs.map((id) => taskIn(store, id)?.state)).toEqual(['done', 'done', 'done']);
       expect(seen.filter((e) => e.type === 'task.failed')).toEqual([]);
     } finally {
@@ -230,7 +230,7 @@ describe('an update that cuts no agent (task row 128)', () => {
     const nextSlots = createSemaphore(nextFleet.caps);
     const nextGate = createGate({ store: next, bus: news.bus, slots: nextSlots, quota: NO_QUOTA, repo: '/repo', limits: () => nextFleet.of('/repo'), holds: nextFleet.holds, assign: { rank: () => [] }, doors: NO_DOORS });
     try {
-      const cut = afterRestart(next, news.bus, '/repo', undefined);
+      const cut = afterRestart(next, news.bus, '/repo', {});
       const dispatched: Promise<void>[] = [];
       goOn(cut, { store: next, bus: news.bus, updated: pausedForUpdate(next), resume: (id) => {
         queuedAgain({ store: next, bus: news.bus }, id);

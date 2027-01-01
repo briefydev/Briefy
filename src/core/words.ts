@@ -277,6 +277,10 @@ export const FRONT_ONLY = 'for you, not to say: ';
 export const shownNews = (text: string): string => text.split('\n').filter((line) => !line.startsWith(FRONT_ONLY)).join('\n');
 /** What a restart writes on a row whose worker died with the daemon that leased it. */
 export const BY_A_RESTART = 'by a restart';
+/** The same, where the daemon went because the user stopped Briefy on purpose (`core/stop-mark.ts`). */
+export const BY_YOUR_STOP = 'by your stop of Briefy';
+/** Whether a pause is the daemon's going, whoever caused it: every reader that treats a restart's pause asks this. */
+export const daemonWent = (why: string): boolean => why.startsWith(BY_A_RESTART) || why.startsWith(BY_YOUR_STOP);
 /** Why a task stopped at its checkpoint while a newer Briefy waited to start (task row 128): taken up by the next daemon. */
 export const FOR_AN_UPDATE = 'for an update';
 /** Why a task stopped as you paused the goal it works for (`goal-pause.ts`), before that goal's id. */

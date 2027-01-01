@@ -223,7 +223,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     dial.here = here;
     return shared.save((now) => ({ fullAuto: [...new Set([...now.fullAuto, folder])], ...markedHere(now) }));
   } });
-  const cut = afterRestart(store, bus, repo, workers?.pool);
+  const cut = afterRestart(store, bus, repo, { pool: workers?.pool, went: sh.o.went });
   await cut.laidOut;
   reviveRooms(workers);
   // **One owner for the dial, and the event rides with the write**, so every client's bar and every running worker's status

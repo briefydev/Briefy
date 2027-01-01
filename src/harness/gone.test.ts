@@ -118,7 +118,7 @@ describe('work of a folder that is not here right now', () => {
     const cut = filedTask({ store }, 'was running', { repo: GONE, state: 'running' });
     await bootedWith(store, [HERE], lists([GONE]));
     const { bus } = recording(store);
-    const found = afterRestart(forRepo(store, GONE), bus, GONE, undefined);
+    const found = afterRestart(forRepo(store, GONE), bus, GONE, {});
     expect([found.queued.map((r) => r.id), found.cut]).toEqual([[waits], [cut]]);
     expect(taskIn(store, cut)?.summary).toContain(`/resume ${cut}`);
   });

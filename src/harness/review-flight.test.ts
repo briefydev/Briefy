@@ -294,7 +294,7 @@ const quick = async (depth: 'one-call' | 'session' = 'one-call') => {
     /** The next daemon on the same store: what the last one left is asked again, as `goOn` asks it. */
     restart: async (): Promise<readonly string[]> => {
       await loop().drain();
-      const reread = afterRestart(w.h.store, w.h.bus, '', undefined).reread ?? [];
+      const reread = afterRestart(w.h.store, w.h.bus, '', {}).reread ?? [];
       const waits = joined.mock.calls.length, starts = started.length;
       loops.push(createReview(options));
       for (const id of reread) loop().recover(id);

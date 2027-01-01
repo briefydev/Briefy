@@ -79,7 +79,7 @@ describe('durable short job requests', () => {
       if (state === 'running') store.updateTask(filed.value, { state, workerId: 'lost-reviewer' });
       const asked = [1, 2].map(() => {
         const ids: string[] = [];
-        goOn(afterRestart(store, bus, REPO, undefined), { store, bus, updated: [], resume: () => Promise.resolve(), review: (id) => { ids.push(id); } });
+        goOn(afterRestart(store, bus, REPO, {}), { store, bus, updated: [], resume: () => Promise.resolve(), review: (id) => { ids.push(id); } });
         return ids;
       });
       expect(asked).toEqual([[target], [target]]);
@@ -117,7 +117,7 @@ describe('durable short job requests', () => {
     try {
       const { bus } = recording(store);
       vi.spyOn(store, 'tasks').mockReturnValue(err(new Error('recovery database cannot be read')));
-      expect(() => afterRestart(store, bus, REPO, undefined)).toThrow('recovery database cannot be read');
+      expect(() => afterRestart(store, bus, REPO, {})).toThrow('recovery database cannot be read');
     } finally { store.close(); }
   });
 

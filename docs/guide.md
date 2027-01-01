@@ -779,6 +779,9 @@ Briefy keeps the list that the CLI reports after each turn and says what happens
   again, and does not send it to the model.
 - When a reopened chat no longer lists a reminder, Briefy says it is no longer set.
 
+A task that `briefy stop --force` cut short reads "paused by your stop of Briefy" when Briefy next starts, and goes on by
+itself, as work cut short by a restart does.
+
 `briefy stop` names the reminders still to come in the chats that are open, and never refuses to stop because of them.
 A one-time reminder in an open chat that is due within the hour, or up to five minutes late, keeps Briefy and its
 folder from stopping when they are idle, and keeps a newer build from replacing the running daemon until the reminder

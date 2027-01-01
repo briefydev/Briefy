@@ -28,7 +28,7 @@
 // and `other` add up to the total exactly. Concurrent work inside a part stays in it: progress checks run beside a
 // working worker (`task.progress`) are worker time.
 import type { Stamped } from '../core/events.js';
-import { BY_A_RESTART, FOR_AN_UPDATE, STARTING_ROW } from '../core/words.js';
+import { daemonWent, FOR_AN_UPDATE, STARTING_ROW } from '../core/words.js';
 import type { Store } from '../memory/store.js';
 import { clock } from '../ui/paint/units.js';
 import { browserTime, type BrowserTime } from './browser-time.js';
@@ -77,7 +77,7 @@ const alertMove = (e: Extract<Stamped, { type: 'task.alert' }>): Move | null => 
   return e.wait.kind === 'vendor' || e.wait.kind === 'evidence' ? null : 'wait';
 };
 
-const pauseMove = (why: string): Move => (why.startsWith(BY_A_RESTART) ? 'restart' : why === FOR_AN_UPDATE ? 'update' : 'pause');
+const pauseMove = (why: string): Move => (daemonWent(why) ? 'restart' : why === FOR_AN_UPDATE ? 'update' : 'pause');
 
 const moveOf = (e: Stamped): Move | null => {
   if (e.type === 'task.alert') return alertMove(e);
