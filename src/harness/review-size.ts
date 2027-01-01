@@ -125,12 +125,12 @@ export const startFiledReview = async (d: WorkDeps, row: TaskRow, start: () => u
 
 const awaitingWorker = (row: TaskRow): boolean => neverRan(row) || (row.state === 'queued' && row.workerId === null && (row.branch ?? '') === '');
 /** Restart and /resume keep the filed row and starting branch, with one preflight in flight per row. */
-export const resumeFiledReview = (d: WorkDeps & { readonly start: StartTask }, taskId: string, flight: Pick<Flight, 'fly' | 'reviewing'>): string | null => {
+export const resumeFiledReview = (d: WorkDeps & { readonly start: StartTask }, taskId: string, flight: Pick<Flight, 'fly' | 'reviewing'>, cleared?: number): string | null => {
   const row = taskIn(d.store, taskId);
   const from = row !== undefined && awaitingWorker(row) && !goalStarts(row) && shutFor(d.store, row.goalId) === null ? filedFrom(taskRows(d.store), row) : null;
   if (row === undefined || from === null) return null;
   if (flight.reviewing(taskId)) return `task #${taskId} is already starting as it was filed`;
-  queuedAgain(d, taskId);
+  queuedAgain(d, taskId, cleared);
   flight.fly([row.id, row.reviewOf ?? row.id], () => startFiledReview(d, row, () => { d.start(taskId, row.brief, asMode(row.mode), from); }));
   return `task #${taskId} is checking changes before restarting from ${from.from}, as it was filed`;
 };

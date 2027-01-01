@@ -4,7 +4,7 @@
 import { err, ok, type Result } from '../core/result.js';
 import { isGoalId } from '../core/goal.js';
 import { toldWords, type EventBus, type TellBy } from '../core/events.js';
-import { taskIn, type Store } from '../memory/store.js'; import { pausedByUser, refusedResume } from '../memory/held.js';
+import { taskIn, type Store } from '../memory/store.js'; import { pausedByUser, refusedResume, stopToClear } from '../memory/held.js';
 import { movedSince } from './lands-on.js';
 import { BY_YOU, type TaskControls } from '../tools/types.js'; import { pausedOnRow } from './legs.js';
 import type { WorkerAdapter } from '../workers/adapter.js';
@@ -96,7 +96,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
     const allowed = resumeWithWords({ store, bus }, workers.runner.resumable(taskId), { text: settled, by, ownerResume });
     if (!allowed.ok) return err(allowed.error);
     // Said to the task as a tell is, so the brief it resumes on carries them above its line (`answers.ts ownersWord`).
-    const resumed = resumeOn({ runner: workers.runner, relaunch: dial.goals?.relaunch, refile: (id) => dial.review?.resumeFiled(id) ?? null }, taskId, settled);
+    const resumed = resumeOn({ runner: workers.runner, relaunch: dial.goals?.relaunch, refile: (id, cleared) => dial.review?.resumeFiled(id, cleared) ?? null }, taskId, settled, stopToClear(allowed.value));
     const said = `${resumed.said}${await movedSince(d.repo, taskIn(store, taskId), { from: resumed.from, by })}`;
     return ok(dial.profile === 'plan' ? `${said} · ${UNDER_PLAN}` : said);
   },

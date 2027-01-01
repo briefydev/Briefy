@@ -83,7 +83,7 @@ export type Goals = { /** An admitted planning/advancement chain, rather than th
    *  `relaunch`: `/resume` of a task of a goal that never ran sends it back to its goal, which starts it after its
    *  predecessors; null for any other task, which the runner resumes. Two on a line: this file is at its 300-line cap (R6). */
   readonly pause: OwnerPause['pause']; readonly unpause: OwnerPause['unpause'];
-  readonly relaunch: (taskId: string) => string | null;
+  readonly relaunch: (taskId: string, cleared?: number) => string | null;
   /** One more task on a goal that is not merged yet (`goal-stack.ts`): from its branch, back onto it. */
   readonly join: JoinTask;
   /** A task's review let go of it: its goal takes the next step it was waiting for. */
@@ -412,7 +412,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
 
   return { owns: (id) => !stopped && (preparing.has(id) || chains.has(id)),
     kill, pause: owner.pause, unpause: (id, by) => { const g = goalRow(id); if (g?.state === 'awaiting' && g.heldBy !== 'user' && g.summary.startsWith(ADVANCE_FAILED)) { const saved = o.store.updateGoal(id, { state: 'running', fromStates: ['awaiting'], summary: '' }); if (!rowSaved(o.bus, id, saved)) return err(saved.error.message); o.bus.emit({ type: 'goal.resumed', goalId: id }); advance(id); return ok(`${g.line} carries on`); }
-      return g !== null && pausedGoal(g) ? owner.unpause(id, by) : retryInitialPlan(o, g, preparing, (row) => shutdown.run(() => run(row))) ?? owner.unpause(id, by); }, relaunch: (taskId) => backToGoal({ store: o.store, bus: o.bus }, taskId, (goalId) => { started.delete(taskId); advance(goalId); }),
+      return g !== null && pausedGoal(g) ? owner.unpause(id, by) : retryInitialPlan(o, g, preparing, (row) => shutdown.run(() => run(row))) ?? owner.unpause(id, by); }, relaunch: (taskId, cleared) => backToGoal({ store: o.store, bus: o.bus }, taskId, (goalId) => { started.delete(taskId); advance(goalId); }, cleared),
     join: joined,
     recheck: (goalId) => recheckGoal({ row: goalRow(goalId), reopen: () => reopen(goalId), advance: () => { checkOnly.add(goalId); advance(goalId); } }, goalId),
     reviewed: (taskId) => { if (stopped) return; const goalId = goalOf(taskId); if (goalId !== null) advance(goalId); },

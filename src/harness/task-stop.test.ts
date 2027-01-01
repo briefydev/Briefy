@@ -5,6 +5,7 @@ import { openDb } from '../memory/db.js';
 import { forRepo } from '../memory/store-repo.js';
 import { rewind } from '../memory/fixture.js';
 import { tempDir } from '../workers/fixture.js';
+import { stopToClear } from '../memory/held.js';
 import { freshStore, recording } from './fixture.js';
 import { afterRestart, goOn } from './restart.js';
 import { nativeSessionAuthority } from './native-authority.js';
@@ -58,6 +59,28 @@ it('refuses a stale explicit resume after a newer stop and permits the current g
   expect(s.seen.filter((e) => e.type === 'task.resumed')).toHaveLength(1);
 });
 
+
+// The resume's stop clear queues the row; the runner's requeue after it moves nothing, unless a stop came between.
+it('moves a stopped row once at its resume, keeps a stop that comes before the runner requeues it, and queues one a closing run took out', () => {
+  const s = setup();
+  expect(requestTaskStop(s, s.row(), 'stopped from the board').ok).toBe(true);
+  const cleared = stopToClear(s.row());
+  expect(resumeWithWords(s, ok(s.row()), { text: '', ownerResume: true }).ok).toBe(true);
+  expect([resumeTaskRow(s, s.id, cleared).ok, s.row().state, s.seen.filter((e) => e.type === 'task.resumed').length]).toEqual([true, 'queued', 1]);
+  const next = setup();
+  expect(requestTaskStop(next, next.row(), 'stopped from the board').ok).toBe(true);
+  const clearedNext = stopToClear(next.row());
+  expect(resumeWithWords(next, ok(next.row()), { text: '', ownerResume: true }).ok).toBe(true);
+  expect(requestTaskStop(next, next.row(), 'stopped again').ok).toBe(true);
+  expect([resumeTaskRow(next, next.id, clearedNext).ok, next.row().stopReason, next.seen.filter((e) => e.type === 'task.resumed').length]).toEqual([false, 'stopped again', 1]);
+  // A closing run wrote the row out of the queue after the clear: the requeue moves it back, as a resume always did.
+  const closed = setup();
+  expect(requestTaskStop(closed, closed.row(), 'stopped from the board').ok).toBe(true);
+  const clearedClosed = stopToClear(closed.row());
+  expect(resumeWithWords(closed, ok(closed.row()), { text: '', ownerResume: true }).ok).toBe(true);
+  expect(closed.store.updateTask(closed.id, { state: 'paused', summary: 'paused at its checkpoint' }).ok).toBe(true);
+  expect([resumeTaskRow(closed, closed.id, clearedClosed).ok, closed.row().state]).toEqual([true, 'queued']);
+});
 
 it('requires the user-facing resume and refuses its stale task snapshot', () => {
   const s = setup();

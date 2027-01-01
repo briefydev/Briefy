@@ -3,6 +3,7 @@
 // failing and the task was handed to the other model on a fresh worktree; and a `/pause` refused because
 // nothing was running was remembered anyway, so it paused the next task to carry that id and threw away the
 // report it had just finished (bugs.md 5 and 10, 2026-09-05).
+import { taskIn } from '../memory/store.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -102,6 +103,20 @@ const pausedAt = async (adapters: readonly WorkerAdapter[], at: (e: Stamped) => 
   expect(state).toBe('paused');
   expect(checkpoint).toContain('write the note');
   return seen;
+};
+
+/** A running goal whose second task still waits for its first. */
+type Filed = { readonly value: string };
+const waitingPart = async (): Promise<{ readonly b: Booted; readonly seen: readonly Stamped[]; readonly goal: Filed; readonly first: Filed; readonly next: Filed }> => {
+  const { b, seen } = await observe(worker('codex'));
+  const goal = b.store.addGoal('ship the login', '');
+  const first = b.store.addTask('add the auth middleware', 'implement');
+  const next = b.store.addTask('add the login route', 'implement');
+  if (!goal.ok || !first.ok || !next.ok) throw new Error('could not file the goal');
+  b.store.updateGoal(goal.value, { state: 'running' });
+  b.store.updateTask(first.value, { goalId: goal.value, state: 'running' });
+  b.store.updateTask(next.value, { goalId: goal.value, dependsOn: JSON.stringify([first.value]), lastAction: afterRow([first.value]) });
+  return { b, seen, goal, first, next };
 };
 
 describe('/pause on a running worker', () => {
@@ -242,14 +257,7 @@ describe('a /pause of a queued task (S197)', () => {
   // #649 review: a goal's task still `after #N`, paused and resumed, ran on its own at once — before #N had landed,
   // off HEAD and without its report. It goes back to its goal, which still waits on #N.
   it('of a goal, before it ran, goes back to its goal on /resume and waits for the task it builds on', async () => {
-    const { b, seen } = await observe(worker('codex'));
-    const goal = b.store.addGoal('ship the login', '');
-    const first = b.store.addTask('add the auth middleware', 'implement');
-    const next = b.store.addTask('add the login route', 'implement');
-    if (!goal.ok || !first.ok || !next.ok) throw new Error('could not file the goal');
-    b.store.updateGoal(goal.value, { state: 'running' });
-    b.store.updateTask(first.value, { goalId: goal.value, state: 'running' });
-    b.store.updateTask(next.value, { goalId: goal.value, dependsOn: JSON.stringify([first.value]), lastAction: afterRow([first.value]) });
+    const { b, seen, goal, first, next } = await waitingPart();
     const paused = b.tasks.pause(next.value);
     const stateWhilePaused = taskState(b, next.value);
     const waits = untilEvent(b, (e) => (e.type === 'task.alert' && e.taskId === next.value) || (e.type === 'task.started' && e.taskId === next.value));
@@ -266,6 +274,21 @@ describe('a /pause of a queued task (S197)', () => {
     expect(after?.lastAction).toBe(afterRow([first.value]));
     expect(after?.summary).toBe('');
     expect(resumed).toEqual({ ok: true, value: `task #${next.value} is back in goal ${goal.value}: it starts when the tasks it builds on have landed` });
+  });
+
+  // A stop is not a pause: the resume's clear queues the row before a door is chosen, and the goal's door still takes it.
+  it('of a goal, before it ran, goes back to its goal on /resume after /kill, said resumed once', async () => {
+    const { b, seen, goal, first, next } = await waitingPart();
+    expect(b.tasks.kill(next.value).ok).toBe(true);
+    const waits = untilEvent(b, (e) => (e.type === 'task.alert' && e.taskId === next.value && e.kind !== 'kill') || (e.type === 'task.started' && e.taskId === next.value));
+    const resumed = await b.tasks.resume(next.value, '', undefined, true);
+    await waits;
+    const after = taskIn(b.store, next.value);
+    await b.stop();
+
+    expect(resumed).toEqual({ ok: true, value: `task #${next.value} is back in goal ${goal.value}: it starts when the tasks it builds on have landed` });
+    expect([countOf(seen, (e) => e.type === 'task.started' && e.taskId === next.value), countOf(seen, (e) => e.type === 'task.resumed' && e.taskId === next.value)]).toEqual([0, 1]);
+    expect([after?.state, after?.lastAction, after?.stopReason]).toEqual(['queued', afterRow([first.value]), undefined]);
   });
 
   // S262: #1338, g133's review of #1313, went back to its goal on /resume — and a goal never starts a review, its
