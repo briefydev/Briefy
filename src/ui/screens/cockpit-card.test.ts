@@ -129,9 +129,10 @@ describe('a card is the dialog, and the diff pane is the change', () => {
     const drawn = (question: Question) => top({ ...asked(), question });
     const card = (question: Question): readonly string[] => (drawn(question)?.cells ?? []).map((line) => line.map((cell) => cell.text).join('').trim());
     const detail = { who: '#58', run: 'run: npm install', reach: 'runs as you, outside the sandbox: shell in the worktree', reversible: false };
+    // The reach is longer than the card is wide, so it wraps under its label, after the CLI's words.
     const said = { by: 'Kestrel CLI', text: 'Install the project’s packages' };
     const plain: Question = { ...ASKING, text: 'run: npm install', input: { command: 'npm install' }, detail, cardWords: { plain: 'Run a command, as you, with no sandbox', said } };
-    expect([drawn(plain)?.risk, card(plain)]).toEqual(['Run a command, as you, with no sandbox · irreversible', ['run: npm install', 'Kestrel CLI says: “Install the project’s packages”', 'Reaches: runs as you, outside the sandbox: shell in the worktree']]);
+    expect([drawn(plain)?.risk, card(plain)]).toEqual(['Run a command, as you, with no sandbox · irreversible', ['run: npm install', 'Kestrel CLI says: “Install the project’s packages”', 'Reaches: runs as you, outside the sandbox: shell in', 'the worktree']]);
     const before: Question = { ...ASKING, text: 'run: npm install', input: { command: 'npm install' }, detail };
     expect([drawn(before)?.risk, card(before)]).toEqual(['runs as you, outside the sandbox: shell in the worktree · irreversible', ['run: npm install']]);
     // The chat's own card has no reach: its plain line is pinned with no risk word, and the CLI's words follow its call.

@@ -83,7 +83,11 @@ describe('ownTool', () => {
   ])('says on its card what the call does to the file, asks as for a change of it, and offers no always: $says', async ({ does, path, says }) => {
     const call = { kind: 'edit', path } as const, { tool, input, covers } = await ownTool({ ...call, does }, '/repo'), change = await ownTool(call, '/repo');
     expect(await tool.askedOf?.(input)).toBe(says);
-    expect(tool).toBe(change.tool);
+    // The same tool as a change of the file, but for its plain line, which each call makes for its own path.
+    const { plainFor: line, ...rest } = tool, { plainFor: changeLine, ...same } = change.tool;
+    expect(rest).toEqual(same);
+    expect([line?.(true), line?.(false)]).toEqual([changeLine?.(true), changeLine?.(false)]);
+    expect(line?.(false)).toEqual(expect.any(String));
     expect(await tool.permissionOf(input, { cwd: '/repo' })).toBe(await change.tool.permissionOf(change.input, { cwd: '/repo' }));
     expect(covers).toBeNull();
   });
