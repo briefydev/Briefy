@@ -23,6 +23,7 @@ import { answerEvents, answerLease } from './model-fixture.js';
 import * as verification from './verify.js';
 import { taskIn } from '../memory/store.js';
 import { emptyReport } from '../workers/report.js';
+import { shortOfIdentity } from '../providers/models.js';
 
 /** A finished room's row in `repo`. */
 const roomRow = (h: ReturnType<typeof bootHarness>, repo: string): NonNullable<ReturnType<typeof taskIn>> => {
@@ -34,9 +35,10 @@ const roomRow = (h: ReturnType<typeof bootHarness>, repo: string): NonNullable<R
 // With the take granted, a room takes a small change by itself only where what blocks it is known to be nothing.
 describe('a room’s ready work under the take granted', () => {
   const NOTES = Array.from({ length: 12 }, (_, i) => ({ path: 'README.md', line: i + 1, severity: 'nit', claim: `note ${String(i + 1)}` }));
-  const ready = async (read: Read): Promise<{ readonly said: readonly string[]; readonly asked: readonly string[] }> => {
+  /** `granted: false`: no take earned, so every case reaches the card, where its words are under test. */
+  const ready = async (read: Read, o: { readonly granted: boolean } = { granted: true }): Promise<{ readonly said: readonly string[]; readonly asked: readonly string[] }> => {
     const repo = await tempRepo(), h = bootHarness(repo), said: string[] = [], asked: string[] = [];
-    grantTake({ store: h.store, repo }, 'test');
+    if (o.granted) grantTake({ store: h.store, repo }, 'test');
     const row = roomRow(h, repo);
     const asker = { ...h.asker, ask: (text: string) => { asked.push(text); return Promise.resolve(BACK); } };
     const checked = { passed: true, checks: [], report: emptyReport({ summary: 'the room claim', confidence: 1 }), changed: [] };
@@ -63,7 +65,9 @@ describe('a room’s ready work under the take granted', () => {
   });
 
   it('says a full list of an older event as a floor', async () => {
-    expect((await ready({ by: 'reviewer', findings: NOTES, blocking: 0 })).asked[0]).toContain('nothing blocks (12 or more noted)');
+    const { said, asked } = await ready({ by: 'reviewer', findings: NOTES, blocking: 0 }, { granted: false });
+    expect(asked[0]?.split('\n').find((line) => line.startsWith('review by '))).toBe(`review by ${shortOfIdentity('reviewer')}: nothing blocks (12 or more noted)`);
+    expect(said.some((line) => line.includes('by itself'))).toBe(false);
   });
 
   it('takes a small change by itself where the user switched the review off, saying that no review read it', async () => {
