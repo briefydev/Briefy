@@ -131,7 +131,7 @@ Before you merge, the merge card says the same when the task's branch would conf
 your checkout has it: `it conflicts with main in src/slugify.js · /merge 1 files a task that brings main into it and
 keeps both sides`, or the rebase or `git merge` that is yours where that is what the merge would leave you. Briefy works
 it out in the background without touching your checkout, and the card says nothing while it does. It says nothing
-either for a clean merge, for a git older than 2.38, for a goal's task (the goal's card is where it lands), or where
+either for a clean merge, for a git older than 2.38, for a goal or a goal's task, or where
 the merge queue decides against origin's branch, which Briefy does not fetch for a card. It is read again when either
 branch's tip moves under a merge Briefy makes or when the terminal takes focus back; a commit made beside Briefy is seen
 from then.
