@@ -85,7 +85,7 @@ export type Goals = { /** An admitted planning/advancement chain, rather than th
    *  `relaunch`: `/resume` of a task of a goal that never ran sends it back to its goal, which starts it after its
    *  predecessors; null for any other task, which the runner resumes. Two on a line: this file is at its 300-line cap (R6). */
   readonly pause: OwnerPause['pause']; readonly unpause: OwnerPause['unpause'];
-  readonly relaunch: (taskId: string, cleared?: number) => string | null;
+  readonly relaunch: (taskId: string, cleared?: number) => Result<string, string> | null;
   /** One more task on a goal that is not merged yet (`goal-stack.ts`): from its branch, back onto it. */
   readonly join: JoinTask;
   /** A task's review let go of it: its goal takes the next step it was waiting for. */

@@ -4,7 +4,7 @@ import { describe, expect } from 'vitest';
 import { commandsOf, residentOf, weighBy } from './weigh.js';
 import { tempDir } from './fixture.js';
 import { onHost } from './jail-fixture.js';
-import { killGroup } from '../harness/kill-group.js';
+import { killGroup } from '../core/shell.js';
 
 const MB = 1_048_576;
 

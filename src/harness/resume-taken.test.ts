@@ -577,6 +577,20 @@ describe('the chat’s card on a task the user stopped', () => {
     } finally { await b.stop(); }
   });
 
+  // A resume is asked before anything of it is kept: while Briefy stops, the run it would start is refused, so the
+  // user's words are not kept for it and their stop stays as it was.
+  it('is refused while Briefy stops, keeping no words and clearing no stop', async () => {
+    const { b, seen } = await observe(quietWorker());
+    try {
+      b.store.ensureTask('1', 'write a note', 'implement');
+      expect(b.store.updateTask('1', { state: 'failed', ...BOARD }).ok).toBe(true);
+      b.runner?.stop();
+      expect(await b.tasks.resume('1', 'also fix the import test', undefined, true)).toEqual(err('task #1 is not resumed: Briefy is stopping; /resume it again once Briefy is back'));
+      expect(seen.filter((e) => (e.type === 'task.told' || e.type === 'task.resumed') && e.taskId === '1')).toEqual([]);
+      expect(taskIn(b.store, '1')).toMatchObject({ state: 'failed', ...BOARD });
+    } finally { await b.stop(); }
+  });
+
   it('is not raised while its run still goes, and the resume says so', async () => {
     const legs = [Promise.withResolvers<undefined>()];
     const { b } = await observe(heldReader([], legs));

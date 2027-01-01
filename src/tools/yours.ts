@@ -11,7 +11,7 @@ import { bodiless } from '../core/shell-line.js';
 import { commandsOf, literal, programsIn, type Piece } from '../core/shell-pieces.js';
 import { scan } from '../core/shell-scan.js';
 import { segmentLoses } from '../harness/shell.js';
-import { toolCaches } from '../harness/typed-reach.js';
+import { toolCaches } from '../workers/jail-paths.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
 import { patchChanges } from '../workers/tool-calls.js';

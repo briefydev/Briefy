@@ -271,7 +271,7 @@ export const noTasks: TaskControls = {
   turns: () => Promise.resolve(err('no agents here')),
   undo: () => Promise.resolve(err('no agents here')),
   again: () => Promise.resolve(err('no agents here')),
-  resume: () => Promise.resolve(err('no runner')),
+  resume: () => Promise.resolve(err('no runner')), resumeNow: () => err('no runner'),
   tell: () => err('no runner'),
   screen: () => Promise.resolve(err('no screen')),
   frame: () => Promise.resolve(err('no screen')),
@@ -310,7 +310,7 @@ export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'worker' | 'r
   });
   const goals = createGoals({
     ...o, jail: () => unjailed(),
-    tasks: o.tasks ?? { kill: () => ok('stopped'), pause: () => ok('pauses at next checkpoint'), resume: () => Promise.resolve(ok('resumes')), hold: () => false },
+    tasks: o.tasks ?? { kill: () => ok('stopped'), pause: () => ok('pauses at next checkpoint'), resume: () => Promise.resolve(ok('resumes')), resumeNow: () => ok({ said: 'resumes', from: 'checkpoint' }), hold: () => false },
     store: h.store, bus: h.bus, asker: h.asker,
     start: (taskId, line, _mode, opts) => started.push({ taskId, line, ...(Object.keys(opts ?? {}).length === 0 ? {} : { opts }) }),
     profile: () => o.profile ?? 'auto-edits',

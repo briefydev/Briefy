@@ -13,7 +13,7 @@ import { isAbsolute, resolve, sep } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import { CLOSED } from '../workers/daemon-git.js';
 import { gitIn } from '../workers/worktree.js';
-import { toolCaches } from './typed-reach.js';
+import { toolCaches } from '../workers/jail-paths.js';
 
 export const realOf = async (path: string): Promise<string> => {
   const r = await tryCatch(() => realpath(path));
@@ -21,7 +21,7 @@ export const realOf = async (path: string): Promise<string> => {
 };
 export const within = (path: string, folder: string): boolean => path === folder || path.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`);
 /** The places past the work tree a jailed line may write: the temp folders (the system's, whatever TMPDIR says) and the
- *  tool caches (`typed-reach.ts toolCaches`). */
+ *  tool caches (`workers/jail-paths.ts toolCaches`). */
 export const writablePlaces = (): Promise<readonly string[]> => Promise.all([tmpdir(), '/tmp', '/private/tmp', ...toolCaches()].map(realOf));
 
 type Where = { readonly tree: string; readonly places: readonly string[] };

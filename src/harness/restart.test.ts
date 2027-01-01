@@ -1512,8 +1512,8 @@ describe('work a restart interrupted', () => {
       if (via === 'restart') restartReview();
       else {
         store.updateTask(job.value, { state: 'paused', summary: pausedOutcome(FOR_AN_UPDATE) });
-        expect(loop.resumeFiled(job.value)).toBe(`task #${job.value} is checking changes before restarting from handoff, as it was filed`);
-        expect(loop.resumeFiled(job.value)).toBe(`task #${job.value} is already starting as it was filed`);
+        expect(loop.resumeFiled(job.value)).toEqual(ok(`task #${job.value} is checking changes before restarting from handoff, as it was filed`));
+        expect(loop.resumeFiled(job.value)).toEqual(ok(`task #${job.value} is already starting as it was filed`));
       }
       const detail = readable ? 'review: none · no changes to review' : 'cannot read the diff: saved diff unavailable';
       await vi.waitFor(() => { expect(rowOf(store, job.value)).toMatchObject({ state: 'failed', summary: detail }); });

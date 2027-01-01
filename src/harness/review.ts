@@ -75,7 +75,7 @@ export type Review = {
   /** A goal's review, or the fix one asked for, paused before it ever ran, started again as it was filed (S262): its
    *  goal never starts it (`goal-waits.ts goalStarts`), so on its `/resume` nothing else would. What it says, or null
    *  for any other row. */
-  readonly resumeFiled: (taskId: string, cleared?: number) => string | null;
+  readonly resumeFiled: (taskId: string, cleared?: number) => Result<string, string> | null;
   /** A finished task whose review a restart cut off before its verdict: taken up again. */
   readonly recover: (taskId: string) => void;
   readonly stop: () => void; readonly drain: () => Promise<void>;
@@ -157,7 +157,7 @@ export const createReview = (o: ReviewOptions): Review => {
 
   /** The same start `file` made, on the row it filed (`fix-line.ts filedFrom`), queued again first so the row no
    *  longer says it is paused. */
-  const resumeFiled = (taskId: string, cleared?: number): string | null => stopped ? null : resumeFiledReview(o, taskId, { fly, reviewing }, cleared);
+  const resumeFiled = (taskId: string, cleared?: number): Result<string, string> | null => stopped ? null : resumeFiledReview(o, taskId, { fly, reviewing }, cleared);
 
   /** Whether the writer's own session takes the round: never on work a cut-off phone started. */
   const sessionFor = (row: TaskRow, blockers: readonly Finding[]): ReturnType<typeof backInSession> => (unaskedHolds(o.store, row.id) === null ? backInSession(o, row, { blockers }) : {});
