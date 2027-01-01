@@ -7,12 +7,20 @@ import type { Launch } from '../providers/types.js';
 import type { Dispatcher } from './dispatch.js';
 import type { FrontOptions } from './front.js';
 import { digested, EVENT_PREFIX, type Act, type Digest } from './front-state.js';
+import { workLabel } from '../core/goal.js';
+import { plural } from '../core/words.js';
 
 /** The news that says what an act did, which the act's own answer has said. An alert says what did not happen: always news. */
 const DID: ReadonlySet<Stamped['type']> = new Set(['task.merged', 'goal.merged', 'goal.dropped', 'task.failed']);
 const workOf = (e: Stamped): string => ('goalId' in e && e.type.startsWith('goal.') ? String(e.goalId) : 'taskId' in e ? String(e.taskId) : '');
 const BESIDE = '[From Briefy itself, while you work: not part of the answer above, and nothing the user said]\n';
 
+/** What gave way unheard: every piece of work it named, once, and a count of what named none, said as one line. */
+type Gone = Digest[number] & { readonly ids: ReadonlySet<string>; readonly unnamed: number };
+const gaveWay = (ids: ReadonlySet<string>, unnamed: number): Gone => {
+  const said = [...(ids.size === 0 ? [] : [`${[...ids].map(workLabel).join(', ')} · /report <id> has each`]), ...(unnamed === 0 ? [] : [`${plural(unnamed, 'line')} naming no work`])];
+  return { ids, unnamed, routine: true, told: new WeakSet(), line: said.length === 0 ? '' : `news that gave way before it was read: ${said.join(' · ')}` };
+};
 /** Whether a piece of work is what a turn may hear of. */
 type Of = ((id: string) => boolean) | undefined;
 type Turn = { readonly signal: AbortSignal; readonly of: Of; readonly whole: Of; readonly opening: Digest; undo: readonly (() => void)[] };
@@ -35,7 +43,7 @@ type Told = {
  *  `brief`: a piece of work's news in brief, by its id (`front-state.ts workInBrief`). */
 export const createTold = (threadOf: (launch?: Launch) => object, seat: () => Launch | undefined, brief: (id: string) => string): Told => {
   const thread = (): object => threadOf(seat()), spoken = new WeakSet();
-  let news: Digest = [];
+  let news: Digest = [], gone = gaveWay(new Set(), 0);
   let turn: Turn | null = null;
   /** The call whose command is speaking on the bus. */
   const acting = new AsyncLocalStorage<Act>();
@@ -48,7 +56,7 @@ export const createTold = (threadOf: (launch?: Launch) => object, seat: () => La
   }, []);
   const unheard: Told['unheard'] = (launch, of) => {
     const to = threadOf(launch);
-    return news.filter((n) => !n.told.has(to) && n.by?.told.has(to) !== true && isOf(n, of));
+    return [...(gone.line === '' ? [] : [gone]), ...news].filter((n) => !n.told.has(to) && n.by?.told.has(to) !== true && isOf(n, of));
   };
   const fresh = (at: Turn): Digest => unheard(seat(), at.of).filter((n) => !at.opening.includes(n));
   const beside = (at: Turn): string | undefined => {
@@ -61,7 +69,12 @@ export const createTold = (threadOf: (launch?: Launch) => object, seat: () => La
   return {
     unheard,
     answered: (launch) => spoken.has(threadOf(launch)),
-    lands: (said) => { news = digested(news, said); },
+    // What gave way unheard stays named beside the news until the seated thread has heard it.
+    lands: (said) => {
+      const d = digested(news, said, (n) => n.told.has(thread())), held = gone.told.has(thread()) ? gaveWay(new Set(), 0) : gone;
+      news = d.kept;
+      gone = d.gave.length + d.unnamed === 0 ? held : gaveWay(new Set([...held.ids, ...d.gave]), held.unnamed + d.unnamed);
+    },
     turn: (signal, { bare, of, whole }) => {
       const mine: Turn = { signal, of, whole, opening: bare ? [] : unheard(seat(), of), undo: [] };
       turn = mine;
