@@ -4,10 +4,10 @@
 import { checksReachBy, reachNow } from '../workers/check-door.js';
 import { TEST_FILES } from './test-files.js';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { err, ok } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { branchedRepo, BRANCHED, commitFiles, fixtureRepo, gitSync, headSha, until } from '../workers/fixture.js';
 import type { Arbiter } from './arbiter.js';
-import { bootHarness, filedTask, judgeSaying, markCutOff, markRemoved, recordedHarness, reportJson, settled } from './fixture.js';
+import { bootHarness, filedTask, judgeSaying, markCutOff, markRemoved, recordedHarness, reportJson, settled, type TestHarness } from './fixture.js';
 import { fakeDone, fakeWorkerDone } from './completion-fixture.js';
 import { dismissFinding } from './dismiss.js';
 import { findingsOf, foundLines, reviewOnRecord, reviewRead } from './findings.js';
@@ -47,7 +47,8 @@ import { verdictSaid } from '../ui/forms.js';
 import { diffRead } from './branch-diff.js';
 import * as branchDiff from './branch-diff.js';
 import { onHost } from '../workers/jail-fixture.js';
-import { createDisposition } from './disposition.js';
+import { createDisposition, type Disposition } from './disposition.js';
+import type { AutoMerge } from './merge-wait.js';
 import * as checks from './checks.js';
 import type { SessionTeller } from './tell-card.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
@@ -247,7 +248,7 @@ describe('review decisions', () => {
 
   /** A reviewed task taken through its one fix round in the writer's own session: the verdict sends its must-fix with its
    *  check there, the session finishes, and Briefy runs the check (`round-check.ts`), answering `verdict`. */
-  const oneRound = async (verdict: keyof typeof PRINTED = 'shown', o: { readonly unchecked?: true } = {}) => {
+  const oneRound = async (verdict: keyof typeof PRINTED = 'shown', o: { readonly unchecked?: true; readonly midway?: (h: TestHarness, id: string) => void } = {}) => {
     const h = recordedHarness();
     const finding = { path: 'src/storage.ts', line: 9, severity: 'must-fix' as const, claim: 'shutdown loses an unsaved update', ...(o.unchecked === true ? {} : { check: CHECK }) };
     const id = filedTask(h, BRIEF, { branch: 'work', base: reviewRef('original'), adapter: 'writer-cli', model: 'model-a', report: reportJson(['src/storage.ts']) });
@@ -270,6 +271,8 @@ describe('review decisions', () => {
     const notes = () => h.seen.flatMap((e) => (e.type === 'task.review-accepted' && e.noted !== undefined ? [e.noted] : []));
     reportDone(h, id);
     await vi.waitFor(() => { expect(runner.resume).toHaveBeenCalledTimes(1); });
+    // What is there while the session works on the findings: the round has not ended.
+    o.midway?.(h, id);
     reportDone(h, id);
     await vi.waitFor(() => { expect(notes()).toHaveLength(1); });
     const close = (...loops: readonly Review[]) => { loop.stop(); for (const other of loops) other.stop(); h.store.close(); };
@@ -355,23 +358,46 @@ describe('review decisions', () => {
     } finally { r.close(restarted); }
   });
 
-  it('a note releases the disposition, and again from the persisted note after a restart, without inventing a review', async () => {
-    const r = await oneRound();
-    const merge = vi.fn().mockResolvedValue(ok('merged'));
+  /** **What is there while the session works on the findings**: its fix moves the branch, as a real one does, so the
+   *  task done again is not on the commit the review read; the gate passed; a full-auto disposition over the store with
+   *  `merge`; and, per note, how many takes had started when it came. */
+  const disposing = (h: TestHarness, id: string, merge: AutoMerge): { readonly disposition: Disposition; readonly atNote: readonly number[] } => {
+    stubReviewedTip(reviewRef('fixed-tip'));
     vi.spyOn(checks, 'vouchingFor').mockResolvedValue({ declared: 1, added: [] });
-    r.h.store.updateTask(r.id, { adapter: 'codex', model: 'writer-model' });
-    r.h.bus.emit({ type: 'task.verified', taskId: r.id, passed: true, checks: [{ name: 'test', ok: true, evidence: 'passed', rule: '' }] });
-    const options = { store: r.h.store, bus: r.h.bus, cwd: '/repo', repo: r.h.repo, profile: () => 'full-auto' as const, merge };
-    let disposition = createDisposition(options);
+    h.store.updateTask(id, { adapter: 'codex', model: 'writer-model' });
+    h.bus.emit({ type: 'task.verified', taskId: id, passed: true, checks: [{ name: 'test', ok: true, evidence: 'passed', rule: '' }] });
+    const atNote: number[] = [];
+    h.bus.subscribe((e) => { if (e.type === 'task.review-accepted' && e.noted !== undefined) atNote.push(vi.mocked(merge).mock.calls.length); });
+    return { disposition: createDisposition({ store: h.store, bus: h.bus, cwd: '/repo', repo: h.repo, profile: () => 'full-auto' as const, merge }), atNote };
+  };
+  /** A merge as the real one ends: the row merged. */
+  const merging = (h: TestHarness): AutoMerge => (id) => { h.store.updateTask(id, { state: 'merged' }); return Promise.resolve(ok('merged')); };
+  const reviews = (h: TestHarness): number => h.seen.filter((e) => e.type === 'task.reviewed').length;
+
+  it('a note releases the disposition live, once, without inventing a review', async () => {
+    const merge = vi.fn<AutoMerge>();
+    let live: ReturnType<typeof disposing> | undefined;
+    const r = await oneRound('shown', { midway: (h, id) => { merge.mockImplementation(merging(h)); live = disposing(h, id, merge); } });
     try {
       await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(1); });
-      expect(merge.mock.calls[0]?.[0]).toBe(r.id);
-      disposition.stop();
-      disposition = createDisposition(options);
-      await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(2); });
-      expect(merge.mock.calls[1]?.[0]).toBe(r.id);
-      expect(r.h.seen.filter((e) => e.type === 'task.reviewed')).toHaveLength(1);
-    } finally { disposition.stop(); r.close(); }
+      await settled();
+      expect([live?.atNote, merge.mock.calls.length, merge.mock.calls[0]?.[0], reviews(r.h)]).toEqual([[0], 1, r.id, 1]);
+    } finally { live?.disposition.stop(); r.close(); }
+  });
+
+  it('takes the work once more from the persisted note after a restart, where the stop cut the live take, without inventing a review', async () => {
+    const cut: { answer?: (r: Result<string, string>) => void } = {};
+    const hung = vi.fn<AutoMerge>(() => new Promise((resolve) => { cut.answer = resolve; })), later = vi.fn<AutoMerge>();
+    let live: ReturnType<typeof disposing> | undefined, restarted: Disposition | undefined;
+    const r = await oneRound('shown', { midway: (h, id) => { later.mockImplementation(merging(h)); live = disposing(h, id, hung); } });
+    try {
+      await vi.waitFor(() => { expect(hung).toHaveBeenCalledTimes(1); });
+      live?.disposition.stop();
+      restarted = createDisposition({ store: r.h.store, bus: r.h.bus, cwd: '/repo', repo: r.h.repo, profile: () => 'full-auto' as const, merge: later });
+      await vi.waitFor(() => { expect(later).toHaveBeenCalledTimes(1); });
+      await settled();
+      expect([live?.atNote, hung.mock.calls.length, later.mock.calls.length, later.mock.calls[0]?.[0], reviews(r.h)]).toEqual([[0], 1, 1, r.id, 1]);
+    } finally { cut.answer?.(ok('merged')); restarted?.stop(); r.close(); }
   });
 
   it.each(['automatic', 'explicit'] as const)('historical clean reviews permit the first %s review of new work without an old decision', async (by) => {
