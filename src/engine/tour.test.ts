@@ -9,6 +9,7 @@ import { asStamped } from '../core/events.js';
 import { textOf } from '../ui/paint/model.js';
 import { reduceEditor } from '../ui/editor.js';
 import { AGAIN, createTour } from './tour.js';
+import { NO_KEYS, routeKey } from '../ui/keymap.js';
 
 /** The tour over a stand session, with the daemon's two answers and the switches it asked for written down. */
 const tourOn = () => {
@@ -123,6 +124,26 @@ describe('the dry run, from the client (task row 54)', () => {
     expect(t.s.state().ui.tour).toEqual({ back: '/demo' });
     await t.tour.act('leave');
     expect(t.moved.at(-1)).toBe('/demo');
+  });
+
+  // A run's card, answered with `2` twenty minutes into work, closed on the digit; the Enter after it fell on the welcome
+  // card the first line had left up behind the room, and started the dry run.
+  it('takes no key once a line of yours is in the room or work is on the board, and takes Enter on an untouched first start', () => {
+    const at = (seq: number) => ({ seq, at: seq, repo: '/demo' });
+    const enter = (t: ReturnType<typeof carded>) => routeKey(t.s.keyContext('', { ...NO_KEYS, return: true }));
+    const escape = (t: ReturnType<typeof carded>) => routeKey(t.s.keyContext('', { ...NO_KEYS, escape: true }));
+    const untouched = carded();
+    expect(enter(untouched)).toContainEqual({ type: 'tour', action: 'start' });
+    const spoken = carded();
+    spoken.s.event(asStamped({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'reconcile october', typed: 'here', repo: '/demo' }, at(1)));
+    spoken.s.event(asStamped({ type: 'question.asked', questionId: 'q1', text: 'Keep or delete these checkouts?', options: ['keep', 'delete'], repo: '/demo' }, at(2)));
+    spoken.s.event(asStamped({ type: 'question.answered', questionId: 'q1', answer: 'delete', by: 'owner', repo: '/demo' }, at(3)));
+    const worked = carded();
+    for (const event of taskStarted({ taskId: '5', workerId: 'w5', repo: '/demo', brief: 'Add search' })) worked.s.event(event);
+    for (const t of [spoken, worked]) {
+      expect(t.s.state().ui.welcome).toBe(null);
+      expect([...enter(t), ...escape(t)].some((c) => c.type === 'tour')).toBe(false);
+    }
   });
 
   it('turns the card down for good on Esc', async () => {

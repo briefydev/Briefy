@@ -66,6 +66,12 @@ export const quietRoom = (lines: Screen['lines']): boolean => {
   return lines.every((l) => l.kind === 'note' || ((l.kind === 'reply' || l.kind === 'ended') && news.has(l.turnId)));
 };
 
+/** **The welcome card ends where the room begins**: once anything is said in it, or any work stands on its board, the card
+ *  is drawn no more (`conversation.ts transcriptBlocks`), so it takes no key either — an Enter meant for a card answered a
+ *  moment before started the dry run twenty minutes into real work. `/tour` still runs it any time. */
+export const welcomeOver = <S extends { readonly ui: Pick<Ui, 'welcome'>; readonly screen: Pick<Screen, 'lines'>; readonly tree: { readonly order: readonly string[] } }>(s: S): S =>
+  (s.ui.welcome === null || (quietRoom(s.screen.lines) && s.tree.order.length === 0) ? s : { ...s, ui: { ...s.ui, welcome: null } });
+
 const quietLines = (ui: Pick<Ui, 'profile' | 'shadow'>): { readonly lines: readonly Welcome[]; readonly key: string } =>
   ui.profile === 'full-auto' && ui.shadow.state !== 'shadow' ? { lines: [...WELCOME, MERGES_ITSELF], key: 'merges' } : { lines: WELCOME, key: '' };
 
