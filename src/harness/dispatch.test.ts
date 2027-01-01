@@ -327,6 +327,11 @@ describe('askingPermits', () => {
       // A start that stayed silent leaves its task paused: each counts, so nobody's turn starts one for ever.
       for (const seq of [1, 2, 3]) silent.ctx.store.appendEvent({ type: 'task.paused', taskId: '166', why: quiet, lift: '/resume 166', seq, at: seq, repo: silent.ctx.repo });
       expect(refusal(await askingPermits(act, resume, silent.ctx))).toContain('has failed 3 times and Briefy has tried it twice');
+      const flooded = woken('full-auto', LIVE);
+      failedAs(flooded.ctx, 'conflict: one', 'conflict: two', 'conflict: three');
+      // Other tasks' failures, more than the repo's newest 500, never hide this task's own.
+      for (let n = 0; n < 501; n++) flooded.ctx.store.appendEvent({ type: 'task.failed', taskId: '77', message: 'other', seq: 10 + n, at: 10 + n, repo: flooded.ctx.repo });
+      expect(refusal(await askingPermits(act, resume, flooded.ctx))).toContain('has failed 3 times and Briefy has tried it twice');
       const cut = woken('full-auto', LIVE);
       failedAs(cut.ctx, 'conflict: one');
       markCutOff(cut.ctx.store, '166');

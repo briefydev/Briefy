@@ -677,7 +677,7 @@ describe('ownersWord', () => {
     expect(output).toContain('you said: tell 4 to use pnpm, not npm (passed on as: Switch the package manager to pnpm)');
   });
 
-  it.each([0, 8, 205])('keeps whole multiline goal decisions alongside %i local events, independently of their caps', (count) => {
+  it.each([0, 8, 200, 205])('keeps whole multiline goal decisions alongside %i local events, independently of their caps', (count) => {
     const store = seedStore([]);
     const owner = `Keep the existing test.\n\nThe owner settled it: use the named implementation side.\n${'Preserve this decision across tasks. '.repeat(12)}\nLast decision: retain cited IDs.`;
     const { taskId, goalId } = inGoal(store, owner);
@@ -687,11 +687,13 @@ describe('ownersWord', () => {
     const output = ownersWord(store, taskId, ['queued correction']);
     expect(output).toContain(`For goal ${goalId}, you said:\n${owner}`);
     expect(output).not.toContain('queued correction');
-    // Every line read is carried; past the newest 200 events, a line says what is not.
-    expect(output.split('\n').filter((line) => line.includes('you said: local'))).toHaveLength(Math.min(count, 199));
+    // The user's newest 200 are carried, the queued tell taking no place among them; past them, a line says what is not.
+    expect(output.split('\n').filter((line) => line.includes('you said: local'))).toHaveLength(Math.min(count, 200));
     if (count > 0) expect(output).toContain(`you said: local ${String(count - 1)}`);
-    expect([output.includes('you said: local 0\n'), output.includes('is not carried here: only its newest 200 answers and messages are read.')]).toEqual(count > 199 ? [false, true] : [count > 0, false]);
-    expect(read.mock.calls).toEqual([[taskId, 200, ['task.answered', 'task.told']], [taskId, 50, ['task.created']]]);
+    expect([output.includes('you said: local 0\n'), output.includes('is not carried here: only your newest 200 answers and messages are read.')]).toEqual(count > 200 ? [false, true] : [count > 0, false]);
+    // One page by the task, and a second only where the first was full.
+    const page = [taskId, 200, ['task.answered', 'task.told']];
+    expect(read.mock.calls.map((call) => call.slice(0, 3))).toEqual([...(count > 199 ? [page, page] : [page]), [taskId, 50, ['task.created']]]);
   });
 
   // 2026-11-29: a person typed 48 words; the worker and its reviewer read only the chat's 409-word reading of them, with
@@ -778,6 +780,13 @@ describe('ownersWord', () => {
     const lines = ownersWord(store, '215').split('\n');
     expect([lines.length, lines[1], lines[7]]).toEqual([8, '- 2026-10-15 06:01 you said: tell 1', '- 2026-10-15 06:07 you said: tell 7']);
     expect(ownersWord(storeOf(answers), '215')).toBe(`- 2026-10-15 04:51 you answered "${IDS}": keep them`);
+  });
+
+  // At full-auto every card the supervisor settles is a row on the task: more of them than the read holds never push out the person's own word.
+  it('carries the person’s answer past more answers and tells Briefy gave than its read holds', () => {
+    const others = [...Array.from({ length: 201 }, (_, n) => answered('215', [`run check ${String(n)}?`, 'yes'], 'supervisor', at(5, 0))), ...[1, 2, 3, 4, 5].map((n) => told('215', `carry on ${String(n)}`, at(6, n), 'briefy'))];
+    const store = storeOf([answered('215', [IDS, 'keep them'], 'user', at(4, 51)), ...others]);
+    expect(ownersWord(store, '215')).toBe(`- 2026-10-15 04:51 you answered "${IDS}": keep them`);
   });
 
   it('keeps a line that names a secret, hides a key Briefy holds, and carries a long one whole', () => {

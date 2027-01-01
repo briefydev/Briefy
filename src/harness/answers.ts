@@ -12,6 +12,7 @@ import { dialSettles, nobodyAskedFor } from './never.js';
 import { decided, tellAnswers, SAFEST, SUPERVISED, type Answer, type Ask, type Supervisor } from './answerer.js';
 import { orThrow, type Result } from '../core/result.js';
 import { filedEvent } from '../memory/task-filing.js';
+import { newestWhere, type Found } from '../memory/events-back.js';
 import type { AskChat } from './front-follow.js';
 import { secretsHidden } from '../providers/keys.js'; import { onlyOne } from '../core/card-words.js';
 
@@ -285,18 +286,18 @@ const goalWord = (store: Pick<Store, 'task' | 'goal'>, taskId: string): string =
  *  still waiting for the worker's next leg (`tasks.ts proceed`), left out, since they reach it there as `## from the user`. */
 export const ownersWord = (store: Pick<Store, 'events' | 'task' | 'goal'>, taskId: string, queued: readonly string[] = [], includeGoal = true): string => {
   const inherited = includeGoal ? goalWord(store, taskId) : '';
-  const rows = orThrow(store.events(taskId, OWNERS_READ, ['task.answered', 'task.told']));
+  const read = orThrow(newestWhere(store, taskId, { types: ['task.answered', 'task.told'], keep: (e) => ownersOf(e) !== null && !(e.type === 'task.told' && queued.includes(e.text)), want: OWNERS_READ }));
   const said = new Map<string, string>();
-  for (const e of rows) {
+  for (const e of read.rows) {
     const own = ownersOf(e);
-    if (own === null || (e.type === 'task.told' && queued.includes(e.text))) continue;
+    if (own === null) continue;
     said.delete(own.key);
     said.set(own.key, own.line);
   }
-  return [inherited, filedWord(store, taskId), notCarried(rows), ...said.values()].filter((line) => line !== '').join('\n');
+  return [inherited, filedWord(store, taskId), notCarried(read), ...said.values()].filter((line) => line !== '').join('\n');
 };
-/** Where the newest `OWNERS_READ` were not all a task held, a line saying what is not carried. */
-const notCarried = (rows: readonly Stamped[]): string => (rows.length < OWNERS_READ ? '' : `- (Anything you said to this task before ${localMinute(rows[0]?.at ?? 0)} is not carried here: only its newest ${String(OWNERS_READ)} answers and messages are read.)`);
+/** Where the user said more to this task than `OWNERS_READ` answers and messages, a line saying what is not carried. */
+const notCarried = ({ rows, whole }: Found): string => (whole ? '' : `- (Anything you said to this task before ${localMinute(rows[0]?.at ?? 0)} is not carried here: only your newest ${String(OWNERS_READ)} answers and messages are read.)`);
 
 /** **The user's word as the review reads it**, or a review asks again what the task's cards have settled: it reaches
  *  the reviewer as settled scope, a line for `review.ts reviewLineOf`, none for ''. */

@@ -1,10 +1,11 @@
 // Every tool call, whoever's loop issued it, passes through here: permission, events, timing (R11, R16).
 import type { RequestIdentity } from '../memory/invocation-usage.js';
-import type { EventBus } from '../core/events.js';
+import type { EventBus, Stamped } from '../core/events.js';
+import { newestWhere } from '../memory/events-back.js';
 import { notFromAPhone, typedHere } from '../core/relay.js';
 import { onAbort } from '../core/abort.js';
 import { FRONT, GRANT } from '../core/budgets.js';
-import { err, ok, valuesOf, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { knownHidden, knownSaidHidden } from '../core/secrets.js';
 import { secretsKnown } from '../providers/keys.js';
 import type { ToolAnswer } from '../providers/types.js';
@@ -68,7 +69,9 @@ const TRIES = 2;
 const FAILURES_READ = 500;
 /** Each time this task failed or its worker never started, oldest first, in the words it ended with. */
 const failuresOf = (ctx: ToolContext, taskId: string): readonly string[] => {
-  return valuesOf(ctx.store.recent(['task.failed', 'task.paused'], FAILURES_READ, ctx.repo)).flatMap((e) => (e.type === 'task.failed' && e.taskId === taskId ? [e.message] : e.type === 'task.paused' && e.taskId === taskId && startupFailed(e.why) ? [e.why] : []));
+  const failed = (e: Stamped): string | null => (e.type === 'task.failed' ? e.message : e.type === 'task.paused' && startupFailed(e.why) ? e.why : null);
+  const read = newestWhere(ctx.store, taskId, { types: ['task.failed', 'task.paused'], keep: (e) => failed(e) !== null, want: FAILURES_READ });
+  return read.ok ? read.value.rows.flatMap((e) => failed(e) ?? []) : [];
 };
 /** Why Briefy may not carry this task on by itself, or null where it may. A room the user closed says so only in its failure. */
 const notToRecover = (taskId: string, failures: readonly string[]): Decision | null => {
