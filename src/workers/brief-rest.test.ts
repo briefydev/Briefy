@@ -28,11 +28,15 @@ describe('what a brief left out', () => {
     expect(await readFile(file, 'utf8')).toContain('- #4 adds a page');
   });
 
-  // Only the parts a review is not held to are called context: any other cut must still be named as unread.
-  it('asks a reviewer to name a cut part it is held to as unread, beside the context', async () => {
+  // Only the parts a review is not held to are called context. A short reviewer reads the rest from a file of its own, as
+  // evidence: a saved rule cut in every brief would otherwise end each quick review unread.
+  it('gives a short reviewer the cut parts it is held to in a file of its own, as evidence, and no context in it', async () => {
+    const scratch = await tempDir(), file = join(scratch, 'brief-left-out.md');
     const cut: LeftOut = [['spec', ['Accept: the total shows']], ...CONTEXT_CUT];
-    expect(await textOf(await tempDir(), cut, SHORT)).toBe('Cut for size, left out of this brief: spec (1). Context cut for size, not part of the change under review: project card (2), siblings (1). You were not shown it: name each part in unread.');
-    expect(await textOf(await tempDir(), [['handoff', ['a']]], FULL)).toMatch(/^Cut for size, left out of this brief: handoff \(1\)\. All of it is in /u);
+    expect(await textOf(scratch, cut, SHORT)).toBe(`Cut for size, left out of this brief: spec (1). It is part of the evidence supplied to you, in ${file}: read it before you decide something it may settle. Context cut for size, not part of the change under review: project card (2), siblings (1).`);
+    const kept = await readFile(file, 'utf8');
+    expect([kept.includes('Accept: the total shows'), kept.includes('fact one'), kept.includes('#4 adds a page')]).toEqual([true, false, false]);
+    expect(await textOf(await tempDir(), [['handoff', ['a']], ...CONTEXT_CUT], FULL)).toMatch(/^Cut for size, left out of this brief: handoff \(1\)\. Context cut for size, not part of the change under review: project card \(2\), siblings \(1\)\. All of it is in /u);
   });
 
   it('tells a worker what it told it before, every part alike', async () => {

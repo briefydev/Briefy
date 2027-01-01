@@ -13,7 +13,7 @@ import { settledScope } from './answers.js';
 import { recordedRepair } from './landing.js';
 import { shutFor } from './goal-waits.js';
 import { announceFiled, nameFiled } from './review-name.js';
-import { LEFT_BEHIND, pendingJob, SHORT_REVIEW, type JobInput, type ShortJobRequest } from '../memory/short-jobs.js';
+import { isShortReview, LEFT_BEHIND, pendingJob, SHORT_REVIEW, type JobInput, type ShortJobRequest } from '../memory/short-jobs.js';
 import { quickReview, requestIn, reviewRequest, runReturned, untaken } from './job-request.js';
 import { awaitReviewer, originalReviewer, reviewerRefusal } from './reviewer-answer.js';
 import { ASIDE, spentOnTask } from './spend.js';
@@ -190,7 +190,7 @@ const answerOf = (store: Store, id: string, wrote: string, answer: 'notes' | 'fi
 };
 
 /** Bounded jobs return their JSON to the waiting caller, which alone files the combined verdict. */
-export const shortReview = (row: Pick<TaskRow, 'brief'>): boolean => row.brief.includes(`\n\n${SHORT_REVIEW} `);
+export const shortReview = (row: Pick<TaskRow, 'brief'>): boolean => isShortReview(row.brief);
 
 /** Full sessions publish their refusal on the reviewed row; bounded jobs return it to their waiting caller. */
 export const refusedReview = (store: Store, event: Stamped): { readonly of: string; readonly id: string; readonly why: string } | null => {

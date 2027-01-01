@@ -681,17 +681,17 @@ describe('buildBrief', () => {
     });
   });
 
-  // The leg's own line says a short reviewer job: it is given the cut parts by name, never a file to open.
-  it('names a short reviewer leg’s cut parts without a path, and writes no file for it', async () => {
+  // The leg's own line says a short reviewer job: what it is held to and was cut is a file of its own, said as its evidence.
+  it('gives a short reviewer leg its cut rules in a file of its own scratch, as part of its evidence', async () => {
     const scratch = await tempDir(), h = bootHarness('/r');
     for (const i of Array.from({ length: 200 }, (_, n) => n)) typedRule(h.store, `rule ${String(i)} ${'x'.repeat(80)}`);
     const held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); });
     const lease = { ...held, mode: 'review' as const, jail: { ...held.jail, scratch } };
     await withLegReads(h, async () => {
       const brief = await briefFor(answerRunner(h, lease).options, { ...legProgress('1', lease), mode: 'review', line: `Review it.\n\n${SHORT_REVIEW} Read only the supplied evidence.` });
-      expect(brief).toMatch(/Cut for size, left out of this brief: rules \(\d+\)\. You were not shown it: name each part in unread\./u);
-      expect(brief).not.toContain('brief-left-out.md');
-      expect(await readdir(scratch)).toEqual([]);
+      const file = join(scratch, 'brief-left-out.md');
+      expect(brief).toContain(`It is part of the evidence supplied to you, in ${file}: read it before you decide`);
+      expect(await readFile(file, 'utf8')).toMatch(/^## rules\n/u);
     });
   });
 
