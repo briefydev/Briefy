@@ -200,6 +200,8 @@ describe('what the daemon wakes the front with', () => {
     const wake = createWake({ bus, push: (input) => { pushed.push(shownNews(input)); return Promise.resolve(); }, stands: () => standsOf({ state: 'done' }, { takes: true }) });
     bus.emit({ type: 'task.verified', taskId: '5', passed: false, checks: [...checks] });
     bus.emit({ ...done, taskId: '5', branch });
+    // Work on a branch waits for its review's end (`reviewing`); one that says nothing of its own lets the line go.
+    bus.emit({ type: 'task.unreviewed', taskId: '5', why: 'waived' });
     await until(() => pushed.join('\n').includes('#5'), WAIT_MS);
     wake.stop();
     expect(pushed.join('\n').replace(EVENT_PREFIX, '')).toBe(`task #5 done — added split · ${said}`);
