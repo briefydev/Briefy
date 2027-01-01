@@ -1102,6 +1102,12 @@ describe('one call with the diff on the other model (fix 4)', () => {
   const reviewedOn = (answer: (line: string) => string): Promise<Reviewed> => reviewedWith({ answer });
   /** The fix task a verdict filed, '' for none. */
   const fixOf = (h: ReturnType<typeof bootHarness>): string => { const said = h.seen.find((e) => e.type === 'task.reviewed'); return said?.type === 'task.reviewed' ? said.fixTaskId : ''; };
+  /** A review answering `found`, stopped once it filed: its harness, its task and the verdict it said. */
+  const verdictOn = async (found: readonly object[]): Promise<{ readonly h: ReturnType<typeof bootHarness>; readonly id: string; readonly said: Stamped | undefined }> => {
+    const { h, id, review } = await reviewedOn(replying(JSON.stringify({ findings: found })));
+    review.stop();
+    return { h, id, said: h.seen.find((e) => e.type === 'task.reviewed') };
+  };
   const pricedIds = (h: ReturnType<typeof bootHarness>): readonly string[] => h.seen.flatMap((e) => (e.type === 'review.priced' ? [e.reviewTaskId] : []));
 
   it('reviews a merge-main task on its resolution lines, however large the incoming main change', async () => {
@@ -1200,9 +1206,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
       { path: 'ledger/billing/money.py', line: 8, severity: 'nit', claim: long, unasked: 'changes-behaviour', effect: `round_money(2.675): 2.67 before, 2.68 after\u0007 ${token}` },
       { path: 'README.md', line: 2, severity: 'nit', claim: 'a full stop', unasked: 'everything' },
     ];
-    const { h, review } = await reviewedOn(replying(JSON.stringify({ findings: found })));
-    review.stop();
-    const said = h.seen.find((e) => e.type === 'task.reviewed');
+    const { said } = await verdictOn(found);
     const filed = said?.type === 'task.reviewed' ? said.findings : [];
     expect(filed.map((f) => [f.path, f.unasked])).toEqual([['ledger/billing/money.py', 'changes-behaviour'], ['ledger/plugins/csv/p_010.py', 'harmless'], ['README.md', undefined]]);
     expect(long.length).toBeGreaterThan(REVIEW.claimChars);
@@ -1326,9 +1330,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
       { path: 'src/slugify.js', line: 12, severity: 'must-fix', claim: 'changed slugify, which the spec put out of scope', check: CHECK },
       { path: 'README.md', line: 1, severity: 'nit', claim: 'a full stop' },
     ];
-    const { h, id, review } = await reviewedOn(replying(JSON.stringify({ findings: found })));
-    review.stop();
-    const said = h.seen.find((e) => e.type === 'task.reviewed');
+    const { h, id, said } = await verdictOn(found);
     // One must-fix, one nit: `blocking` counts what stands in the way, `blockers` what the fix task took.
     expect(said?.type === 'task.reviewed' && { blocking: said.blocking, blockers: said.blockers }).toEqual({ blocking: 1, blockers: 1 });
     // `/review N` and the pane (`task.hunks`) read this list; so does `x` in the pane and `/dismiss`. The must-fix names
