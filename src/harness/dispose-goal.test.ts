@@ -4,13 +4,16 @@ import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apart, disposeGoal, goalDisposition, type GoalInput } from './dispose-goal.js';
 import { createBus } from '../core/events.js';
-import { err, ok } from '../core/result.js';
+import { err, ok, valuesOf } from '../core/result.js';
 import { goalIn, type Origin, type Store } from '../memory/store.js';
 import { reviewRef } from './review-fixture.js';
 import { freshStore, markRemoved, settled } from './fixture.js';
 import { createDisposition, disposeOf, type Verdict } from './disposition.js';
 import { ownerPaused } from './park.js';
-import { sweptOnto } from './landed.js';
+import { heldWorkId, sweptOnto } from './landed.js';
+import { onBaseOf, verdictGate } from './nothing-ran.js';
+import { heldMerge } from '../core/words.js';
+import { notReviewed, type Unread } from './review-size.js';
 import { DECLARATION } from '../core/prefer.js';
 import { declarationText } from './checks.js';
 import { approveGoal, approvedGoalDone } from './accepted-goal-fixture.js';
@@ -51,6 +54,15 @@ const takeable: GoalInput = {
 describe('disposeGoal', () => {
   it('takes a goal whose every task was takeable and whose branch passed the repo’s checks', () => {
     expect(disposeGoal(takeable)).toEqual({ take: true, why: 'every task verified and reviewed · the goal branch passes .briefy.json' });
+  });
+
+  // Parts that all changed nothing are counted as not reviewed, and a goal with no part a review reads says that.
+  it('never says reviewed of a goal whose parts nobody read, or that has none a review reads', () => {
+    const unread = { take: true, why: 'nothing read this: its branch changes no file', unread: true } as const;
+    expect([disposeGoal({ ...takeable, tasks: [{ id: '1', verdict: unread }, { id: '2', verdict: unread }] }).why, disposeGoal({ ...takeable, tasks: [] }).why]).toEqual([
+      'every task verified · 2 of 2 not reviewed · the goal branch passes .briefy.json',
+      'every task verified · nothing of it was reviewed · the goal branch passes .briefy.json',
+    ]);
   });
 
   it('never takes on a dial that did not ask for it, and names the dial and the way to land it', () => {
@@ -401,6 +413,70 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     markRemoved(store, task);
     expect(fakeGoalDone(store, goal, '').ok).toBe(true);
     await disposedAs({ store, bus, goal }, [[], `not taken — task #${task}: no finished review of it is on record — /review ${task} buys one, /merge ${goal} lands it unread`]);
+  });
+
+  // A part nobody read gets the verdict a lone task gets, read from its own log by its order: it is counted as not
+  // reviewed, and every hold a read part meets stays. No such word, or a finish after it, still holds, in today's words.
+  const unreadBy = (store: Store, task: string, why: Unread): void => { expect(store.nextSeq({ type: 'task.unreviewed', taskId: task, why, at: 1 })).not.toBeNull(); };
+  const unreviewedHold = (goal: string, task: string): string => `not taken — task #${task}: no finished review of it is on record — /review ${task} buys one, /merge ${goal} lands it unread`;
+  it.each([
+    { why: 'waived', said: notReviewed('build the reports page') },
+    { why: 'off', said: 'nothing read this change: the review dial is off' },
+    { why: 'quiet', said: 'nothing read this: its branch changes no file a review reads' },
+    { why: 'unread', said: 'not reviewed: its review gave no verdict, and none when asked again' },
+    { why: 'unchanged', said: 'nothing read this: its branch changes no file' },
+  ] as const)('takes a goal whose part ended $why, nobody reading it, and says why on its merge', async ({ why, said }) => {
+    const { store, bus, goal, task } = reportsPart();
+    unreadBy(store, task, why);
+    expect(fakeGoalDone(store, goal, '').ok).toBe(true);
+    const notes: (string | undefined)[] = [];
+    const disposed = createDisposition({ store, bus, cwd: '', profile: () => 'full-auto', merge: (_id, by) => { notes.push(by?.note); return Promise.resolve(ok('')); } });
+    bus.emit({ type: 'goal.done', goalId: goal, summary: '#1 done', done: 1, failed: 0, notes: 0 });
+    await vi.waitFor(() => { expect(notes).toEqual([`task #${task}: ${said}`]); });
+    disposed.stop();
+  });
+  it.each([
+    { why: 'unread', said: 'not reviewed: its review gave no verdict, and none when asked again' },
+    { why: 'waived', said: notReviewed('build the reports page') },
+  ] as const)('holds a goal whose part ended $why with a must-fix still standing', async ({ why, said }) => {
+    const part = reportsPart();
+    expect(part.store.updateTask(part.task, { reviewFindings: JSON.stringify([{ path: 'src/reports.ts', line: 1, severity: 'must-fix', claim: 'the total is off by one' }]) }).ok).toBe(true);
+    unreadBy(part.store, part.task, why);
+    expect(fakeGoalDone(part.store, part.goal, '').ok).toBe(true);
+    await disposedAs(part, [[], `not taken — task #${part.task}: ${said} · 1 must-fix is still standing`]);
+  });
+  it.each([
+    { what: 'a finish after it', then: (store: Store, task: string) => fakeDone(store, task, { summary: 'again' }).ok, last: 'task.done' },
+    { what: 'a kind no review reads', then: (store: Store, task: string) => store.nextSeq({ type: 'task.unreviewed', taskId: task, why: 'kind', at: 1 }) !== null, last: 'task.unreviewed' },
+  ])('holds a goal whose part ended unread with $what, as it held before', async ({ then, last }) => {
+    const { store, bus, goal, task } = reportsPart();
+    unreadBy(store, task, 'waived');
+    expect(then(store, task)).toBe(true);
+    // The part's newest ending is that later word, after the waived one.
+    expect(valuesOf(store.events(task, 1, ['task.done', 'task.reviewed', 'task.review-accepted', 'task.unreviewed'])).map((e) => e.type)).toEqual([last]);
+    expect(fakeGoalDone(store, goal, '').ok).toBe(true);
+    await disposedAs({ store, bus, goal }, [[], unreviewedHold(goal, task)]);
+  });
+  it('holds a goal whose unread part is red on its declared check, as a read part is held', async () => {
+    const { store, bus, goal, task } = reportsPart();
+    const red = { type: 'task.verified' as const, taskId: task, passed: false, checks: [{ name: 'test', ok: false, evidence: 'failed', rule: '' }] };
+    expect(store.nextSeq({ ...red, at: 1 })).not.toBeNull();
+    unreadBy(store, task, 'waived');
+    expect(fakeGoalDone(store, goal, '').ok).toBe(true);
+    await disposedAs({ store, bus, goal }, [[], `not taken — task #${task}: ${verdictGate(red, onBaseOf(store, task)) ?? ''} — ${heldMerge(heldWorkId(store, task))}`]);
+  });
+  it('reads a review after the unread word, and the unread word after a review, newest first', async () => {
+    const read = reportsPart();
+    unreadBy(read.store, read.task, 'waived');
+    expect(read.store.updateTask(read.task, { reviewFindings: '[]', review: { state: 'reviewed', blocking: 0, other: 0, confidence: 1, upTo: REPORTS_HEAD } }).ok).toBe(true);
+    expect(read.store.nextSeq({ type: 'task.reviewed', taskId: read.task, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [], at: 1 })).not.toBeNull();
+    expect(fakeGoalDone(read.store, read.goal, '').ok).toBe(true);
+    await disposedAs(read, [[read.goal], '']);
+    const unread = reportsPart();
+    expect(unread.store.nextSeq({ type: 'task.reviewed', taskId: unread.task, reviewTaskId: '', adapter: 'raw-openai', blockers: 1, blocking: 1, fixTaskId: '', findings: [], at: 1 })).not.toBeNull();
+    unreadBy(unread.store, unread.task, 'quiet');
+    expect(fakeGoalDone(unread.store, unread.goal, '').ok).toBe(true);
+    await disposedAs(unread, [[unread.goal], '']);
   });
 
   /** A failed goal of two pieces, their PRs merged or none, watched by a full-auto disposition. */
