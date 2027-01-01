@@ -98,14 +98,14 @@ export const landedAlready = (store: Pick<Store, 'task'>, id: string): Result<ne
   taskIn(store, id)?.state === 'merged' ? err(`task #${id} is merged already, so no review of it was started — /report ${id} has the details`) : null;
 
 /** The explicit and legacy review doors keep the same preflight as automatic completion. */
-export const startWithChanges = async (d: WorkDeps, row: TaskRow, start: (row: TaskRow) => Result<string, string>): Promise<Result<string, string>> => {
+export const startWithChanges = async (d: WorkDeps, row: TaskRow, start: (row: TaskRow) => Promise<Result<string, string>>): Promise<Result<string, string>> => {
   if (row.branch === null || row.branch === '') return err(`task #${row.id} has no branch to review`);
   const landed = landedAlready(d.store, row.id);
   if (landed !== null) return landed;
   const work = await reviewWork(d, row);
   if (!work.ok) return err(`cannot read the diff: ${work.error}`);
   if (!work.value) return ok(NO_CHANGES);
-  const filed = start(row);
+  const filed = await start(row);
   return filed.ok ? ok(`task #${filed.value} reviews #${row.id}`) : filed;
 };
 

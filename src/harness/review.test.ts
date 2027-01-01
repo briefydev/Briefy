@@ -956,14 +956,20 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     return id;
   };
 
+  /** A finished task on an empty handoff commit, with git answering as `answer` says. */
+  const handoff = (answer: (args: readonly string[]) => Result<string, string>) => {
+    const h = bootHarness(), started: string[] = [], review = reviewing(h, started);
+    const git = vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(answer(args)));
+    const id = filedTask(h, 'Blocked by the missing store; record a committed handoff', { branch: 'handoff', base: 'base', state: 'done', report: reportJson(['src/store-prs.ts']) });
+    return { h, started, review, git, id };
+  };
+  const emptyHandoff = (args: readonly string[]): Result<string, string> => ok(args[0] === 'rev-parse' ? 'base\nempty-handoff' : '');
   it.each([
     { readable: true, explicit: false }, { readable: false, explicit: false }, { readable: true, explicit: true }, { readable: false, explicit: true },
   ] as const)('suppresses empty handoff review using actual changes (readable: $readable, explicit: $explicit)', async ({ readable, explicit }) => {
-    const h = bootHarness(), started: string[] = [], review = reviewing(h, started);
     // Distinct commit IDs represent an empty handoff commit. The misleading report lists a file:
     // the branch's actual numstat, not ancestry or the report, must decide whether to buy a review.
-    const git = vi.spyOn(results, 'git').mockImplementation((_repo, args) => Promise.resolve(readable ? ok(args[0] === 'rev-parse' ? 'base\nempty-handoff' : '') : err('diff unavailable')));
-    const id = filedTask(h, 'Blocked by the missing store; record a committed handoff', { branch: 'handoff', base: 'base', state: 'done', report: reportJson(['src/store-prs.ts']) });
+    const { h, started, review, git, id } = handoff((args) => (readable ? emptyHandoff(args) : err('diff unavailable')));
     try {
       if (explicit) {
         expect(await review.review(id, true)).toEqual(readable ? ok('review: none · no changes to review') : err('cannot read the diff: diff unavailable'));
@@ -985,6 +991,33 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     } finally { closeGitReview(review, git, h); }
   });
 
+  // Git answered the numstat but cannot say what the branch holds: no review, said as one, never silence.
+  it('says no review where its own range is empty and git cannot say what its branch holds', async () => {
+    const { h, started, review, git, id } = handoff((args) => (args.some((a) => a.endsWith('^{tree}')) ? err('tree unreadable') : emptyHandoff(args)));
+    try {
+      reportDone(h, id);
+      await vi.waitFor(() => { expect(taskIn(h.store, id)?.review?.state).toBe('failed'); });
+      expect(taskIn(h.store, id)?.lastAction).toContain('cannot read the diff: git could not say what its branch holds');
+      expect([started, unreviewed(h), h.seen.filter((e) => e.type === 'task.reviewed')]).toEqual([[], [], []]);
+    } finally { closeGitReview(review, git, h); }
+  });
+
+  // Sizing, the pinned read and the reviewer's brief name one start: where the branch last took in the branch it lands on.
+  onHost('tells a session reviewer the range its size was read on, not its row’s base, once its branch took in newer work', async () => {
+    const { repo, base } = await branchedRepo({ files: { 'a.txt': 'a\n' }, branch: 'feat/x', then: { 'b.txt': 'b\n' } });
+    await commitFiles(repo, { 'main.txt': 'newer\n' }, 'newer work where it lands');
+    const fork = headSha(repo);
+    gitSync(repo, ['checkout', '-q', 'feat/x']);
+    gitSync(repo, ['merge', '-q', '--no-edit', fork]);
+    gitSync(repo, ['checkout', '-q', '-']);
+    const h = bootHarness(), started: string[] = [], review = reviewing(h, started, { repo });
+    const id = filedTask(h, BRIEF, { repo, branch: 'feat/x', base, state: 'done', report: reportJson(['b.txt']) });
+    try {
+      expect((await review.review(id)).ok).toBe(true);
+      expect(started.map((brief) => [brief.includes(`git diff ${fork}..HEAD`), brief.includes(`git diff ${base}..HEAD`)])).toEqual([[true, false]]);
+    } finally { review.stop(); h.store.close(); }
+  });
+
   const FIX_WORDS = 'Resolve the merge into the goal branch', REPAIR_WORDS = `${FIX_WORDS}: \`git merge feat/soak\` in this checkout conflicts.`;
   // #3545 quoted the phrase in a constraint and #4102 in a list of its goal's work: neither was read, and nothing said so.
   it.each([
@@ -997,6 +1030,8 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     const id = await done(h, brief, ['README.md'], { ...patch, idle });
     review.stop();
     expect([started.length, taskRows(h.store).filter((r) => r.reviewOf === id).length]).toEqual([1, 1]);
+    // No repo to work a start out in: the row's own base is the range it is told.
+    expect(started[0]).toContain('git diff abc123..HEAD');
   });
 
   it('a merge repair its goal recorded is not reviewed, and another task of that goal is not taken for it', async () => {
@@ -1473,12 +1508,16 @@ describe('one call with the diff on the other model (fix 4)', () => {
     try {
       expect(stands()).toEqual([[['must-fix', must.claim]], 0]);
       timesOut(h, askedAgain(h, id));
+      // The read again is filed once where its diff begins is worked out (`review.ts started`).
+      await vi.waitFor(() => { expect(started.length).toBe(2); });
       expect([started.length, ...stands()]).toEqual([2, [['must-fix', must.claim]], 1]);
       timesOut(h, askedAgain(h, id));
       const verdict = h.seen.find((e): e is Extract<Stamped, { type: 'task.reviewed' }> => e.type === 'task.reviewed');
       expect([verdict?.blockers, verdict?.unread, verdict?.fixTaskId !== '', h.seen.some((e) => e.type === 'task.unreviewed')]).toEqual([1, 'all of it', true, false]);
       expect(started[2]).toContain(must.claim);
       expect([started.length, ...stands()]).toEqual([3, [['must-fix', must.claim]], 1]);
+      await review.drain();
+      expect(started.length).toBe(3);
     } finally { await review.drain(); h.store.close(); }
   });
 
@@ -1671,16 +1710,21 @@ describe('a review that could not read the change (row 4)', () => {
     const finishes = (): void => { h.store.updateTask(id, { state: 'queued' }); expect(fakeWorkerDone(h.store, id, createBus()).ok).toBe(true); };
     const first = (): string => filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH });
     const now = (): readonly number[] => [started.length, h.seen.filter((e) => e.type === 'task.unreviewed' && e.why === 'unread').length];
-    try {
+    /** A finish whose first review gave no verdict, and the read again filed for it once where its diff begins is worked
+     *  out (`review.ts started`). */
+    const askedOnce = async (filed: number): Promise<void> => {
       finishes();
       timesOut(h, first());
-      expect(now()).toEqual([1, 0]);
+      await vi.waitFor(() => { expect(now()).toEqual([filed, 0]); });
+    };
+    try {
+      await askedOnce(1);
       h.store.updateTask(askedAgain(h, id), { state: 'dropped' });
       await commitFiles(repo, { 'src/cart.cjs': 'exports.total = 2;\n' }, 'more work');
-      finishes();
-      timesOut(h, first());
-      expect(now()).toEqual([2, 0]);
+      await askedOnce(2);
       timesOut(h, askedAgain(h, id));
+      expect(now()).toEqual([2, 1]);
+      await review.drain();
       expect(now()).toEqual([2, 1]);
     } finally { await review.drain(); h.store.close(); }
   });
