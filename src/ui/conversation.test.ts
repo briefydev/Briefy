@@ -2300,6 +2300,10 @@ describe('the next move under the latest reply (T19 row 2)', () => {
     const verdict = (o: object): ReturnType<typeof reduce> => reduce(answered(1), { type: 'task.reviewed', taskId: '23', reviewTaskId: '', adapter: 'one call', blockers: 0, blocking: 0, fixTaskId: '', findings: [], seq: 9, at: 0, repo: '', ...o });
     expect(facts(verdict({ findings: [{ path: 'm.py', line: 8, severity: 'nit', claim: 'rounds', unasked: 'changes-behaviour', effect: 'f(2.675) was 2.67, is 2.68' }] }), 120, {})).toBe('review ✓ changes behaviour nobody asked for: m.py:8 — f(2.675) was 2.67, is 2.68 · no blockers');
     expect(facts(verdict({ blockers: 1, blocking: 1 }), 80, {})).toBe('review ✕ 1 must-fix → yours to fix · the round is spent');
+    // What /merge would meet, in the daemon's words, after the change and before the review.
+    const clash = 'it conflicts with main in a b.ts · /merge 23 files a task that brings main into it and keeps both sides';
+    expect(facts(reviewed, 240, { '23': { ...peeks['23'], conflicts: clash } })).toBe(`3 files · +40 −2 · ${clash} · review ✓ no blockers`);
+    expect(facts(reviewed, 240, { '23': { ...peeks['23'], conflicts: '' } })).toBe('3 files · +40 −2 · review ✓ no blockers');
     expect(facts(answered(1), 80, {})).toBe('');
     // Its lock file is said with the counts, so the merge's own count does not read as a disagreement (walk 2).
     const locked = { '23': { ...peeks['23'], locks: 'and package-lock.json — a lock file, not shown' } };

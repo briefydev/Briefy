@@ -136,9 +136,12 @@ const verdictOf = (lines: readonly Keyed[], taskId: string): { readonly said: st
   return said?.kind === 'pair' ? { said: said.result, clear: said.clear === true } : null;
 };
 
+/** What its merge would meet, where the daemon said anything. */
+const conflictFacts = (peek: Peek | null): Facts => (peek?.conflicts === undefined || peek.conflicts === '' ? [] : [[c('warn', peek.conflicts)]]);
+
 /** **What a decision about a task is about** (the design of 2026-10-22: `42 files · +1029 −274 · review ✓ no blockers`):
- *  its change where the client has read it (`Peek`), counted as the diff pane counts it, then the checks its
- *  merge found red — before the review, whose tick must not read as the whole verdict — then its review's where one landed. Each is the event's own words (R29); what was not read is not said. */
+ *  its change where the client has read it (`Peek`), counted as the diff pane counts it, then what its merge would meet in
+ *  the daemon's words (`land-fix.ts conflictsAhead`), then the checks its merge found red — before the review, whose tick must not read as the whole verdict — then its review's where one landed. Each is the event's own words (R29); what was not read is not said. */
 const factsOf = (question: Chip, o: { readonly peeks: (taskId: string) => Peek | null; readonly lines: readonly Keyed[]; readonly redOnMerge?: RedOnMerge | undefined; readonly room: number }): Facts => {
   const id = taskOfChip(question);
   if (id === null) return [];
@@ -146,7 +149,8 @@ const factsOf = (question: Chip, o: { readonly peeks: (taskId: string) => Peek |
   const verdict = verdictOf(o.lines, id);
   const change = peek === null ? [] : [peek.totals === undefined ? [c('t2', plural(peek.files, 'file'))] : changeCells(peek.totals, o.room), ...(peek.locks === undefined ? [] : [[c('t3', peek.locks)]])];
   const red = o.redOnMerge?.[id];
-  return [...change, ...(red === undefined ? [] : [[c('fail', `checks ${GLYPH.failed} ${redSaid(red)}`)]]), ...(verdict === null ? [] : [[c('t3', `review ${verdict.clear ? GLYPH.ready : GLYPH.failed} ${verdict.said}`)]])];
+  const conflicts = conflictFacts(peek);
+  return [...change, ...conflicts, ...(red === undefined ? [] : [[c('fail', `checks ${GLYPH.failed} ${redSaid(red)}`)]]), ...(verdict === null ? [] : [[c('t3', `review ${verdict.clear ? GLYPH.ready : GLYPH.failed} ${verdict.said}`)]])];
 };
 
 /** The offer under an answer: the decision where it asks one, else its chips; nothing where nothing is offered. */

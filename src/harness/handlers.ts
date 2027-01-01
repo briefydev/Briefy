@@ -42,7 +42,7 @@ import { diffOf, rejectHunk } from './branch-diff.js';
 import { findingsOf } from './findings.js';
 import { billedToday, taskCost } from './spend.js';
 import { exportManagedSection, writeRulesFiles } from '../workers/rules-files.js';
-import { rowOfWorker } from '../workers/adapter.js';
+import { rowOfWorker } from '../workers/adapter.js'; import { mergePreview } from '../workers/merge-preview.js'; import { conflictsAhead } from './land-fix.js';
 import { frontAllowance, frontPaid, keyRows, workerFaces } from '../providers/index.js'; import { cliRowOf } from '../ui/screens/model-words.js';
 import { withSpend } from './key-spend.js';
 import { reasonOf, spawns } from './roles.js';
@@ -203,7 +203,8 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     return ok(p.profile);
   }));
   const byTask = (name: string, fn: (taskId: string, off: Off) => Promise<Result<unknown, string>> | Result<unknown, string>): void => { handlers.set(name, taking(taskParams, `${name} needs {taskId}`, (p, who, _terminal, signal) => fn(p.taskId, callCut(who, signal)))); };
-  byTask('task.diff', (id) => inRepo((root) => diffOf(store, root, id, 'shown')));
+  byTask('task.diff', (id) => inRepo((root) => diffOf(store, root, id, 'shown'))); const preview = mergePreview();
+  byTask('task.conflicts', (id) => inRepo(async (root) => ok({ said: await conflictsAhead(store, root, id, preview) })));
   // A worker's pane for a client that was not there when it ran, and, a page at a time, what it scrolled back past.
   // Its tape read on the jobs thread first (scale step 1): the page is then read here from what the thread decoded.
   handlers.set('task.timeline', taking(timelineParams, 'task.timeline needs {taskId}', async (p) => {

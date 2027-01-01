@@ -127,6 +127,15 @@ it conflicted on, a restart on full-auto neither merges the task again nor adds 
 It is tried again once either tip moves, the task is set to land on another branch, or that conflict's fix lands on
 the branch the task lands on, even with both tips where they were.
 
+Before you merge, the merge card says the same when the task's branch would conflict with the branch it lands on, as
+your checkout has it: `it conflicts with main in src/slugify.js · /merge 1 files a task that brings main into it and
+keeps both sides`, or the rebase or `git merge` that is yours where that is what the merge would leave you. Briefy works
+it out in the background without touching your checkout, and the card says nothing while it does. It says nothing
+either for a clean merge, for a git older than 2.38, for a goal's task (the goal's card is where it lands), or where
+the merge queue decides against origin's branch, which Briefy does not fetch for a card. It is read again when either
+branch's tip moves under a merge Briefy makes or when the terminal takes focus back; a commit made beside Briefy is seen
+from then.
+
 When the task lands without its fix (you resolved the conflict yourself, or its pull request merged), the fix ends: a
 running one is stopped, a finished one no longer waits on a merge, and its row says which task landed. Its branch is
 kept, so `/diff` and `/report` still open it, and `/resume` takes it up again. A fix that is merging, waits in the merge
