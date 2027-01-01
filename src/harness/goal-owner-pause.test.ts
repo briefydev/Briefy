@@ -10,7 +10,9 @@ import { taskRows, type GoalRow } from '../memory/store.js';
 import { bootHarness, filedTask, goalRunnerOn, recordedHarness, reportDone, workerStarted, type GoalSession, type TestHarness } from './fixture.js';
 import { startedAre } from './accepted-goal-fixture.js';
 import type { GoalsOptions } from './goals.js';
-import { pausedOutcome } from './legs.js';
+import { pausedOnRow, pausedOutcome } from './legs.js';
+import { pausedByUser } from '../memory/held.js';
+import { BY_YOU } from '../tools/types.js';
 import { ownerPaused } from './park.js';
 import { cancellationIO, cancellationSignal } from '../core/abort.js';
 
@@ -211,6 +213,37 @@ describe('/resume gN (S197)', () => {
   it('lifts the holds and resumes what its pause stopped, never a task you paused yourself', () => independentResume('before'));
 
   it('resumes a task whose pause lands after you resumed the goal', () => independentResume('after'));
+
+  /** The goal resumed by the user: nothing goes on, and the reply names `id` as the user's with the words of its hold. */
+  const resumedNaming = ({ h, s, gid, calls }: Goal, id: string, what: string): void => {
+    calls.length = 0;
+    expect(s.goals.unpause(gid, true)).toEqual(ok(`“ship the login” carries on: 0 paused with it resume, its queued tasks wait for a slot again · #${id} was ${what} by the user; /resume ${id} carries it on`));
+    expect(calls.filter((c) => c.startsWith('resume'))).toEqual([]);
+    s.goals.stop(); h.store.close();
+  };
+
+  // The plain case, through the user's own pause door: the row's words become the user's, and it is named all the same.
+  it('names a task the user paused after the goal’s pause stopped it, and counts only what goes on', () => {
+    const goal = goalOf(), { h, s, gid, running } = goal;
+    const ended = fileIn(h, 'add the signup route', gid, 'failed');
+    expect(h.store.updateTask(ended, { stopRevision: 1, stopReason: 'stopped from the board' }).ok).toBe(true);
+    s.goals.pause(gid);
+    expect(h.store.updateTask(running, { state: 'paused', summary: pausedOutcome(`with goal ${gid}`) }).ok).toBe(true);
+    expect(pausedByUser(h.store, running, { pause: () => ok(''), onRow: () => pausedOnRow({ store: h.store, bus: h.bus }, running, BY_YOU) })).toEqual(ok(`task #${running} stays paused until you /resume ${running}`));
+    // A task the user's stop ended before the goal paused is over, and not named.
+    resumedNaming(goal, running, 'paused');
+  });
+
+  // Crossed: the task's own pause and the goal's landed together, so the row keeps the goal's words over the user's hold.
+  it.each([
+    ['paused', { heldBy: 'user' }],
+    ['stopped', { stopRevision: 1, stopReason: 'stopped from the board' }],
+  ] as const)('counts only what really goes on, and names a task the user %s on its own', (what, own) => {
+    const goal = goalOf(), { h, s, gid, running } = goal;
+    s.goals.pause(gid);
+    expect(h.store.updateTask(running, { state: 'paused', summary: pausedOutcome(`with goal ${gid}`), ...own }).ok).toBe(true);
+    resumedNaming(goal, running, what);
+  });
 
   it('never asks again a ceiling you approved, and a start under the pause keeps it paused even when its pause is refused', async () => {
     const calls: string[] = [];

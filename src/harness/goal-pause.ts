@@ -10,7 +10,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { waitFor } from '../core/wait.js';
 import { isStartingRow, WITH_GOAL } from '../core/words.js';
 import { WORK_OVER, taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
-import type { OwnerResume, TaskControls } from '../tools/types.js'; import { heldSaid, type HeldBy } from '../memory/held.js';
+import type { OwnerResume, TaskControls } from '../tools/types.js'; import { heldByUser, heldSaid, type HeldBy } from '../memory/held.js';
 import { says } from './goal-waits.js';
 import { TERMINAL } from './landing.js';
 import { pausedOutcome } from './legs.js';
@@ -27,7 +27,7 @@ export type OwnerPause = {
    *  checkpoint. Refused for a goal that is over or already paused by you. `by`: whose pause it is, yours by default. */
   readonly pause: (goalId: string, by?: HeldBy) => Result<string, string>;
   /** `/resume gN`: the goal carries on, its held tasks wait for a slot again and the ones its pause stopped resume —
-   *  never one you paused yourself. Refused for a goal nobody paused, and for one you paused unless `owner` says the resume is yours. */
+   *  never one you hold yourself; the reply names each unfinished one you hold, whatever its row says. Refused for a goal nobody paused, and for one you paused unless `owner` says the resume is yours. */
   readonly unpause: (goalId: string, owner?: OwnerResume) => Result<string, string>;
   /** A pause of this task has landed: one the goal's pause asked for, landing after you resumed the goal, resumes. */
   readonly landed: (goalId: string, taskId: string) => boolean;
@@ -36,7 +36,7 @@ export type OwnerPause = {
 };
 
 export type OwnerPauseOptions = {
-  readonly store: Pick<Store, 'updateGoal' | 'updateTask'>;
+  readonly store: Pick<Store, 'updateGoal' | 'updateTask' | 'task' | 'goal'>;
   readonly bus: EventBus;
   readonly rowOf: (goalId: string) => Pick<GoalRow, 'state' | 'summary' | 'line' | 'heldBy'> | null;
   readonly rowsOf: (goalId: string) => readonly TaskRow[];
@@ -88,6 +88,7 @@ const pausable = (goal: Pick<GoalRow, 'state' | 'heldBy' | 'line'>, goalId: stri
 export const createOwnerPause = (o: OwnerPauseOptions): OwnerPause => {
   const paused = (goalId: string): boolean => { const goal = o.rowOf(goalId); return goal !== null && pausedGoal(goal); };
   const stoppedByGoal = (row: TaskRow, goalId: string): boolean => row.state === 'paused' && row.summary === pausedOutcome(withGoal(goalId));
+  const resumeStopped = (goalId: string, rows: readonly TaskRow[]): { readonly going: number; readonly kept: readonly string[] } => { const read = rows.filter((r) => !TERMINAL.has(r.state)).map((r) => ({ row: r, held: heldByUser(o.store, r.id) })), going = read.filter((r) => r.held === null && stoppedByGoal(r.row, goalId)); for (const r of going) void o.tasks.resume(r.row.id, undefined, 'briefy'); return { going: going.length, kept: read.flatMap((r) => (r.held === null ? [] : [heldSaid(r.held, r.row.id)])) }; };
   return {
     pause: (goalId, by = 'user') => {
       const line = ownerPaused(goalId, by);
@@ -117,10 +118,9 @@ export const createOwnerPause = (o: OwnerPauseOptions): OwnerPause => {
       o.bus.emit({ type: 'goal.resumed', goalId });
       const rows = o.rowsOf(goalId);
       for (const row of rows) if (row.state === 'queued') o.tasks.hold(row.id, '');
-      const stopped = rows.filter((r) => stoppedByGoal(r, goalId));
-      for (const row of stopped) void o.tasks.resume(row.id, undefined, 'briefy');
+      const { going, kept } = resumeStopped(goalId, rows);
       o.carryOn(goalId);
-      return ok(`${workNamed(goalId, goal.line)} carries on: ${String(stopped.length)} paused with it resume, its queued tasks wait for a slot again`);
+      return ok(`${workNamed(goalId, goal.line)} carries on: ${String(going)} paused with it resume, its queued tasks wait for a slot again${kept.map((said) => ` · ${said}`).join('')}`);
     },
     landed: (goalId, taskId) => {
       if (paused(goalId)) return false;
