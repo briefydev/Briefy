@@ -9,21 +9,22 @@ import { conflictsIn, mergePreview, type PreviewGit } from './merge-preview.js';
  *  ran at once. */
 const fakeGit = (tree: () => Result<string, Error>) => {
   const tips: Record<string, string> = { main: 'a1', 'briefy/task-1': 'b1', 'briefy/task-2': 'c1', 'briefy/task-3': 'd1' };
-  const ran: string[] = [];
+  const ran: string[] = [], limits: (number | undefined)[] = [];
   let live = 0, most = 0;
-  const git: PreviewGit = async (_repo, args) => {
+  const git: PreviewGit = async (_repo, args, io) => {
     ran.push(args[0] ?? '');
     if (args[0] === 'rev-parse') {
       const tip = tips[(args[3] ?? '').replace(/^refs\/heads\//u, '').replace(/\^\{commit\}$/u, '')];
       return tip === undefined ? err(new Error('unknown ref')) : ok(`${tip}\n`);
     }
+    limits.push(io.timeout);
     live += 1;
     most = Math.max(most, live);
     await new Promise((r) => setTimeout(r, 0));
     live -= 1;
     return tree();
   };
-  return { git, tips, merges: () => ran.filter((a) => a === 'merge-tree').length, most: () => most };
+  return { git, tips, limits, merges: () => ran.filter((a) => a === 'merge-tree').length, most: () => most };
 };
 const exit = (code: number | null, stdout = ''): Result<string, Error> => err(Object.assign(new Error('git failed'), { code, stdout }));
 
@@ -59,6 +60,14 @@ describe('what a merge would meet, read for a card', () => {
     const preview = mergePreview(g.git);
     await Promise.all([preview('/r', 'main', 'briefy/task-1'), preview('/r', 'main', 'briefy/task-1'), preview('/r', 'main', 'briefy/task-2'), preview('/r', 'main', 'briefy/task-3')]);
     expect([g.merges(), g.most()]).toEqual([3, 1]);
+  });
+
+  // A refusal's read decides whether a fix is filed: it waits for git's answer however large the repo. The card gives up.
+  it('gives up at a time limit for the card, and never for the read after a refused merge', async () => {
+    const g = fakeGit(() => exit(1, 'tree\0a.txt\0\0'));
+    expect(await conflictsIn('/r', 'main', 'briefy/task-1', g.git)).toEqual(['a.txt']);
+    await mergePreview(g.git)('/r', 'main', 'briefy/task-1');
+    expect(g.limits).toEqual([undefined, 10_000]);
   });
 
   it('writes a name as it is, every character seen, and a line’s end in it written out', async () => {

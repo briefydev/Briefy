@@ -55,14 +55,17 @@ export const peekEffect = (d: Deps): (() => void) => {
   const attachment = (): number => d.state().attached_seq;
   // An answer lands where it was asked for: on screen, in the cache of the project left, or nowhere after a reconnect.
   /** The conflict line onto a peek already held: '' clears one a moved tip settled. */
+  const asks = new Map<string, number>();
   const conflicts = (taskId: string): void => {
-    const to = askedFrom(d);
+    // The newest ask wins: an older answer arriving after it would put back a conflict since settled, or drop one.
+    const to = askedFrom(d), mine = (asks.get(taskId) ?? 0) + 1;
+    asks.set(taskId, mine);
     void d.client.call('task.conflicts', { taskId }).then((r) => {
       const said = conflictAnswer.safeParse(r.ok ? r.value : null);
-      if (!said.success) return;
+      if (!said.success || asks.get(taskId) !== mine) return;
       if (to.put((x) => {
         const peek = x.peeks[taskId];
-        return peek === undefined || (peek.conflicts ?? '') === said.data.said ? x : { ...x, peeks: { ...x.peeks, [taskId]: { ...peek, conflicts: said.data.said } } };
+        return peek === undefined || peek.conflicts === said.data.said ? x : { ...x, peeks: { ...x.peeks, [taskId]: { ...peek, conflicts: said.data.said } } };
       })) d.changed();
     }, () => undefined);
   };
