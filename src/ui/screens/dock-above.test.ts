@@ -10,7 +10,7 @@ import { foldDock } from '../cockpit-tree.js';
 import { c, row, type Cell } from '../paint/model.js';
 import { faultCard } from './fault-card.js';
 import type { FrameInput } from './frame.js';
-import { toastStack, counted, unsaid, quietShare } from './dock-above.js';
+import { counted, fittedStack, unsaid, quietShare } from './dock-above.js';
 import { toastRows as drawn } from './dialog.js';
 import { composerFit, composerRect } from './cockpit-dock.js';
 import { composerShape } from './cockpit-strip.js';
@@ -129,9 +129,30 @@ describe('a toast, said well', () => {
   });
 
   it('draws a refusal as its glass card, ✕ in place of `rejected:`, the count after its words', () => {
-    const rows = toastStack([{ text: 'rejected: #145 is already failed', note: 'fail', times: 3 }], 60).map((r) => r.map((cell) => cell.text).join(''));
+    const rows = fittedStack([{ text: 'rejected: #145 is already failed', note: 'fail', times: 3 }], 60, 20).map((r) => r.map((cell) => cell.text).join(''));
     // The corner's card is the conversation's: the pane's width but a 2-column margin, no shadow past its rim.
     expect(rows[1]).toBe(`│  ✕  #145 is already failed  ×3${' '.repeat(25)}│`);
+  });
+
+  it('drops whole toasts from the top of the stack, and counts those that wait and where they are said', () => {
+    const text = (rows: readonly (readonly { readonly text: string }[])[]): readonly string[] => rows.map((r) => r.map((cell) => cell.text).join('').trimEnd());
+    const four = ['one', 'two', 'three', 'four'].map((t) => ({ text: t, note: 'info' as const }));
+    const rows = text(fittedStack(four, 40, 10));
+    expect(rows[0]).toBe('+1 more · in the chat');
+    expect(rows.join('\n')).not.toContain('one');
+    expect(rows.join('\n')).toContain('four');
+    // A failure is never cut, and never only counted: too tall for the corner whole, it stands on its one line.
+    const failed = { text: 'rejected: #145 is already failed', note: 'fail' as const };
+    expect(text(fittedStack([failed], 40, 2))).toEqual(['✕ #145 is already failed']);
+    expect(text(fittedStack([...four, failed], 40, 3))).toEqual(['+4 more · in the chat', '✕ #145 is already failed']);
+    // In a corner of one row the failure stands, the count beside it where it fits and gone where it does not.
+    expect(text(fittedStack([...four, failed], 60, 1))).toEqual(['✕ #145 is already failed · +4 more · in the chat']);
+    expect(text(fittedStack([...four, failed], 30, 1))).toEqual(['✕ #145 is already failed']);
+    // Its line cut says so.
+    expect(text(fittedStack([failed], 14, 1))).toEqual(['✕ #145 is…']);
+    expect(fittedStack([failed], 40, 2)[0]?.[0]?.ink).toBe('fail');
+    // A key's hint is said only in the corner: the count does not send the reader to the chat for it.
+    expect(text(fittedStack([{ text: 'a hint', note: 'hint' }, ...four], 40, 10))[0]).toBe('+2 more');
   });
 
   it('wraps a long one to a second row, and cuts only past that', () => {
