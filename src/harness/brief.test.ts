@@ -21,6 +21,7 @@ import { onHost } from '../workers/jail-fixture.js';
 import { WARM_PREFIX } from '../workers/pool.js';
 import * as environment from '../workers/worker-git.js';
 import { briefOf } from '../core/goal.js';
+import { SHORT_REVIEW } from '../memory/short-jobs.js';
 import { bootHarness, recordedHarness, recording } from './fixture.js';
 import { answerLease, answerRunner } from './model-fixture.js';
 import { legProgress } from './task-fixture.js';
@@ -677,6 +678,20 @@ describe('buildBrief', () => {
       const kept = compileMemory(h.store, '/r').rules;
       for (const rule of rules) expect(kept.includes(rule) || rest.includes(rule)).toBe(true);
       expect(await told(held.jail, handed.join('\n'))).toContain('It could not be kept in a file.');
+    });
+  });
+
+  // The leg's own line says a short reviewer job: it is given the cut parts by name, never a file to open.
+  it('names a short reviewer leg’s cut parts without a path, and writes no file for it', async () => {
+    const scratch = await tempDir(), h = bootHarness('/r');
+    for (const i of Array.from({ length: 200 }, (_, n) => n)) typedRule(h.store, `rule ${String(i)} ${'x'.repeat(80)}`);
+    const held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); });
+    const lease = { ...held, mode: 'review' as const, jail: { ...held.jail, scratch } };
+    await withLegReads(h, async () => {
+      const brief = await briefFor(answerRunner(h, lease).options, { ...legProgress('1', lease), mode: 'review', line: `Review it.\n\n${SHORT_REVIEW} Read only the supplied evidence.` });
+      expect(brief).toMatch(/Cut for size, left out of this brief: rules \(\d+\)\. You were not shown it: name each part in unread\./u);
+      expect(brief).not.toContain('brief-left-out.md');
+      expect(await readdir(scratch)).toEqual([]);
     });
   });
 
