@@ -257,7 +257,8 @@ const WORK_FAILED_NOTICE = new RegExp(`${LEGACY_WORK_FAILED_NOTICE.source}|^(?:e
  *  that matches, else the tool's dot. */
 const NOTICE_MARKS: readonly (readonly [RegExp, string, Ink])[] = [
   [WORK_FAILED_NOTICE, GLYPH.failed, 'fail'],
-  [/^task #\d+ failed\b|^goal \S+ dropped\b|^.+ dropped(?= — )/iu, GLYPH.failed, 'fail'],
+  // Not met is Briefy's own word for a goal that ended short with nothing failed (`goalMissedLine`), always by its id.
+  [/^task #\d+ failed\b|^goal \S+ (?:dropped|not met)\b|^.+ dropped(?= — )/iu, GLYPH.failed, 'fail'],
   [/^review of #\d+: no must-fix\b|^task #\d+ (?:done|merged)\b|^goal \S+ (?:done|merged)\b|^.+ (?:done|merged)(?= — )/iu, GLYPH.ready, 'ok'],
   [/^review of #\d+:/u, GLYPH.failed, 'fail'],
   [/^task #\d+ is not started\b|^goal \S+ (?:waits|not taken)\b|^#\d+:|^.+ waits(?: on .+)?(?= — )/iu, GLYPH.needsYou, 'fail'],

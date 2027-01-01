@@ -87,6 +87,12 @@ describe('what the daemon wakes the front with', () => {
     expect(wakeLine(stamped({ type: 'goal.dropped', goalId: 'g3', reason: 'the folder is gone' }))).toBe('goal g3 dropped — the folder is gone');
     // One killed task and a branch that failed its checks: one task failed, and the branch's problem said apart.
     expect(wakeLine(stamped({ type: 'goal.done', goalId: 'g6', summary: '#113 failed', done: 0, failed: 2, notes: 1 }))).toBe('goal g6 failed — #113 failed · 0 done · 1 failed · 1 problem on its branch');
+    // Not met with nothing failed: its report's own state, never "done" off a count of 0, and no merge offered. A goal
+    // judged before its count was corrected counted completion's note beside no failure: no negative count is said.
+    const gap = 'note: task #2 has no current completion evidence or explicit owner waiver';
+    for (const notes of [0, 1]) {
+      expect(wakeLine(stamped({ type: 'goal.done', goalId: 'g9', state: 'failed', summary: gap, done: 1, failed: 0, notes }))).toBe(`goal g9 not met — ${gap} · 1 done · 0 failed — /report g9`);
+    }
     // A failure's why goes whole: cut at 200 characters, the chat would end it in `…` at one word on every screen and
     // never reach the failing test.
     const red = `the goal branch fails its own checks: test ✗ (${'FAIL src/harness/merge-after.test.ts > names the failing test '.repeat(4)}· AssertionError: expected 1 to be 2)`;
@@ -152,6 +158,15 @@ describe('what the daemon wakes the front with', () => {
     wake.stop();
     expect(pushed).toHaveLength(1);
     expect(about).toEqual([{ taskId: '3' }, { taskId: '4', failed: true }]);
+  });
+
+  // The merge chip is held back by `failed` (`ui/offer.ts`): a goal not met offers none, whatever its count.
+  it('carries a goal not met with nothing failed as failed work', async () => {
+    const { bus, about, wake } = woken();
+    bus.emit({ type: 'goal.done', goalId: 'g3', state: 'failed', summary: 'every part was stopped or removed by you', done: 0, failed: 0, notes: 0 });
+    await until(() => about.length === 1, WAIT_MS);
+    wake.stop();
+    expect(about).toEqual([{ goalId: 'g3', failed: true }]);
   });
 
   it('says on the done line of a repo’s first work no check gated that none is declared, and how to get them', async () => {
@@ -524,6 +539,7 @@ describe('which news is routine', () => {
     ['a done task beside a failure, in one batch', [{ ...done, branch: '' }, failed], false],
     ['a done task and a review with a must-fix', [done, reviewed(1)], false],
     ['a goal with a failure', [goal(1)], false],
+    ['a goal not met with nothing failed', [{ type: 'goal.done', goalId: 'g2', state: 'failed', summary: 'all of it', done: 2, failed: 0, notes: 0 }], false],
     ['a goal done with a review note left open', [{ type: 'goal.done', goalId: 'g2', summary: 'all of it', done: 2, failed: 0, notes: 0, open: ['#3 nit a.ts:1 — x'] }], false],
     ['a dropped goal', [{ type: 'goal.dropped', goalId: 'g2', reason: 'the folder is gone' }], false],
     ['a hold', [{ type: 'task.alert', taskId: '1', kind: 'no-take', detail: 'the review was by the model that wrote it' }], false],

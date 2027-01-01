@@ -9,7 +9,7 @@
 // the ordinary case, a card you answered closes without an `answered always` orphan.
 import { workLabel } from '../core/goal.js';
 import { flat } from './markdown.js';
-import { goalTally, type Stamped } from '../core/events.js';
+import { goalOutcome, goalTally, type Stamped } from '../core/events.js';
 import type { Line, Question } from './state.js';
 import { kOf, minutes, shortClock } from './paint/units.js';
 import { KILL } from '../core/budgets.js';
@@ -343,16 +343,19 @@ const landed = (e: Extract<GoalEvent, { type: 'goal.landed' }>): Pair => {
   return pair({ key: `landed:${e.goalId}:${e.taskId}`, ink: 'fail', verb: e.goalId, task: e.taskId, subject: `#${e.taskId} conflicts`, fact: e.detail, result: next });
 };
 
-const goalDone = (e: Extract<GoalEvent, { type: 'goal.done' }>): Pair =>
-  pair({
+const goalDone = (e: Extract<GoalEvent, { type: 'goal.done' }>): Pair => {
+  const met = goalOutcome(e) === 'done';
+  return pair({
     key: `goal-done:${e.goalId}`,
-    ink: e.failed === 0 ? 'accent' : 'fail',
+    ink: met ? 'accent' : 'fail',
     verb: e.goalId,
-    subject: e.failed === 0 ? 'done' : 'finished with failures',
+    // Not met with nothing failed (completion's parts check, every part let go) is no failure of its work.
+    subject: met ? 'done' : e.failed === 0 ? 'not met' : 'finished with failures',
     fact: goalTally(e),
-    // Done, its two commands: the summary is each task's own words, said as each landed (the first-time walk, 2026-11-28).
-    result: e.failed === 0 ? `/diff ${e.goalId} · /merge ${e.goalId}` : `${e.summary} → /report ${e.goalId}`,
+    // Done, its two commands: the summary is each task's own words, said as each landed.
+    result: met ? `/diff ${e.goalId} · /merge ${e.goalId}` : `${e.summary} → /report ${e.goalId}`,
   });
+};
 
 /** The plan itself is the S6 screen and its card; the goal's other moments are C2 pairs. */
 const droppedSubject = (state: Extract<GoalEvent, { type: 'goal.dropped' }>['state']): string => state === 'awaiting' ? 'waits' : state ?? 'dropped';

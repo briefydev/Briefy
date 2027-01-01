@@ -95,9 +95,9 @@ export type Goals = { /** An admitted planning/advancement chain, rather than th
 
 
 /** What its landing and branch say against a goal: work not integrated, no branch at all (it integrated nothing: never a
- *  quiet green), every part let go (`allLetGo`), and its branch's red check, the one gap a task may close (`goalCompletion`). */
-const landingNotes = (g: { readonly problems: readonly string[]; readonly noBranch: boolean; readonly verdict: GoalProof['checks']; readonly allGone: string }): { readonly notes: readonly string[]; readonly red: string } => ({
-  notes: [...g.problems.map((p) => `not integrated: ${p}`), ...(g.noBranch ? ['this work never got a branch: nothing was integrated'] : []), ...(g.allGone === '' ? [] : [g.allGone])],
+ *  quiet green), and its branch's red check, the one gap a task may close (`goalCompletion`). */
+const landingNotes = (g: { readonly problems: readonly string[]; readonly noBranch: boolean; readonly verdict: GoalProof['checks'] }): { readonly notes: readonly string[]; readonly red: string } => ({
+  notes: [...g.problems.map((p) => `not integrated: ${p}`), ...(g.noBranch ? ['this work never got a branch: nothing was integrated'] : [])],
   red: g.verdict?.passed === false ? `its branch fails its own checks: ${g.verdict.text}` : '',
 });
 
@@ -190,13 +190,15 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     const gone = new Map(rows.map((r) => [r.id, notInGoal(o.store, r)]));
     const parts = rows.map((r) => `#${r.id} ${partSaid(gone.get(r.id) ?? null, goalId) ?? taskOutcome({ state: stateOf(r), summary: clip(r.summary, PLAN.predecessorChars) })}`);
     const problems = goal === null ? [] : await landing.notIntegrated(goalId, goal); const verdict = await branchVerdict({ goalId, goal, rows, unlanded: problems }, parts.join(' · '));
-    const { notes, red } = landingNotes({ problems, noBranch: goal === null && o.repo !== '', verdict, allGone: allLetGo(mine, gone) });
+    const { notes, red } = landingNotes({ problems, noBranch: goal === null && o.repo !== '', verdict });
     const done = mine.filter((r) => DONE_STATES.has(stateOf(r)) && gone.get(r.id) === null).length;
     // A task you stopped, or removed from the crew, remains failed in the store, but is neither a success nor a failure
     // of the goal's requirements: the goal is read as it stands (`outOfCrew`, the rows `waitedOn` waits on none of).
     const failed = mine.filter((r) => !DONE_STATES.has(stateOf(r)) && !outOfCrew({ ...r, state: stateOf(r) }) && !handedOn(rows, r.id)).length + notes.length;
-    const gaps: string[] = [];
-    const state = goalCompletion({ ...o, rows, failed, red, ...gapJoin(goalId), noted: (gap) => gaps.push(`note: ${gap}`) }, goalRow(goalId));
+    // Every part let go with none of it in: not met, nothing failed, and nothing filed to close a gap (`allLetGo`).
+    const allGone = allLetGo(mine, gone);
+    const gaps: string[] = allGone === '' ? [] : [allGone];
+    const state = allGone !== '' ? 'failed' : goalCompletion({ ...o, rows, failed, red, ...gapJoin(goalId), noted: (gap) => gaps.push(`note: ${gap}`) }, goalRow(goalId));
     if (state === 'awaiting') return;
     const judgment: GoalProof['judgment'] = state === 'done' ? { verdict: 'met', gap: '' } : null;
     // Why it failed leads (task row 102): the news a reader is woken with is the summary's head, and the red check's own
@@ -205,7 +207,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     const rowsSaid = [partsOrRows(o.store, at.row).unread].filter((u) => u !== '').map((u) => `judged from its tasks as they are: its accepted parts could not be read — ${u}`);
     const said = [...notes, red, ...gaps].filter((w) => w !== '');
     const summary = [...said, ...rowsSaid, ...parts, ...(verdict?.passed === true ? [`goal branch: ${verdict.text}`] : [])].join(' · ');
-    await saveGoalReport({ ...o, goal, at, current: () => runningGoal(goalId), proof: { state, summary, report: JSON.stringify({ goalId, tasks: parts, notes: said }), done, failed: failed + Number(red !== ''), notes: said.length, checks: verdict, judgment } });
+    await saveGoalReport({ ...o, goal, at, current: () => runningGoal(goalId), proof: { state, summary, report: JSON.stringify({ goalId, tasks: parts, notes: said }), done, failed: failed + Number(red !== ''), notes: notes.length + Number(red !== ''), checks: verdict, judgment } });
   };
 
   /** Its branch already in main, it is merged (g169, `landed.ts judgedInHome`), never judged from main's tip. */

@@ -7,6 +7,7 @@
 // **Where the member verdicts come from.** `disposition.ts` asks the task policy a second time with `goalId: null`, the
 // verdict that task *would* have been taken on: one policy, so a goal and a task never disagree about a review. A task with
 // no verdict **holds** the goal and is named: the alternative is merging it on a review nothing in this process saw.
+import { goalOutcome, type Stamped } from '../core/events.js';
 import { attempt, valueOr, valuesOf } from '../core/result.js';
 import { saidOnce } from '../core/words.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
@@ -144,9 +145,10 @@ const heldGoal = (o: Pick<GoalDeps, 'store' | 'bus' | 'profile' | 'shadowed'>, r
 const ENDED: ReadonlySet<string> = new Set(['done', 'failed']);
 
 export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** Judged again: a merge your unsaved changes held (`disposition.ts merge`). */ readonly again: (goalId: string) => void } => {
-  const decide = async (e: { readonly goalId: string; readonly failed: number }): Promise<void> => {
+  const decide = async (e: Pick<Extract<Stamped, { readonly type: 'goal.done' }>, 'goalId' | 'failed' | 'state'>): Promise<void> => {
     const row = goalIn(o.store, e.goalId);
     if (row === undefined) return;
+    // Its PRs merged apart before it ended are its merge, not met or met: no later `task.merged` comes to settle it.
     const out = e.failed === 0 ? apart(o.store, e.goalId) : null;
     if (out !== null) {
       settleApart(o, row, out);
@@ -165,7 +167,7 @@ export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** J
     // A goal that failed says so in its own report, and full-auto raised no expectation of a take there: the
     // line is only worth writing where the user was told the goal was finished.
     if (!verdict.take) {
-      if (e.failed === 0) heldGoal(o, row, verdict.why);
+      if (goalOutcome(e) === 'done') heldGoal(o, row, verdict.why);
       return;
     }
     const merged = await o.merge(e.goalId, { dial: dialStill(o.profile, e.goalId), ...(verdict.note === undefined ? {} : { note: verdict.note }) });
@@ -184,7 +186,7 @@ export const goalDisposition = (o: GoalDeps): { readonly stop: () => void; /** J
   };
   const judged = (e: Parameters<typeof decide>[0]): void => {
     void decide(e).catch((error: unknown) => {
-      if (e.failed !== 0) return;
+      if (goalOutcome(e) !== 'done') return;
       attempt(() => {
         const row = goalIn(o.store, e.goalId);
         if (row !== undefined) heldGoal(o, row, error instanceof Error ? error.message : String(error));
