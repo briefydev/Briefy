@@ -24,16 +24,16 @@ export const moveTask = (o: TaskMoves, at: string | Held, patch: TaskPatch, even
 };
 
 /** A refused row write is news, never a successful lifecycle event. Callers stop before publishing or continuing. */
-export const rowSaved = <T>(bus: Pick<EventBus, 'emit'> | undefined, id: string, saved: Result<T, Error>): saved is { readonly ok: true; readonly value: T } => {
+export const rowSaved = <T>(bus: Pick<EventBus, 'emit'> | undefined, id: string, saved: Result<T, Error>, said = 'could not save work state'): saved is { readonly ok: true; readonly value: T } => {
   if (saved.ok) return true;
-  const quiet = saved.error instanceof HeldRefused, detail = quiet ? saved.error.message : `could not save work state: ${saved.error.message}`;
+  const quiet = saved.error instanceof HeldRefused, detail = quiet ? saved.error.message : `${said}: ${saved.error.message}`;
   log(`${id}: ${detail}`); // a move the user's hold refused lost nothing: logged, never alerted
   if (!quiet) bus?.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail }, { onPersistError: 'deliver' });
   return false;
 };
 
-export const board = (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus?: Pick<EventBus, 'emit'> | undefined }, taskId: string, patch: TaskPatch): Result<void, Error> => {
+export const board = (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus?: Pick<EventBus, 'emit'> | undefined; readonly said?: string }, taskId: string, patch: TaskPatch): Result<void, Error> => {
   const saved = o.store.updateTask(taskId, patch);
-  rowSaved(o.bus, taskId, saved);
+  rowSaved(o.bus, taskId, saved, o.said);
   return saved;
 };

@@ -1050,6 +1050,20 @@ describe('goals', () => {
     } finally { s.goals.stop(); }
   });
 
+  // A task the goal frees, whose row cannot be saved, is said and not only logged: the runner hands `unblock` its bus.
+  it('says where the task that waited behind two could not be queued again', async () => {
+    const s = await firstTwoStarted(session('y'));
+    const save = s.h.store.updateTask.bind(s.h.store);
+    const refused = vi.spyOn(s.h.store, 'updateTask').mockImplementation((id, patch) => (id === '3' && patch.fromStates?.includes('blocked') === true ? err(new Error('row changed')) : save(id, patch)));
+    try {
+      for (const id of ['1', '2']) reportDone(s.h, id);
+      await vi.waitFor(() => {
+        expect(s.h.seen.find((e) => e.type === 'task.alert' && e.taskId === '3')).toMatchObject({ kind: 'declared', detail: 'could not save work state: row changed' });
+      }, WAIT);
+      expect(taskIn(s.h.store, '3')?.state).toBe('blocked');
+    } finally { refused.mockRestore(); s.goals.stop(); }
+  });
+
   // 2026-10-29: #2958 and #2989, g171's and g215's merges into their goal branch, sat queued 4 h under goals awaiting
   // only their completion judge, with no reason said, until a person's /resume. A goal you paused still starts nothing
   // (`goal-owner-pause.test.ts`, and the gate refuses its task: `gate.test.ts`).

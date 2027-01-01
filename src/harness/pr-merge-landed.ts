@@ -68,7 +68,7 @@ export const recordMergedPr = async (d: PrWatchDeps, pr: PrRow, by: Landing): Pr
   // A task's finished fixes went with its PR; marked after the merge is saved, and never in its way (`goal-tasks.ts`).
   // Read against the head the PR was merged at, which `finish` has just proved unchanged — never the branch by name.
   // Not where only the PR's own fact was recorded: no work of Briefy's is certified landed there.
-  else if (work) await taskFixesMerged(d.store, git, d.cwd, { id: pr.workId, head: pr.pushed });
+  else if (work) await taskFixesMerged({ store: d.store, bus: d.bus }, git, d.cwd, { id: pr.workId, head: pr.pushed });
   if (by.target !== undefined) await dropHead(d, pr, by.target.split('/'));
   // The user's `main` follows: the next PR's "before" and the user's own checkout both read it.
   const why = await syncBase(d.cwd, pr.base, { mayMerge: d.auto(), guard: () => mayBriefy({ unattended: true }, 'merge') });

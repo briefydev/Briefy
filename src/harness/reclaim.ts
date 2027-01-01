@@ -105,7 +105,7 @@ export const queued = <T>(repo: string, work: () => Promise<T>): Promise<T> => {
  *  wants a spare (`pool.ts recycle`), removed otherwise — never one with uncommitted work. Null where the row did
  *  not end or has no checkout, or where `to.claim` refuses: the row says `running` only once a resumed run has its
  *  checkout (`tasks.ts begin`), so the row alone cannot see a `/resume` typed meanwhile — the runner can. */
-export const givenBack = (store: Store, repo: string, to: Pick<Pool, 'recycle'> & { readonly claim?: () => boolean; readonly bus?: EventBus }, taskId: string): Promise<Reclaimed | null> =>
+export const givenBack = (store: Store, repo: string, to: Pick<Pool, 'recycle'> & { readonly claim?: () => boolean; readonly bus: EventBus }, taskId: string): Promise<Reclaimed | null> =>
   queued(repo, async () => {
     const row = taskRows(store).find((r) => r.id === taskId);
     if (row === undefined || !ended(store, row, Date.now()) || !hasCheckout(row) || to.claim?.() === false) return null;
@@ -117,7 +117,7 @@ export const givenBack = (store: Store, repo: string, to: Pick<Pool, 'recycle'> 
  *  run that starts once a give-back has begun waits for it, then cuts its checkout from the branch (`pool.ts
  *  checkoutFor`) — it was handed a checkout that was being moved away under it (review of #933). `ended` settles once
  *  its give-back has, so the review loop's own (`fix-line.ts fixInSession`) is drained before the store closes. */
-export const createGiveBacks = (o: { readonly store: Store; readonly repo: string; readonly pool: Pick<Pool, 'recycle'>; readonly bus?: EventBus; readonly going: (taskId: string) => boolean; readonly failed: (taskId: string, e: unknown) => void }): { readonly ended: (taskId: string) => Promise<void>; readonly settled: (taskId: string) => Promise<void> } => {
+export const createGiveBacks = (o: { readonly store: Store; readonly repo: string; readonly pool: Pick<Pool, 'recycle'>; readonly bus: EventBus; readonly going: (taskId: string) => boolean; readonly failed: (taskId: string, e: unknown) => void }): { readonly ended: (taskId: string) => Promise<void>; readonly settled: (taskId: string) => Promise<void> } => {
   const begun = new Map<string, Promise<void>>();
   return {
     ended: (taskId) => {
@@ -128,7 +128,7 @@ export const createGiveBacks = (o: { readonly store: Store; readonly repo: strin
         begun.set(taskId, mine);
         return true;
       };
-      void givenBack(o.store, o.repo, { claim, ...(o.pool.recycle === undefined ? {} : { recycle: o.pool.recycle }), ...(o.bus === undefined ? {} : { bus: o.bus }) }, taskId).catch((e: unknown) => { o.failed(taskId, e); }).finally(() => {
+      void givenBack(o.store, o.repo, { claim, ...(o.pool.recycle === undefined ? {} : { recycle: o.pool.recycle }), bus: o.bus }, taskId).catch((e: unknown) => { o.failed(taskId, e); }).finally(() => {
         if (begun.get(taskId) === mine) begun.delete(taskId);
         done();
       });

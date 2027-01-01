@@ -6,10 +6,10 @@
 // or a learned rule.
 import { ok, orThrow, type Git, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
+import type { EventBus } from '../core/events.js';
 import { latestCompletion } from '../memory/task-completion.js';
 import { fixesIn } from './fix-line.js';
 import { board } from './task-row.js';
-
 
 type Reconciliation = { readonly finish?: () => Result<void, Error> };
 type Goal = { readonly id: string; readonly branch: string } & Reconciliation;
@@ -107,22 +107,22 @@ const fixCarried = async (git: Git, repo: string, task: Landed, fix: Seen): Prom
 };
 
 /** The fix, if it still stands as git read it: finished, answering to the same row, verified at the same commit. */
-const markFix = (store: FixStore, fix: Seen): boolean => {
+const markFix = ({ store, bus }: Parameters<typeof taskFixesMerged>[0], fix: Seen, task: Landed): boolean => {
   const read = store.task(fix.id);
   const now = read.ok ? read.value : null;
   if (now?.state !== 'done' || now.reviewOf !== fix.reviewOf || ownOf(store, fix.id) !== fix.own) return false;
-  return board({ store }, fix.id, { state: 'merged', fromStates: ['done'] }).ok;
+  return board({ store, bus, said: `#${fix.id} landed with #${task.id}, but its row could not be saved, so the board still reads it done` }, fix.id, { state: 'merged', fromStates: ['done'] }).ok;
 };
 
 /** The ids of the fixes marked merged with `task`, whose own merge the caller has already saved. Never throws. */
-export const taskFixesMerged = async (store: FixStore, git: Git, repo: string, task: Landed): Promise<readonly string[]> => {
+export const taskFixesMerged = async (o: { readonly store: FixStore; readonly bus: Pick<EventBus, 'emit'> }, git: Git, repo: string, task: Landed): Promise<readonly string[]> => {
   try {
-    const rows = task.head === '' ? null : store.tasks();
+    const rows = task.head === '' ? null : o.store.tasks();
     if (rows?.ok !== true) return [];
-    const fixes = fixesIn(rows.value, task.id).flatMap((row) => seenFix(store, row) ?? []);
+    const fixes = fixesIn(rows.value, task.id).flatMap((row) => seenFix(o.store, row) ?? []);
     const went: string[] = [];
     for (const fix of fixes) {
-      if (await fixCarried(git, repo, task, fix) && markFix(store, fix)) went.push(fix.id);
+      if (await fixCarried(git, repo, task, fix) && markFix(o, fix, task)) went.push(fix.id);
     }
     return went;
   } catch {
