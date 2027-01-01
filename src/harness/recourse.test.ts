@@ -6,6 +6,7 @@ import { answering, bootHarness, judgeSaying, recordedHarness } from './fixture.
 import { arbiterOn, type Arbiter } from './arbiter.js';
 import type { ReadBase } from './base-red.js';
 import { afterRefusal, type Refusals } from './recourse.js';
+import { fileParentGoal } from './accounting-parent.js';
 import type { Report } from '../workers/report.js';
 import type { Check, Verification } from './verify.js';
 import { pausedOutcome } from './legs.js';
@@ -342,19 +343,30 @@ describe('a check already red before the task began', () => {
     expect(l.wanted?.asked).toEqual({ test: true });
   });
 
-  // Outside run: `/checks ci` declared `lint` and `test`, both red on the base; the judge read its brief as asking them to
-  // pass, and the worker rewrote behaviour nobody asked for to turn them green. A brief Briefy wrote says what it asks when
-  // it is filed: only somebody's own words are put to the judge.
+  // What a brief Briefy wrote asks of an old red is known when it is filed: no model reads it. A fix asks only the reds it
+  // names, so its words are still read.
   it.each([
-    ['declares the checks (`/checks ci`)', { kind: 'command', ref: '/checks' }, true],
-    ['resolves a conflict', { kind: 'land', ref: '7' }, true],
-    ['turns the queue’s reds green', { kind: 'queue-fix', ref: 'g1' }, false],
-  ] as const)('is decided by the filing, with no judge, where Briefy wrote the brief that %s', async (_what, origin, apart) => {
-    const h = bootHarness(), { judge, asks } = judgeOn({ asked: !apart });
+    ['declares the checks (`/checks ci`)', { kind: 'command', ref: '/checks' }, 0],
+    ['resolves a conflict', { kind: 'land', ref: '7' }, 0],
+    ['turns the queue’s reds green', { kind: 'queue-fix', ref: 'g1' }, 1],
+  ] as const)('is set apart by the filing, or read by the judge, where Briefy wrote the brief that %s', async (_what, origin, judged) => {
+    const h = bootHarness(), { judge, asks } = judgeOn({ asked: false });
     const id = h.store.addTaskFrom(origin, 'a brief Briefy wrote', 'implement');
     const task = { ...TASK, taskId: id.ok ? id.value : '' };
     const next = await afterRefusal({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]), nobodyAsked: () => true }, task, { v: { passed: false, checks: [RED] }, report: REPORT }, fresh());
-    expect([asks(), 'outcome' in next, 'retry' in next]).toEqual([0, apart, !apart]);
+    expect([asks(), next]).toEqual([judged, { outcome: ok(REPORT) }]);
+  });
+
+  it('is set apart by the filing for a conflict fix inside a goal the user gave protected words', async () => {
+    const h = recordedHarness(), { judge, asks } = judgeOn({ asked: true });
+    const request = h.store.takeRequest('', 'goal-line', 'Build export and import');
+    if (!request.ok) throw request.error;
+    const goal = fileParentGoal(h.store, { origin: { kind: 'typed', ref: 'goal-line' }, line: 'Build export and import', owner: 'Never change rounding.', parent: { repo: '', ref: 'goal-line', at: request.value.request.at, origin: 'front' } });
+    const id = h.store.addTaskFrom({ kind: 'land', ref: '7' }, 'Bring your branch into this work', 'implement');
+    if (!goal.ok || !id.ok) throw new Error('not filed');
+    expect(h.store.updateTask(id.value, { goalId: goal.value }).ok).toBe(true);
+    const next = await afterRefusal({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]), nobodyAsked: () => true }, { ...TASK, taskId: id.value }, { v: { passed: false, checks: [RED] }, report: REPORT }, fresh());
+    expect([asks(), next]).toEqual([0, { outcome: ok(REPORT) }]);
   });
 
   it('puts a brief Briefy wrote to the judge once the user has spoken to the task since', async () => {

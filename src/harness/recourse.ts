@@ -7,10 +7,11 @@ import { correctionCause, keepRefusals, refusalDecision, renewAttempts, type Dur
 //
 // **A failure goes back to the worker that made the change**, with what failed: it knows the change, so nothing here works
 // out whose fault a red is. One fact is read first (`base-red.ts`): a check red the same way before the task began is set
-// apart, said on the task, and never sent back or held — unless the task asked for it to pass, as its filing says or the judge reads somebody's words.
+// apart, said on the task, and never sent back or held — unless the task asked for it to pass, as the judge reads its words where its filing does not settle it.
 import { REVIEW, WORKER } from '../core/budgets.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { ownerSaid as ownersOnTask } from './goal-requirements.js';
+import { ownersWord } from './answers.js';
 import type { RetryState } from '../memory/task-retries.js';
 import type { Report } from '../workers/report.js';
 import { arbiterOn, failureKey, type Recourse } from './arbiter.js';
@@ -225,14 +226,13 @@ const readOf = (o: Deps, p: Task): Result<Read, string> => {
   const owner = attempt(() => ownersOnTask(o.store, p.taskId));
   return owner.ok ? ok({ task: p.line, owner: owner.value }) : err(`the owner’s words on the task could not be read: ${owner.error.message}`);
 };
-/** Of the checks red the same way before, those the task did not ask to pass: what a brief Briefy wrote asks is its
- *  filing's (`ASKS_OF_RED`), and somebody's own words, a word to it since among them, are put to the judge, each check once while what it
- *  reads of the task stands: a yes or no is kept with the refusals under that reading, so a later round reads it and the
+/** Of the checks red the same way before, those the task did not ask to pass: set apart by its filing where Briefy wrote a brief that asks none (`ASKS_OF_RED`) and the user has not spoken to the task
+ *  itself; otherwise put to the judge, each check once while what it reads of the task stands: a yes or no is kept with the refusals under that reading, so a later round reads it and the
  *  outcome never changes partway, and user's words since ask again. One its model gave no answer on stays the worker's, said why; with no model, it is set apart, `unasked` saying so. */
 const setApart = async (o: Deps, p: Task, l: Refusals, before: readonly Before[]): Promise<{ readonly red: readonly Before[]; readonly unasked: string }> => {
-  const judge = o.judge ?? arbiterOn(), read = readOf(o, p), asks = read.ok ? asksOfRed(taskIn(o.store, p.taskId)?.origin, read.value.owner) : 'words';
+  const judge = o.judge ?? arbiterOn(), read = readOf(o, p), spoken = attempt(() => ownersWord(o.store, p.taskId, [], false));
   const of = read.ok ? hashOf(JSON.stringify(read.value)) : '', kept = l.wanted?.of === of ? l.wanted.asked : {};
-  const fresh = await inSeries(before.filter((r) => kept[r.name] === undefined), async (r) => ({ r, said: asks !== 'words' ? ok(asks === 'pass') : read.ok ? await judge.wanted({ taskId: p.taskId, ...read.value, check: r.name, run: r.run }) : read }));
+  const fresh = await inSeries(before.filter((r) => kept[r.name] === undefined), async (r) => ({ r, said: spoken.ok && asksOfRed(taskIn(o.store, p.taskId)?.origin, spoken.value) === 'nothing' ? ok(false) : read.ok ? await judge.wanted({ taskId: p.taskId, ...read.value, check: r.name, run: r.run }) : read }));
   const heard = fresh.flatMap(({ r, said }): [string, boolean][] => (said.ok && said.value !== null ? [[r.name, said.value]] : []));
   const asked = { ...kept, ...Object.fromEntries(heard) };
   if (heard.length > 0) keepRefusals(o, p, l, { wanted: { of, asked } });

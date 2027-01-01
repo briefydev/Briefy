@@ -60,17 +60,18 @@ export const isFrom = (row: { readonly origin?: Origin | undefined }, ...kinds: 
 export const filedAs = (row: { readonly origin?: Origin | undefined; readonly mode: string } | undefined): { readonly origin?: Pick<Origin, 'kind' | 'ref' | 'facts'>; readonly mode?: string } =>
   row?.origin === undefined ? {} : { origin: { kind: row.origin.kind, ref: row.origin.ref, ...(row.origin.facts?.title === undefined ? {} : { facts: { title: row.origin.facts.title } }) }, mode: row.mode };
 
-/** **What a filing asks of a check that was red before it**, known when it is filed: `pass`, a brief Briefy wrote to turn
- *  the reds it names green; `nothing`, a brief Briefy wrote that asks no check to pass; `words`, somebody's own words,
- *  which only a reading of them answers (`harness/recourse.ts setApart`). Every door says which, so a new one is a decision. */
-export const ASKS_OF_RED: Readonly<Record<OriginKind, 'pass' | 'nothing' | 'words'>> = {
+/** **Whether a filing asks a check that was red before it to pass**, known when it is filed: `nothing`, a brief Briefy
+ *  wrote that asks no check to pass; `words`, one whose words only a reading answers (`harness/recourse.ts setApart`):
+ *  somebody's own, or a fix's, which asks only the reds it names. Every door says which, so a new one is a decision. */
+export const ASKS_OF_RED: Readonly<Record<OriginKind, 'nothing' | 'words'>> = {
   typed: 'words', say: 'words', mcp: 'words', phone: 'words', slack: 'words', telegram: 'words', program: 'words', delegated: 'words',
   issue: 'words', schedule: 'words', goal: 'words', 'pr-review': 'words', race: 'words', room: 'words', browse: 'words',
+  'goal-gap': 'words', 'queue-fix': 'words', 'pr-fix': 'words',
   command: 'nothing', tour: 'nothing', land: 'nothing', 'merge-fix': 'nothing', review: 'nothing', answer: 'nothing', probe: 'nothing',
-  'goal-gap': 'pass', 'queue-fix': 'pass', 'pr-fix': 'pass',
 };
-/** What a task asks of a red: its filing's, unless somebody has spoken to it since, or nothing says where it came from. */
-export const asksOfRed = (origin: Origin | undefined, owner: string): (typeof ASKS_OF_RED)[OriginKind] => (origin === undefined || owner !== '' ? 'words' : ASKS_OF_RED[origin.kind]);
+/** What a task asks of a red: its filing's, unless the user has said something to this task itself (`spoken`, never its
+ *  goal's words), or nothing says where it came from. */
+export const asksOfRed = (origin: Origin | undefined, spoken: string): (typeof ASKS_OF_RED)[OriginKind] => (origin === undefined || spoken !== '' ? 'words' : ASKS_OF_RED[origin.kind]);
 
 /** The doors a line comes through: their `ref` is the id of that line's turn. */
 const LINE_KINDS: readonly OriginKind[] = ['typed', 'say', 'mcp', 'phone', 'slack', 'telegram', 'program', 'delegated'];
