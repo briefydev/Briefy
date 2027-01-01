@@ -35,7 +35,7 @@ import { createFlight } from './review-flight.js';
 import { findingsOf as storedFindings, reviewOnRecord, reviewStands, runningReview, supersededKept, besideStanding } from './findings.js';
 import { clip, fixedIn, fixesIn, fixInSession, fixLineOf, owedBy, reviewAt, reviewTarget, fixOwnerRefusal, noFix, backInSession, reviewedTip, reviewBefore, continueReviewFeedback, type FixAttempt, type ReviewFeedback } from './fix-line.js';
 import { feedbackOwed } from './kept-session.js';
-import { cutHolds } from './merge-wait.js';
+import { cutHolds, unaskedHolds } from './merge-wait.js';
 import { holding, letGo } from './row-news.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import type { Asker } from './ask.js';
@@ -149,7 +149,7 @@ export const createReview = (o: ReviewOptions): Review => {
   const fixFor = (reviewed: TaskRow, of: TaskRow, blockers: readonly Finding[]): FixAttempt => {
     const root = fixedIn(o.store, reviewed) ?? reviewed;
     // A room's findings go back to the one driving it, on its ready card — never to a worker of Briefy's (task row 4).
-    const ownerRefusal = cutHolds(o.store, reviewed.id) ?? fixOwnerRefusal(o, root, blockers);
+    const ownerRefusal = unaskedHolds(o.store, reviewed.id) ?? fixOwnerRefusal(o, root, blockers);
     if (ownerRefusal !== null) return noFix(ownerRefusal);
     const fix = file(fixLineOf(root, blockers), 'implement', of, { from: root.branch ?? '' });
     return { fix, why: fix.ok ? '' : `the blockers could not be filed as a fix task: ${fix.error}` };
@@ -160,7 +160,7 @@ export const createReview = (o: ReviewOptions): Review => {
   const resumeFiled = (taskId: string, cleared?: number): string | null => stopped ? null : resumeFiledReview(o, taskId, { fly, reviewing }, cleared);
 
   /** Whether the writer's own session takes the round: never on work a cut-off phone started. */
-  const sessionFor = (row: TaskRow, blockers: readonly Finding[]): ReturnType<typeof backInSession> => (cutHolds(o.store, row.id) === null ? backInSession(o, row, { blockers }) : {});
+  const sessionFor = (row: TaskRow, blockers: readonly Finding[]): ReturnType<typeof backInSession> => (unaskedHolds(o.store, row.id) === null ? backInSession(o, row, { blockers }) : {});
   const HISTORY = 100;
   const verdictsOf = (id: string): readonly Extract<Stamped, { readonly type: 'task.reviewed' }>[] => { const read = o.store.events(id, HISTORY, ['task.reviewed']); return read.ok ? read.value.flatMap((e) => (e.type === 'task.reviewed' ? [e] : [])) : []; };
   /** **One fix round per task**: spent once a fix task was filed against it, or a verdict sent its must-fix back into its
@@ -194,7 +194,7 @@ export const createReview = (o: ReviewOptions): Review => {
   /** A verdict's must-fix sent to the writer's session: the task's one round, into that session where it still reopens and
    *  takes them, else one fix task (`fix-line.ts continueReviewFeedback`); where neither can be, each is a note. */
   const sessionRound = (row: TaskRow): void => {
-    const cut = cutHolds(o.store, row.id);
+    const cut = unaskedHolds(o.store, row.id);
     const read = () => { const findings = storedFindings(o.store, row.id); return { findings, blockers: sentTo(findings, undefined) }; }, { blockers } = read();
     if (blockers.length > 0) track((cut === null ? continueReviewFeedback(o, rowOf(row.id) ?? row, { signal: feedback.signal, blockers, read, file: (b) => fixFor(row, row, b) }) : Promise.resolve(err(cut))).then((r) => { if (!r.ok && !feedback.signal.aborted) unstarted(row, r.error); }));
   };

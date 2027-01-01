@@ -16,6 +16,7 @@ import { isOff, unlessCut, whyNot, type Asked, type Off } from '../core/cut-off.
 import type { StartTask } from '../tools/types.js';
 import { ownAnswer, type Asker } from './ask.js';
 import { cutHolds, fixOpen } from './merge-wait.js';
+import { removedHolds } from '../memory/removed.js';
 import type { Gh } from './gh.js';
 import { counts, OWN_MARK, restOf, speaker } from './pr-read.js';
 import { PROOF_HEADING } from './prove.js';
@@ -158,7 +159,7 @@ export const reviewFixes = (d: { readonly gh: Gh; readonly cwd: string; readonly
     // The yes on the ask covers this push; the jail's word still stands. A refusal is said on the task; the PR is told only that the fix is held.
     const still: Off = () => {
       if (branch === '') return 'the PR could not be read as open';
-      return cutHolds(d.store, row.id) === null ? whyNot(mayBriefy({ unattended: true }, 'push')) : BY_CUT_PHONE;
+      return removedHolds(d.store, row.id) ?? (cutHolds(d.store, row.id) === null ? whyNot(mayBriefy({ unattended: true }, 'push')) : BY_CUT_PHONE);
     };
     const pushed = await unlessCut(still, () => pushTo(d.cwd, row, { branch, still }));
     const held = pushed.ok ? null : still();

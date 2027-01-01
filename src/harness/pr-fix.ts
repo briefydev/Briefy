@@ -17,7 +17,7 @@ import { cardId, type Asker } from './ask.js';
 import { addDeclaredCheck } from './checks.js';
 import type { Gh } from './gh.js';
 import { prSnapshot, sayPr, sayPrState, SHORT } from './pr-open.js';
-import { cutHolds } from './merge-wait.js';
+import { unaskedHolds } from './merge-wait.js';
 import { failureOf, type PrAct } from './pr-decide.js';
 import { logTail, OWN_MARK, restOf, type PrSaid } from './pr-read.js';
 import { git } from './results.js';
@@ -100,7 +100,7 @@ type Word = Asked & { readonly phone: boolean };
  *  fix should be filed. */
 const wanted = async (d: PrFixDeps, pr: PrRow, fix: Fix, why: string): Promise<Word | null> => {
   const auto = d.auto(), card = cardId('pr-fix', pr.workId), by: Asked = {};
-  if (auto && cutHolds(d.store, pr.workId) === null) return { phone: ownWorkIn(() => d.store, () => undefined).fromPhone(pr.workId) };
+  if (auto && unaskedHolds(d.store, pr.workId) === null) return { phone: ownWorkIn(() => d.store, () => undefined).fromPhone(pr.workId) };
   const answer = auto ? 'leave it' : await d.asker.ask(`PR #${String(pr.number)}: ${why} — fix it?`, ['fix', 'leave it'], { id: card, taskId: pr.workId, kind: 'question', answeredOff: (off) => { by.off = off; } });
   if (answer === 'fix') return { ...by, phone: lastAnswer(d.store, card, () => true)?.phone === true };
   d.store.keepPr(pr.workId, { seen: [...pr.seen, ...fix.keys] });

@@ -9,7 +9,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { hashOf } from '../core/prefix.js';
 import { taskIn, taskRows, type PrRow } from '../memory/store.js';
-import { cutHolds, takenBack } from './merge-wait.js';
+import { takenBack, unaskedHolds } from './merge-wait.js';
 import { mayBriefy, type OwnDeps } from './own-delivery.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { git, withBranch, type Branched } from './results.js';
@@ -249,7 +249,7 @@ const tried = async (d: Call, repo: string, id: string): Promise<Result<string, 
 /** Push the work and open (or update) its PR — and where GitHub could not be reached, wait for it and make the same PR
  *  when it answers (`pr-offline.ts`). */
 export const prTask = async (asked: PrDeps, repo: string, id: string): Promise<Result<string, string>> => {
-  const d: Call = { ...asked, sent: { said: '' }, ...(asked.unattended === true ? { off: () => asked.off?.() ?? cutHolds(asked.store, id) } : {}) };
+  const d: Call = { ...asked, sent: { said: '' }, ...(asked.unattended === true ? { off: () => asked.off?.() ?? unaskedHolds(asked.store, id) } : {}) };
   let r = await tried(d, repo, id);
   if (causeIn(r)?.kind !== 'remote') return r;
   const origin = await git(repo, ['remote', 'get-url', '--push', 'origin']), host = hostUrl(origin.ok ? origin.value.trim() : '');

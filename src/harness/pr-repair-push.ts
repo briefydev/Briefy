@@ -4,7 +4,7 @@ import { taskIn, type PrRow } from '../memory/store.js';
 import { BY_CUT_PHONE } from '../memory/phone-cut.js';
 import type { PrFixDeps, PrRepair } from './pr-fix.js';
 import { mayBriefy, unattendedIf } from './own-delivery.js';
-import { cutHolds } from './merge-wait.js';
+import { cutHolds, unaskedHolds } from './merge-wait.js';
 import { unlessWhy, whyNot } from '../core/cut-off.js';
 import { prSnapshot, sayPrState, SHORT } from './pr-open.js';
 import { WATCHED } from './pr-outside.js';
@@ -88,7 +88,7 @@ const resumeFix = async (d: PrFixDeps, pr: PrRow, fix: PrRepair, sha: string): P
 /** Why a cut-off phone holds this push: on full-auto the pull request's work decides, and on every dial a repair that
  *  phone set going (`pr-fix.ts wanted`). One the user said yes to is held on full-auto alone, as part of a phone's work. */
 const cutOf = (d: PrFixDeps, pr: PrRow, fix: PrRepair): string | null => {
-  const held = d.auto() ? cutHolds(d.store, pr.workId) : null;
+  const held = d.auto() ? unaskedHolds(d.store, pr.workId) : null;
   if (held !== null || taskIn(d.store, fix.id)?.origin?.facts?.phone !== true) return held;
   return cutHolds(d.store, fix.id) === null ? null : BY_CUT_PHONE;
 };

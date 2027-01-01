@@ -7,6 +7,7 @@ import type { Store, GoalRow, TaskRow } from './store.js';
 import type { AcceptedPartRef } from '../core/completion.js';
 import { completionBasis, latestCompletion, taskAcceptedPart } from './task-completion.js';
 import { partsOrRows, type AcceptedParts } from './goal-parts.js';
+import { removedByOwner } from './removed.js';
 
 export const partWaiver = z.object({ part: z.string(), ownerEvent: z.number().int().positive() });
 type Waiver = z.infer<typeof partWaiver>;
@@ -28,12 +29,6 @@ const completed = (store: Source, row: GoalRow, part: PartTask, expected: Accept
   if (!free(task) || JSON.stringify(taskAcceptedPart(store, task)) !== JSON.stringify(expected)) return false;
   const ref = latestCompletion(store, task.id);
   return ref !== undefined && completionBasis(store, ref, task).ok;
-};
-const removedByOwner = (store: Source, task: TaskRow): boolean => {
-  const read = store.events(task.id, 1, ['task.dismissed']);
-  if (!read.ok) throw read.error;
-  const last = read.value[0];
-  return task.dismissedAt > 0 && last?.type === 'task.dismissed' && last.by === 'owner' && last.at >= task.at;
 };
 /** The part's own task, as it was accepted, dropped by the user. */
 const ownerWaived = (store: Source, part: PartTask): boolean => {

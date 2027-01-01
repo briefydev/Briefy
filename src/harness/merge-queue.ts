@@ -12,7 +12,7 @@ import type { Store } from '../memory/store.js';
 import { defaultBranch } from '../workers/daemon-git.js';
 import { pushChecked } from '../workers/landed-secrets.js';
 import { landedLine, said } from './merge-after.js';
-import { cutHolds } from './merge-wait.js';
+import { unaskedHolds } from './merge-wait.js';
 
 type Work = { readonly id: string; readonly kind: 'task' | 'goal'; readonly landed: string | null };
 
@@ -106,8 +106,8 @@ type Held = { readonly row: Work; readonly label: string; readonly branch: strin
  *  tree, the same fact a merge checked here leaves (`merge.red`). */
 const sentBack = async (deps: { readonly store: Store; readonly bus: EventBus }, w: Held): Promise<Result<string, string>> => {
   // With the runner's own words and red lines, the task goes back to work on them (`queue-out.ts`, front-door E5).
-  // Work a cut-off phone started stays done, for the user to queue again.
-  const cut = cutHolds(deps.store, w.row.id) !== null;
+  // Work a cut-off phone started, or the user took off the board, stays done, for the user to queue again.
+  const cut = unaskedHolds(deps.store, w.row.id) !== null;
   const evidence = cut ? null : await sentBackWhy({ entry: w.ref.replace(/^queue\//u, ''), sha: w.sha });
   const detail = `the merge queue sent ${w.label} back: the whole suite did not pass on ${w.onto} with it, so ${w.onto} never had it — ${evidence === null ? `it stays done; /merge ${w.row.id} queues it again${cut ? ', and scripts/gate.sh status says what failed' : ''}` : 'Briefy resumes it with the queue\'s red lines, or asks you on a card first'}`;
   // '' and never null: a patch's null leaves the column as it was.

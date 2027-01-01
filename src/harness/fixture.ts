@@ -119,6 +119,11 @@ export const keepingIn = (store: Pick<Store, 'nextSeq' | 'appendEvent'>): EventB
 export const markCutOff = (store: Pick<Store, 'nextSeq' | 'appendEvent'>, id: string): void => {
   keepingIn(store).emit({ type: 'task.alert', taskId: id, kind: 'cut-off', detail: '' });
 };
+/** `id` taken off the board, as `crew.ts leaveCrew` writes it: by the user where `owner`, by a sweep of Briefy's else. */
+export const markRemoved = (store: Pick<Store, 'nextSeq' | 'appendEvent' | 'updateTask'>, id: string, by: 'owner' | 'sweep' = 'owner'): void => {
+  store.updateTask(id, { dismissedAt: Date.now() });
+  keepingIn(store).emit({ type: 'task.dismissed', taskId: id, ...(by === 'owner' ? { by } : {}) });
+};
 /** A command line kept in `store`: the user's at a composer where `typed`, a phone's else. */
 export const keptLine = (store: Pick<Store, 'nextSeq' | 'appendEvent'>, input: string, who: 'typed' | 'phone'): void => {
   keepingIn(store).emit({ type: 'turn.started', turnId: `line-${input}`, kind: 'command', input, ...(who === 'typed' ? { typed: 'window' } : { from: 'your phone' }) });
