@@ -2,7 +2,9 @@
 // what a path really is, a writable root resolved beside itself, a link left where a root was.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmSync, type Stats } from 'node:fs';
 import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
+import { paths } from '../core/paths.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { givenAt } from './place-answers.js';
 
@@ -198,3 +200,15 @@ export const foldersAbove = (path: string): readonly string[] => { const up = di
  *  lead there (`/dev/fd`, `/dev/stdin` and the like). The rest of `/proc` is the machine's, not a process's. */
 const OWN_PROCESS = /^\/(?:proc\/(?:\d+|self|thread-self)|dev\/(?:fd|stdin|stdout|stderr))(?:\/|$)/u;
 export const ownProcess = (path: string): boolean => OWN_PROCESS.test(resolve(path));
+
+/** **The person's scratch past the project**: the package managers' own download caches, beside the system temp folders
+ *  every jail writes (`jail.ts scratchDirs`). Written by a line the dial lets write the project, with no snapshot: what is
+ *  there is a cache, rebuilt by the tool that keeps it. Only these: never a cache folder whole, a tool's installs
+ *  (pipx, uv's tools and Pythons), a virtualenv home — a venv belongs in the project or in temp — a build
+ *  cache, a browser's or the system's. Never a cache that holds Briefy's own home. Only those that are there: bubblewrap
+ *  opens the folder above a missing one. */
+const CACHES: readonly string[] = ['Library/Caches/pip', 'Library/Caches/pypoetry/Cache', 'Library/Caches/Yarn', 'Library/Caches/pnpm', '.cache/pip', '.cache/uv', '.npm/_cacache', '.bun/install/cache', '.cargo/registry/cache', '.cargo/registry/index', 'go/pkg/mod/cache/download'];
+export const toolCaches = (home: string = homedir()): readonly string[] => {
+  const briefy = real(paths.home);
+  return existing(CACHES.map((c) => join(home, c))).filter((c) => !`${briefy}${sep}`.startsWith(`${real(c)}${sep}`));
+};
