@@ -20,9 +20,8 @@ import type { Rect, Rects } from './layout.js';
  *
  *  The dot's colour is the news, and so is the word in the message: a refusal wears `✕` whatever your
  *  terminal can show (`dialog.ts toastRows`). **Each toast keeps its own clock**: two things a second apart are two
- *  rows, the first goes when its own `UI.toastMs` is up and the second stays, and the stack never grows past three —
- *  a wall of them is a log, not feedback. */
-const TOAST_MAX = 3;
+ *  rows, the first goes when its own `UI.toastMs` is up and the second stays, and the stack never grows past three
+ *  (`dock-above.ts fittedStack`), the rest counted. */
 const BORDER = 1;
 const BORDERS = BORDER + BORDER;
 
@@ -47,7 +46,7 @@ export const toastsOf = (f: FrameInput): readonly Toast[] => {
   const standing = f.extra.outcomes.filter((out) => f.live.now - out.at < UI.toastMs && (out.card === undefined || out.card !== up));
   // Each one standing says when it goes (`living.ts clockDue`): an idle frame is kept only until then (S167).
   for (const out of standing) clockDue(out.at + UI.toastMs);
-  return [...awayOf(f), ...counted(standing).slice(-TOAST_MAX).map((out) => ({ ...toastOf(out), ...besideOf(out) }))];
+  return [...awayOf(f), ...counted(standing).map((out) => ({ ...toastOf(out), ...besideOf(out) }))];
 };
 
 /** What the room whose keys you hold did while you were away (rooms task row 6): its three lines, above the composer

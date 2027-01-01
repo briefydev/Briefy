@@ -156,6 +156,10 @@ role model pickers and repositories alongside commands, tasks and files. Browse 
 keys or mouse wheel, or type to narrow it. <kbd>Enter</kbd>, <kbd>Tab</kbd> or a click takes an action; command
 and file entries keep their usual completion behavior. A search with no results says **No matches**.
 
+**Folds and notices.** <kbd>Ctrl</kbd>+<kbd>O</kbd> opens every fold in the chat and on the panes, and shuts them again. A notice in
+the corner stands whole or not at all: where more wait than the corner has room for, it says how many, and points to the
+chat when they are all said there too.
+
 The right of the bottom bar says the model, how full its context is, what was billed in the last 24 hours against your
 daily ceiling, and the fullest limit of the plan it runs on, with the time it resets once three quarters is used. A
 narrow window shows fewer of them. Click any of them to open the usage card. It is about the model you are on and

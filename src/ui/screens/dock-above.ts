@@ -1,7 +1,7 @@
 // The menu takes rows above the composer. Notices float over content in their corner, without taking rows.
 // Both reuse the dialog grammar; the existing outcomes clock owns when notices disappear.
 import { c, widthOf, type Cell } from '../paint/model.js';
-import { clipWhole } from '../paint/lay.js';
+import { clipWhole, clipWords } from '../paint/lay.js';
 import { toastRows, type Toast } from './dialog.js';
 import type { Modal, View } from './cockpit.js';
 import { cardWords, faultCard } from './fault-card.js';
@@ -26,13 +26,49 @@ export const aboveOf = (v: Pick<View, 'modals' | 'toasts'>): Above => {
 /** Only the menu participates in layout. Notice rows are drawn by `drawToasts`, after the surface. */
 export const aboveRows = (a: Above): readonly (readonly Cell[])[] => a.menu?.cells ?? [];
 
-/** The existing notice grammar, without a separator: a rule made a fleeting line look like another pane. */
-export const toastStack = (toasts: readonly Toast[], room: number): readonly (readonly Cell[])[] => {
-  const quiet = toasts.filter((t) => t.note !== 'fail');
-  return [
-    ...quiet.flatMap((t) => toastRows(t, room)),
-    ...toasts.filter((t) => t.note === 'fail').flatMap((t) => faultCard(t.text, room, { corner: true, fault: t.fault, ...(t.times === undefined ? {} : { times: t.times }) })),
-  ];
+type Stacked = { readonly toast: Toast; readonly rows: readonly (readonly Cell[])[] };
+/** Each toast's rows in the order the corner stacks them, quiet ones over failures, in the existing notice grammar without
+ *  a separator: a rule made a fleeting line look like another pane. */
+const stacked = (toasts: readonly Toast[], room: number): readonly Stacked[] => [
+  ...toasts.filter((t) => t.note !== 'fail').map((toast) => ({ toast, rows: toastRows(toast, room) })),
+  ...toasts.filter((t) => t.note === 'fail').map((toast) => ({ toast, rows: faultCard(toast.text, room, { corner: true, fault: toast.fault, ...(toast.times === undefined ? {} : { times: toast.times }) }) })),
+];
+
+/** **Never more than three**: a wall of toasts is a log, not feedback. */
+const TOAST_MAX = 3;
+const tall = (kept: readonly Stacked[]): number => kept.reduce((n, s) => n + s.rows.length, 0);
+
+/** What waits, counted, naming the chat where each of them is also said there (`engine/say.ts`: all but a key's hint). */
+const moreOf = (waiting: readonly Stacked[]): string =>
+  waiting.length === 0 ? '' : `+${String(waiting.length)} more${waiting.every((s) => s.toast.note !== 'hint') ? ' · in the chat' : ''}`;
+
+/** Cut where it must be, and never to nothing: not even the first word fitting, it is cut inside it, with its `…`. */
+const clipped = (text: string, room: number): string => clipWhole(text, room) || clipWords(text, room);
+
+/** A notice on one line: a failure's words after its ✕ in the failure's ink (`fault-card.ts cardWords`); any other as the
+ *  status bar says it, all of it or its maker's fewer words. */
+const lineOf = (t: Toast, room: number): readonly Cell[] => {
+  if (t.note === 'fail') return [c('fail', clipped(cardWords(t.text, t.fault), room))];
+  const forms = quietForms(t);
+  return [c('t3', forms.find((said) => widthOf(said) <= room) ?? clipped(forms.at(-1) ?? '', room))];
+};
+
+/** **Whole toasts**, kept from the foot of the stack up (failures stand under the quiet ones), at most `TOAST_MAX` and no
+ *  taller than the corner, those that wait counted on a row above. **The foot always stands**, the newest failure or
+ *  else the newest notice: too tall for the corner whole, it is said on its one line, the count above it or, in a
+ *  corner of one row, beside it where it fits. */
+export const fittedStack = (toasts: readonly Toast[], room: number, rows: number): readonly (readonly Cell[])[] => {
+  const all = stacked(toasts, room);
+  const foot = all.at(-1);
+  if (foot === undefined || rows <= 0) return [];
+  const from = all.findIndex((_, i) => i >= all.length - TOAST_MAX && tall(all.slice(i)) + (i > 0 ? 1 : 0) <= rows);
+  const more = moreOf(all.slice(0, from < 0 ? -1 : from));
+  if (from >= 0) return [...(more === '' ? [] : [[c('t4', more)]]), ...all.slice(from).flatMap((s) => s.rows)];
+  const line = lineOf(foot.toast, room);
+  if (more === '') return [line];
+  if (rows > 1) return [[c('t4', more)], line];
+  const beside = ` · ${more}`;
+  return widthOf(line.map((cell) => cell.text).join('')) + widthOf(beside) <= room ? [[...line, c('t4', beside)]] : [line];
 };
 
 const CORNER_COLS = 64;
@@ -47,7 +83,7 @@ const clearCorner = (corner: Rect, blocked: readonly Rect[]): Rect => blocked.re
 export const drawToasts = (canvas: Canvas, toasts: readonly Toast[], given: Rect & { readonly quiet?: boolean }, blocked: readonly Rect[] = []): void => {
   const corner = clearCorner(given, blocked);
   if (corner.w <= 0 || corner.h <= 0 || toasts.length === 0) return;
-  const rows = (given.quiet === true ? quietToasts(toasts, corner.w) : toastStack(toasts, Math.min(CORNER_COLS, corner.w))).slice(-corner.h);
+  const rows = given.quiet === true ? quietToasts(toasts, corner.w).slice(-corner.h) : fittedStack(toasts, Math.min(CORNER_COLS, corner.w), corner.h);
   const w = Math.max(0, ...rows.map((r) => r.reduce((n, cell) => n + widthOf(cell.text), 0)));
   const at = { x: corner.x + corner.w - w, y: corner.y + corner.h - rows.length, w, h: rows.length };
   wipe(canvas, at, groundOf(given.quiet === true || toasts.every((t) => t.note === 'hint') ? 'sidebarBg' : 'panelBg'));
