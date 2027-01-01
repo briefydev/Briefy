@@ -136,7 +136,7 @@ const unopened = (whole: Store, shared: EventBus, repo: string): Project => {
   };
   const goals = createOwnerPause({
     store, bus, rowsOf, rowOf: (id) => goalIn(store, id) ?? null, asked: new Set(), carryOn: () => undefined,
-    tasks: { pause, hold: () => false, resume: () => Promise.resolve(err('its project is not open')) },
+    tasks: { pause, hold: () => false, resume: () => Promise.resolve(err('its project is not open')), resumeNow: () => err('its project is not open') },
   });
   return { repo, store, bus, tasks: { pause: (id) => (isGoalId(id) ? goals.pause(id) : pause(id)) }, front: ownWorkIn(() => store, () => undefined) };
 };

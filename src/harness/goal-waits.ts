@@ -11,7 +11,7 @@ import { isFrom } from '../memory/work-origin.js';
 import { GOAL_FILES, goalFilesOf } from '../workers/scratch.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { unstamped } from './diff-base.js';
-import { waiting, type TaskRunnerOptions } from './legs.js';
+import { waiting } from './legs.js';
 import type { TaskRunner } from './tasks.js';
 import { moveTask, rowSaved, type TaskMoves } from './task-row.js';
 import { settledCarry } from './retry-limits.js';
@@ -92,24 +92,27 @@ export const goalStarts = (row: Pick<TaskRow, 'reviewOf'>): boolean => row.revie
 /** A goal's task paused before it ever ran: no branch of its own to resume on. */
 export const neverRan = (row: TaskRow): row is TaskRow & { readonly goalId: string } => row.goalId !== null && (row.branch ?? '') === '' && (row.state === 'paused' || (row.state === 'queued' && row.workerId === null));
 
-/** A task that never ran, queued again by its `/resume`: the pause is said nowhere on its row any more. */
-export const queuedAgain = (o: TaskMoves & { readonly bus: EventBus }, taskId: string, cleared?: number): void => {
-  if (queuedByClear(taskIn(o.store, taskId), cleared)) return;
-  rowSaved(o.bus, taskId, moveTask(o, taskId, { state: 'queued', fromStates: ['queued', 'paused'], lastAction: '', summary: '' }, { type: 'task.resumed' }));
+/** A task that never ran, queued again by its `/resume`: the pause is said nowhere on its row any more. The refusal
+ *  where the row refused the move: the user's hold, or a write that failed. */
+export const queuedAgain = (o: TaskMoves & { readonly bus: EventBus }, taskId: string, cleared?: number): Result<void, string> => {
+  if (queuedByClear(taskIn(o.store, taskId), cleared)) return ok(undefined);
+  const saved = moveTask(o, taskId, { state: 'queued', fromStates: ['queued', 'paused'], lastAction: '', summary: '' }, { type: 'task.resumed' });
+  return rowSaved(o.bus, taskId, saved) ? ok(undefined) : err(saved.error.message);
 };
 
 /** `/resume` of a goal's task paused before it ever ran: queued again, and `relaunch` hands it to its goal, which starts
  *  it from the goal branch once its predecessors have landed, never off HEAD without their reports. Null for any other
  *  task: no goal, one its goal does not start (`goalStarts`), not paused, or with a branch to resume on. */
-export const backToGoal = (o: { readonly store: Pick<Store, 'goal' | 'tasks' | 'task' | 'writeRowEvent'>; readonly bus: EventBus }, taskId: string, relaunch: (goalId: string) => void, cleared?: number): string | null => {
+export const backToGoal = (o: { readonly store: Pick<Store, 'goal' | 'tasks' | 'task' | 'writeRowEvent'>; readonly bus: EventBus }, taskId: string, relaunch: (goalId: string) => void, cleared?: number): Result<string, string> | null => {
   const row = taskIn(o.store, taskId);
   if (row === undefined || !neverRan(row) || !goalStarts(row)) return null;
   // One of a dropped goal stays where it stands, and says why (`goalShut`).
-  const shut = shutFor(o.store, row.goalId);
-  if (shut !== null) return notResumed(taskId, shut);
-  queuedAgain(o, taskId, cleared);
+  const open = resumableRow(o, taskId, row);
+  if (!open.ok) return open;
+  const queued = queuedAgain(o, taskId, cleared);
+  if (!queued.ok) return err(notResumed(taskId, queued.error));
   relaunch(row.goalId);
-  return `task #${taskId} is back in goal ${row.goalId}: it starts when the tasks it builds on have landed`;
+  return ok(`task #${taskId} is back in goal ${row.goalId}: it starts when the tasks it builds on have landed`);
 };
 
 /** The commit a run was asked to start from, kept on its row before it queues, so a later daemon cuts it from there and
@@ -152,7 +155,7 @@ export const shutFor = (store: Pick<Store, 'goal'>, goalId: string | null | unde
 export const notResumed = (taskId: string, shut: string): string => `task #${taskId} is not resumed: ${shut}`;
 
 /** **The row a resume may start, if any** (Dependable, part 15): none for no task, and none of a dropped goal (`goalShut`). */
-export const resumableRow = (o: Pick<TaskRunnerOptions, 'store'>, taskId: string, row: TaskRow | undefined): Result<TaskRow, string> => {
+export const resumableRow = (o: { readonly store: Pick<Store, 'goal'> }, taskId: string, row: TaskRow | undefined): Result<TaskRow, string> => {
   if (row === undefined) return err(`no task #${taskId}`);
   const shut = shutFor(o.store, row.goalId);
   if (shut !== null) return err(notResumed(taskId, shut));
@@ -162,10 +165,10 @@ export const resumableRow = (o: Pick<TaskRunnerOptions, 'store'>, taskId: string
 /** A `/resume` taken: a goal's task that never ran goes back to its goal (`backToGoal`), a review or its fix to the
  *  review loop that filed it (`refile`); any other resumes from its last checkpoint with what was settled since it
  *  stopped (`retry-limits.ts settledCarry`), read beside its row's summary. `from` says which it took; `clearedAt`, the stop generation it cleared. */
-export const resumeOn = (o: { readonly runner: Pick<TaskRunner, 'resume' | 'resumable'>; readonly relaunch: ((taskId: string, cleared?: number) => string | null) | undefined; readonly refile?: (taskId: string, cleared?: number) => string | null }, taskId: string, settled: string, clearedAt?: number): { readonly said: string; readonly from: 'checkpoint' | 'elsewhere' } => {
+export const resumeOn = (o: { readonly runner: Pick<TaskRunner, 'resume' | 'resumable'>; readonly relaunch: ((taskId: string, cleared?: number) => Result<string, string> | null) | undefined; readonly refile?: (taskId: string, cleared?: number) => Result<string, string> | null }, taskId: string, settled: string, clearedAt?: number): Result<{ readonly said: string; readonly from: 'checkpoint' | 'elsewhere' }, string> => {
   const back = o.relaunch?.(taskId, clearedAt) ?? o.refile?.(taskId, clearedAt) ?? null;
-  if (back !== null) return { said: back, from: 'elsewhere' };
+  if (back !== null) return back.ok ? ok({ said: back.value, from: 'elsewhere' }) : back;
   const row = o.runner.resumable(taskId);
   void o.runner.resume(taskId, settledCarry(settled, row.ok ? row.value.summary : '').carry, undefined, clearedAt);
-  return { said: `task #${taskId} resumes from its last checkpoint${settled.trim() === '' ? '' : `, told: ${settled.trim()}`}`, from: 'checkpoint' };
+  return ok({ said: `task #${taskId} resumes from its last checkpoint${settled.trim() === '' ? '' : `, told: ${settled.trim()}`}`, from: 'checkpoint' });
 };

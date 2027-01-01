@@ -29,8 +29,8 @@ const DAEMON_ONLY: Readonly<Record<string, readonly string[]>> = {
 /** Commands with a task slot that this test does not run, and why: each answer turns on more than the row's state. */
 const NOT_RUN: Readonly<Record<string, string>> = {
   '/pin': 'it first looks up the name in the chat model list (`role-command.ts namedNow`), before it reads the state',
-  '/switch': 'the typed door returns a refusal as a plain line (`switch-door.ts switchSaid`), and the switch needs a live worker in every state',
-  '/diff': 'the typed door returns a refusal as a plain line (`front-commands.ts asDiff`)',
+  '/switch': 'it first looks up the target among the CLIs offered for the task (`switch-door.ts targetsOf`), and the switch needs a live worker in every state',
+  '/diff': 'it reads the branch in git against its base (`branch-diff.ts diffOf`), which no row filed here has',
   '/merge': 'it needs the branch in git, and one still running after `TAKEN_MS` is answered as taken (`front-actions.ts`)',
   '/pr': 'opening a pull request publishes: it asks a card and the network (`pr-open.ts prTask`)',
 };

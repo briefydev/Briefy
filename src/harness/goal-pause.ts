@@ -42,12 +42,19 @@ export type OwnerPauseOptions = {
   readonly rowsOf: (goalId: string) => readonly TaskRow[];
   /** The goal runner's "asked once" set: a goal you paused leaves it, so no start of its tasks reads as a resume. */
   readonly asked: Set<string>;
-  readonly tasks: Pick<TaskControls, 'pause' | 'resume' | 'hold'>;
+  readonly tasks: Pick<TaskControls, 'pause' | 'resume' | 'resumeNow' | 'hold'>;
   /** The goal carried on: its next step. */
   readonly carryOn: (goalId: string) => void;
 };
 
 /** A goal over: nothing of it is left to pause or to stop. */
+
+/** The tasks a goal's resume found stopped by its pause: asked, resumed, the refusals, and those the user holds. */
+type Stopped = { readonly asked: number; readonly going: number; readonly refused: readonly string[]; readonly kept: readonly string[] };
+/** How the goal goes on, by what its resume really resumed: none resumed never reads as carrying on. */
+const carriesOn = (s: Stopped): string =>
+  s.asked > 0 && s.going === 0 ? `is running again, but none of the ${String(s.asked)} paused with it resumed;`
+    : `carries on: ${s.going === s.asked ? String(s.going) : `${String(s.going)} of ${String(s.asked)}`} paused with it resume,`;
 
 /** What a task its goal's pause stopped says it was paused with. */
 const withGoal = (goalId: string): string => `${WITH_GOAL} ${goalId}`;
@@ -88,7 +95,9 @@ const pausable = (goal: Pick<GoalRow, 'state' | 'heldBy' | 'line'>, goalId: stri
 export const createOwnerPause = (o: OwnerPauseOptions): OwnerPause => {
   const paused = (goalId: string): boolean => { const goal = o.rowOf(goalId); return goal !== null && pausedGoal(goal); };
   const stoppedByGoal = (row: TaskRow, goalId: string): boolean => row.state === 'paused' && row.summary === pausedOutcome(withGoal(goalId));
-  const resumeStopped = (goalId: string, rows: readonly TaskRow[]): { readonly going: number; readonly kept: readonly string[] } => { const read = rows.filter((r) => !TERMINAL.has(r.state)).map((r) => ({ row: r, held: heldByUser(o.store, r.id) })), going = read.filter((r) => r.held === null && stoppedByGoal(r.row, goalId)); for (const r of going) void o.tasks.resume(r.row.id, undefined, 'briefy'); return { going: going.length, kept: read.flatMap((r) => (r.held === null ? [] : [heldSaid(r.held, r.row.id)])) }; };
+  /** The tasks the goal's pause stopped, resumed now: how many it asked, which resumed, and each refusal in its words. */
+  const resumeStopped = (goalId: string, rows: readonly TaskRow[]): Stopped => { const read = rows.filter((r) => !TERMINAL.has(r.state)).map((r) => ({ row: r, held: heldByUser(o.store, r.id) })), asked = read.filter((r) => r.held === null && stoppedByGoal(r.row, goalId)).map((r) => o.tasks.resumeNow(r.row.id, undefined, 'briefy'));
+    return { asked: asked.length, going: asked.filter((r) => r.ok).length, refused: asked.flatMap((r) => (r.ok ? [] : [r.error])), kept: read.flatMap((r) => (r.held === null ? [] : [heldSaid(r.held, r.row.id)])) }; };
   return {
     pause: (goalId, by = 'user') => {
       const line = ownerPaused(goalId, by);
@@ -118,15 +127,17 @@ export const createOwnerPause = (o: OwnerPauseOptions): OwnerPause => {
       o.bus.emit({ type: 'goal.resumed', goalId });
       const rows = o.rowsOf(goalId);
       for (const row of rows) if (row.state === 'queued') o.tasks.hold(row.id, '');
-      const { going, kept } = resumeStopped(goalId, rows);
+      const stopped = resumeStopped(goalId, rows);
       o.carryOn(goalId);
-      return ok(`${workNamed(goalId, goal.line)} carries on: ${String(going)} paused with it resume, its queued tasks wait for a slot again${kept.map((said) => ` · ${said}`).join('')}`);
+      return ok(`${workNamed(goalId, goal.line)} ${carriesOn(stopped)} its queued tasks wait for a slot again${[...stopped.refused, ...stopped.kept].map((said) => ` · ${said}`).join('')}`);
     },
     landed: (goalId, taskId) => {
       if (paused(goalId)) return false;
       const row = o.rowsOf(goalId).find((r) => r.id === taskId);
       if (row === undefined || !stoppedByGoal(row, goalId)) return false;
-      void o.tasks.resume(taskId, undefined, 'briefy');
+      // Nobody reads this answer: a refusal goes on the task's row, the row a paused goal task is read from.
+      const resumed = o.tasks.resumeNow(taskId, undefined, 'briefy');
+      if (!resumed.ok) rowSaved(o.bus, taskId, err(new Error(resumed.error)), `not resumed with ${goalId}`);
       return true;
     },
     // Paused by you is the answer whether or not the task's own pause was taken: never "resumed by you at task #N".

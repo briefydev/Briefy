@@ -328,7 +328,8 @@ it.each([true, false])('pauses a phone’s task that waits behind the user’s i
     // The phone's pause is the user's: their `/resume` lifts it at its admission (`task-stop.ts resumeAuthority`), then goes back to the goal.
     expect(taskIn(g.h.store, g.theirs)?.heldBy).toBe('user');
     expect(g.h.store.updateTask(g.theirs, { heldBy: '' }).ok).toBe(true);
-    expect(g.s.goals.relaunch(g.theirs)).toContain(`is back in goal ${g.goal}`);
+    const back = g.s.goals.relaunch(g.theirs);
+    expect(back?.ok === true && back.value).toContain(`is back in goal ${g.goal}`);
     await g.idle();
     expect(g.started()).toEqual([g.own, g.theirs]);
   }

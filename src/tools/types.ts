@@ -111,6 +111,9 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** `settled`: what holds now, said to the worker as it goes on (plan step 3: a brief Briefy got wrong, put right).
    *  `by: 'briefy'` when Briefy wrote those words, as for `tell`: only the person's own ride above the brief (S97). */
   readonly resume: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: OwnerResume) => Promise<Result<string, string>>;
+  /** A task's resume as far as it is decided now, with no read of what moved since: the answer, or the refusal, with
+   *  nothing kept or cleared for a refused one. `from`: whether it resumes from its checkpoint or goes back elsewhere. */
+  readonly resumeNow: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: OwnerResume) => Result<{ readonly said: string; readonly from: 'checkpoint' | 'elsewhere' }, string>;
   /** The user's stop or pause a resume with this authority would be refused for, as a card asks about it; null where it
    *  may go on, cannot start (the resume's words say why: a card never asks for a yes nothing can follow), or is refused
    *  for something no card lifts. It only reads, so a notice the resume writes is written once. Every caller of
