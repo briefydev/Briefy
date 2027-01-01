@@ -6,7 +6,7 @@ import { ownShare, ownShareEver } from '../core/own-calls.js';
 import { fleetLine, limitLines } from '../core/limits.js';
 import { PROFILES } from './modes.js';
 import { dialSaid } from './shadow.js';
-import { humanTokens } from './front-format.js';
+import { humanTokens } from '../core/front-format.js';
 import { goalRows, type TaskRow, type UsageRow } from '../memory/store.js';
 import { endpointsNow } from '../providers/auth.js';
 import { keysFromSaid, paidByKey, type CliLogin } from '../providers/keys.js';

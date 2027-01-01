@@ -11,7 +11,7 @@ import { SDK_RETRIES } from '../providers/fetch-observation.js';
 import { cachedInputRatio, outputRoom } from '../providers/models.js';
 import { dayStart, dayTokens, keyLine, spentOf, type KeyLine } from './spend.js';
 import { billedAKey, claimOnAKey, unpricedOnKey } from './key-spend.js';
-import { humanTokens } from './front-format.js';
+import { humanTokens } from '../core/front-format.js';
 
 /** `proof: 'ledger'`: the route's own process books its usage, so the claim is settled by the leg's rows, not by
  *  invocations Briefy observed (`worker-invocation.ts workerDispatch`). Absent: invocations, as before. `call`: not a new leg but one call of a

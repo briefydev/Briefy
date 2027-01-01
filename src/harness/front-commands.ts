@@ -33,7 +33,7 @@ import { mergeTask } from './results.js'; import { reportSaid, taskWhy } from '.
 import { dropTask } from './drop-work.js';
 import { removeRow } from './crew.js';
 import { diffOf } from './branch-diff.js';
-import { traceMarkdown } from './front-format.js';
+import { traceMarkdown } from '../core/front-format.js';
 import { REPO_COMMANDS } from './repo-commands.js';
 import { budgetSaid, modelRowsText, modelsText, modeText, statusText } from './front-self.js';
 import { switchSaid } from './switch-door.js';
