@@ -883,11 +883,14 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     const chat = await given([['add split', true]]), { b, ids: [id = ''], over, stop } = chat;
     calls = (words) => (words.includes('the work you handed out has ended') ? { name: 'delegate', input: { task: 'trim the rows', mode: 'implement' } } : null);
     await over(id);
-    const rows = b.store.tasks(), ref = rows.ok ? rows.value[1]?.origin?.ref : undefined;
+    const rows = b.store.tasks(), ref = rows.ok ? rows.value[1]?.origin?.ref : undefined, filed = rows.ok ? rows.value[1]?.id : undefined;
     await handlersFor(b).handlers.get('turn.run')?.({ input: 'add join', ref }, undefined, () => Promise.resolve('program'));
     vi.spyOn(b.tasks, 'kill').mockReturnValue(ok('stopped'));
     const { told } = await undone(chat);
-    expect(told.map((text) => [text.includes('take back a line not known to be the user’s own: #'), text.includes('add join')])).toEqual([[true, false], [true, false]]);
+    // On the no, the confirm's promise by the task's number; on the yes, what came of it by its number; its words in neither.
+    const said = 'take back a line not known to be the user’s own';
+    expect(told).toEqual([expect.stringContaining(`nothing was undone, the answer was no: ${said}: #${String(filed)} stops`), expect.stringContaining(`undone: ${said} · #${String(filed)} stopped`)]);
+    expect([filed === undefined, told.map((text) => text.includes('add join'))]).toEqual([false, [false, false]]);
     await stop();
   });
 

@@ -1161,8 +1161,9 @@ describe('^Z on a line you sent', () => {
   // `kill` refuses for more than an ended task: a refusal on a task its row says still runs is said in its own words.
   it('stops what it can, names a task still running with why, and keeps the line and what it made for ^Z to try again', async () => {
     const refused = new Set<string>(), { b, undo, kills } = await lineFiled(yes, { refused: (id) => refused.has(id) });
-    // A row of its own, not finished: its stop refused, it still runs.
-    const row = b.store.addTask('add a README', 'implement'), running = row.ok ? row.value : '';
+    // #1 and the task still running each have a row of their own, not finished; only the second one's stop is refused.
+    const first = b.store.addTask('add a README', 'implement'), row = b.store.addTask('add a README', 'implement'), running = row.ok ? row.value : '';
+    expect([first, running]).toEqual([ok('1'), '2']);
     refused.add(running);
     b.bus.emit({ type: 'task.created', taskId: running, brief: 'add a README', compiled: null, line });
     const folder = await tempRepo();
