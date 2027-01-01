@@ -1015,6 +1015,7 @@ describe('an attachment nobody uses', () => {
   it('is not held by a released folder that is gone, tries no boot for it, and wakes it once it is back', async () => {
     await letGo(async (i, overdue) => {
       const boot = vi.spyOn(bootDeps, 'attachRepo'), said = vi.spyOn(logDeps, 'log'), away = `${i.other}-away`;
+      onTestFinished(() => { boot.mockRestore(); said.mockRestore(); });
       renameSync(i.other, away);
       await scheduling([overdue]);
       expect(await i.stood.repos.scheduled(1000)).toBe(0);
@@ -1043,7 +1044,8 @@ describe('an attachment nobody uses', () => {
       await releasedNear(i, async (near) => {
         // Nothing due within the wait, so its clock lets it go; tonight's line is within the wider ask.
         await scheduling([{ folder: near, when: halfADayOff(), line: 'the nightly line', last: Date.now() }]);
-        vi.spyOn(repoDeps, 'goneFromDisk').mockImplementation(() => look.promise);
+        const held = vi.spyOn(repoDeps, 'goneFromDisk').mockImplementation(() => look.promise);
+        onTestFinished(() => { held.mockRestore(); });
         asked = i.stood.repos.scheduled(HALF_DAY_MS * 2);
       });
       look.resolve(false);
