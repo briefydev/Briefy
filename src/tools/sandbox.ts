@@ -18,7 +18,7 @@ import { paths, toolHome } from '../core/paths.js';
 import { repoRoot } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { realOf, within } from '../harness/git-programs.js';
-import { toolCaches } from '../harness/typed-reach.js';
+import { toolCaches } from '../workers/jail-paths.js';
 import { cachesLate, readyCacheLogins } from '../workers/cache-logins.js';
 import { isCodeHost, unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';

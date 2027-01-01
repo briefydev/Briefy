@@ -33,7 +33,7 @@ import { NO_CLIENT } from '../harness/ask.js';
 import { chatCaches, chatSandbox, STORE_SHUT } from './sandbox.js';
 import { REPOS_CLOSED } from '../core/submodules.js';
 import * as downloads from '../workers/cache-logins.js';
-import { toolCaches } from '../harness/typed-reach.js';
+import { toolCaches } from '../workers/jail-paths.js';
 import { chatPictures } from '../workers/scratch.js';
 import { workerWritesFor } from '../workers/worker-places.js';
 
