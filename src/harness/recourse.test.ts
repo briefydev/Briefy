@@ -13,6 +13,8 @@ import { pausedOutcome } from './legs.js';
 import { err, ok } from '../core/result.js';
 import { OWNER_ACCEPTED } from '../core/words.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';
+import { REVIEW } from '../core/budgets.js';
+import { CUT_BEFORE } from '../core/fit.js';
 
 const REPORT: Report = { kind: 'report', summary: 'done: the sum test passes', changes: [{ path: 'sum.mjs', kind: 'modified', note: '' }], decisions: ['kept node:test'], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] };
 
@@ -99,6 +101,19 @@ describe('what the judge’s word does to the task', () => {
     const { judge } = judgeSaying({ recourse: { kind: 'kill', why: 'not getting there' } });
     const next = await afterRefusal({ ...h, judge }, TASK, { v: refusedBy('FAIL sum'), report: REPORT }, fresh());
     expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe('verifier: test failed — not getting there — it said last: FAIL sum');
+  });
+
+  // Never cut silently: a first line past the budget says so in the ending, and where it is whole.
+  it('kill: a long last line is cut in the ending with the cut said, and /report named for the rest', async () => {
+    const h = bootHarness(), long = `FAIL ${'x'.repeat(REVIEW.claimChars)}`;
+    const { judge } = judgeSaying({ recourse: { kind: 'kill', why: 'not getting there' } });
+    const next = await afterRefusal({ ...h, judge }, TASK, { v: refusedBy(long), report: REPORT }, fresh());
+    const mark = `… [${String(REVIEW.claimChars)} of ${String(long.length)} characters shown; /report 1 has the whole line]`;
+    expect('outcome' in next && !next.outcome.ok && next.outcome.error).toBe(`verifier: test failed — not getting there — it said last: ${long.slice(0, REVIEW.claimChars)}${mark}`);
+    // A line the verdict kept from its end is not whole in /report either, so the words do not promise it.
+    const kept = `${CUT_BEFORE}${'y'.repeat(REVIEW.claimChars)}`;
+    const cut = await afterRefusal({ ...h, judge }, TASK, { v: refusedBy(kept), report: REPORT }, fresh());
+    expect('outcome' in cut && !cut.outcome.ok && cut.outcome.error).toBe(`verifier: test failed — not getting there — it said last: ${kept.slice(0, REVIEW.claimChars)}… [${String(REVIEW.claimChars)} of ${String(kept.length)} characters shown; /report 1 has what was kept of it]`);
   });
 });
 

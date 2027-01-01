@@ -3,6 +3,7 @@
 // uncommitted, or a check the contract names is red. What the report says of itself is a warning, never a failed round.
 import type { Stood } from '../workers/check-packages.js';
 import { KILL } from '../core/budgets.js';
+import { CUT_BEFORE } from '../core/fit.js';
 import { noneRed } from '../core/completion.js';
 import type { Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
@@ -74,13 +75,13 @@ const notRun = (e: Error): string => `did not run: ${e instanceof NotLaunched ? 
 
 /** The last `EVIDENCE_CHARS` of what a check printed, in whole lines **measured with their numbers masked**: a cut inside a
  *  duration, or one a longer duration moved, keyed two rounds of one failure as two (`arbiter.ts failureKey`), and the same
- *  check ran a third time. The last line, when it alone is over the budget, is cut to it. */
+ *  check ran a third time. The last line, when it alone is over the budget, is cut to it and opens with the cut's mark. */
 const tail = (text: string): string => {
   const lines = text.trim().split('\n');
   let from = lines.length - 1;
   const last = lines[from] ?? '';
   let size = numbersMasked(last).length;
-  if (size > EVIDENCE_CHARS) return last.slice(-EVIDENCE_CHARS);
+  if (size > EVIDENCE_CHARS) return `${CUT_BEFORE}${last.slice(1 - EVIDENCE_CHARS).replace(/^[\uDC00-\uDFFF]/u, '')}`;
   while (from > 0) {
     size += numbersMasked(lines[from - 1] ?? '').length + 1;
     if (size > EVIDENCE_CHARS) break;

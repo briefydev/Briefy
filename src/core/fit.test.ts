@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cutAt, firstOf, fit, fitted, packed, pageOf, partsOf, shownOf } from './fit.js';
+import { cutAt, firstOf, fit, fitted, lineFitted, packed, pageOf, partsOf, shownOf } from './fit.js';
 
 const FAMILY = '👨‍👩‍👧‍👦';
 
@@ -40,6 +40,12 @@ describe('a text longer than its reader has room for', () => {
     expect(mark?.slice(1).map(Number)).toEqual([143, text.length, 143]);
     expect(said.startsWith(text.slice(0, 142))).toBe(true);
     expect(shownOf({ shown: 5, total: 12, unit: 'comments', more: 'more from from 5' })).toBe('[5 of 12 comments shown; more from from 5]');
+  });
+
+  // A task's ending is one line: the mark goes on it, never on a line of its own.
+  it('keeps one line whole where it fits, else cuts it and says so on the same line', () => {
+    expect(lineFitted('FAIL sum', 20, 'never said')).toBe('FAIL sum');
+    expect(lineFitted('abcdefghij', 4, '/report 1 has the whole line')).toBe('abcd… [4 of 10 characters shown; /report 1 has the whole line]');
   });
 
   it('pages a list with its total and where the next page starts, and names what a reader who cannot page is not shown', () => {

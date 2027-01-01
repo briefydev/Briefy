@@ -30,6 +30,10 @@ export const cutAt = (text: string, max: number, from = 0): number => {
   return splitsPair(text, end) ? (end - 1 > from ? end - 1 : end + 1) : end;
 };
 
+/** What opens a text kept from its end, where its start was cut: the same every time, so two runs of one output still
+ *  compare equal (`arbiter.ts failureKey`). */
+export const CUT_BEFORE = '…';
+
 /** One part of a text: `left` characters follow it, starting at `next`. */
 export type Fit = { readonly text: string; readonly left: number; readonly next?: number };
 
@@ -52,6 +56,13 @@ export const fitted = (text: string, max: number, more: (next: number) => string
   // The longest mark is the one that shows the most, so its room is what is taken off the budget.
   const part = fit(text, max - mark(max).length - 1);
   return `${part.text.trimEnd()}\n${mark(part.next ?? text.length)}`;
+};
+
+/** `text` whole where it fits `max`, else the part that fits and the mark on the same line: for a reader that keeps one line,
+ *  such as a task's ending. `more` says where the whole text is. */
+export const lineFitted = (text: string, max: number, more: string): string => {
+  const part = fit(text, max);
+  return part.left === 0 ? text : `${part.text.trimEnd()}… ${shownOf({ shown: part.next ?? text.length, total: text.length, unit: 'characters', more })}`;
 };
 
 /** `text` in parts of at most `max` characters, nothing left out: joined, they are the text. For a reader who cannot
