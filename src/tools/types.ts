@@ -4,6 +4,8 @@ import type { z } from 'zod';
 import type { JoinTask } from '../harness/goal-stack.js';
 import type { Off } from '../core/cut-off.js';
 import type { AsPerson, ByPhone, PlanFrom } from '../memory/work-origin.js'; import type { HeldBy } from '../memory/held.js';
+/** A command refused as the user's to give, in the value a card asks from: what, and of which work. */
+export type Refused = { readonly act: string; readonly id: string };
 /** The user's own resume: `true` at their own door, which lifts a stop too; `'hold'` where their typed line opened the chat's turn, which lifts their pause only. */
 export type OwnerResume = true | 'hold';
 import type { Mode } from '../core/intent.js';
