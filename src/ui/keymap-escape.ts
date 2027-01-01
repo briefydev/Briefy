@@ -4,7 +4,7 @@
 import { addressedCard, cardTakes, cardWaits } from './card-model.js';
 import { leaveRow } from './card-keys.js';
 import { cockpitEscape } from './keymap-cockpit.js';
-import { offerKeys } from './keymap-offer.js';
+import { inSight, offerKeys } from './keymap-offer.js';
 import type { Command, Focus, KeyContext, Ui } from './keymap.js';
 import { DOUBLE_MS, patch, stopShown } from './keymap-cmd.js';
 import { pickerEscape } from './keymap-screens.js';
@@ -109,7 +109,7 @@ const turnEscape = (c: KeyContext): Command[] | null => {
   const empty = c.editor.text === '';
   if (c.busy) return [stopShown(c)];
   const offered = offerKeys(c) && empty ? c.chips[0]?.at : undefined;
-  return offered === undefined ? null : [patch({ offerShut: offered })];
+  return offered === undefined ? null : inSight(c, [patch({ offerShut: offered })]);
 };
 
 /** In the dry run Esc is the way home (task row 54): one press from wherever `d` left the keys — the worker's pane,

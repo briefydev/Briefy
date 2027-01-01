@@ -122,7 +122,7 @@ const chipsRows = (chips: readonly Chip[], o: { readonly width: number; readonly
   // Why the work waits, whole, above moves that ask nothing: where no merge is offered, it is the way on (a conflict of yours).
   const why = chips.find((chip) => chip.why !== undefined)?.why;
   const reason = why === undefined ? [] : wrapRuns([c('t3', why)], roomOf(o.width)).map((line) => row('base', [lead(), ...line]));
-  return [...reason, ...wrapRuns(cells, roomOf(o.width)).map((line, n) => row('base', [n === 0 && o.on ? c('plan', ON) : lead(), ...line]))];
+  return [...reason, ...wrapRuns(cells, roomOf(o.width)).map((line, n) => ({ ...row('base', [n === 0 && o.on ? c('plan', ON) : lead(), ...line]), role: 'keys' as const }))];
 };
 
 /** What a decision is about, part by part — each part's cells, said whole or not at all, with what it is to the reader;

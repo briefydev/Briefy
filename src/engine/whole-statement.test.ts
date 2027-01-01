@@ -2,7 +2,7 @@
 // line each first, by their declared role. An option key takes only an option the reader can see; scrolled out of
 // sight, the press brings the offer back and takes nothing.
 import { describe, expect, it } from 'vitest';
-import { mount, settle, type Mounted } from './drive-fixture.js';
+import { askedFor, mount, settle, type Mounted } from './drive-fixture.js';
 import { boardRow } from '../evals/board-fixture.js';
 import { asStamped } from '../core/events.js';
 
@@ -134,6 +134,61 @@ describe('an option key', () => {
       expect(drawn(m, NOT_NOW)).toBe(true);
       await notNow(m);
     });
+  });
+});
+
+const sent = (m: Mounted): readonly unknown[] => askedFor(m, 'turn.run').map((a) => (typeof a === 'object' && a !== null && 'input' in a ? a.input : a));
+const ENTER = '\r';
+
+describe('every key that takes an option', () => {
+  it('Enter on the option stood on: brings it back, sends nothing, then sends its line', async () => {
+    await onMerge(80, 24, async (m) => {
+      await press(m, '1');
+      const live = m.frame();
+      await press(m, PAGE_UP);
+      await press(m, ENTER);
+      expect(m.frame()).toEqual(live);
+      expect(sent(m)).toEqual([]);
+      await press(m, ENTER);
+      expect(sent(m)).toEqual(['/merge 1']);
+    });
+  });
+
+  it('acts on the first press where the dock at its live end is too short for every option', async () => {
+    await onMerge(60, 11, async (m) => {
+      expect(drawn(m, OPTIONS[0] ?? '')).toBe(false);
+      await press(m, '1');
+      await press(m, '1');
+      expect(sent(m)).toEqual(['/merge 1']);
+    });
+  });
+
+  it('a chip letter out of sight brings the row back, then runs its line', async () => {
+    const tail = [
+      ...Array.from({ length: 6 }, (_, n) => [
+        at({ type: 'turn.started', turnId: `e${String(n)}`, kind: 'chat', input: `earlier ${String(n)}` }, 3 * n + 1),
+        at({ type: 'turn.delta', turnId: `e${String(n)}`, text: `Earlier answer ${String(n)}, long enough to take a row.` }, 3 * n + 2),
+        at({ type: 'turn.done', turnId: `e${String(n)}`, usage: USAGE, ttftMs: 1, totalMs: 1 }, 3 * n + 3),
+      ]).flat(),
+      at({ type: 'turn.started', turnId: 'n1', kind: 'event', input: '#1 started', news: [{ taskId: '1' }] }, 50),
+      at({ type: 'turn.delta', turnId: 'n1', text: '#1 is trimming the spaces in slugs.' }, 51),
+      at({ type: 'turn.done', turnId: 'n1', usage: USAGE, ttftMs: 1, totalMs: 1 }, 52),
+    ];
+    const m = mount({ size: { cols: 80, rows: 24 }, board: [{ ...boardRow(0, 'running'), id: '1', state: 'running' }], tail, answer });
+    try {
+      await press(m, '');
+      await press(m, '\x1b[B');
+      await press(m, PAGE_UP);
+      expect(drawn(m, 'Pause p')).toBe(false);
+      await press(m, 'p');
+      // A worker's clock ticks on the sidebar, so the row is read rather than the whole frame.
+      expect(drawn(m, '→ Diff d   Pause p')).toBe(true);
+      expect(sent(m)).toEqual([]);
+      await press(m, 'p');
+      expect(sent(m)).toEqual(['/pause 1']);
+    } finally {
+      m.app.quit();
+    }
   });
 });
 
