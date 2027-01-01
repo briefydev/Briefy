@@ -112,8 +112,9 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
    *  `by: 'briefy'` when Briefy wrote those words, as for `tell`: only the person's own ride above the brief (S97). */
   readonly resume: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: OwnerResume) => Promise<Result<string, string>>;
   /** The user's stop or pause a resume with this authority would be refused for, as a card asks about it; null where it
-   *  may go on, or is refused for something no card lifts. Every caller of `resume` gets its words; only a door that
-   *  may ask the user reads this first. */
+   *  may go on, cannot start (the resume's words say why: a card never asks for a yes nothing can follow), or is refused
+   *  for something no card lifts. It only reads, so a notice the resume writes is written once. Every caller of
+   *  `resume` gets its words; only a door that may ask the user reads this first. */
   readonly refusedResume?: (taskId: string, ownerResume?: OwnerResume) => ResumeRefused | null;
   /** `by`: whose words they are where they are not the person's as typed. The worker reads them all the same. */
   readonly tell: (taskId: string, text: string, by?: TellBy) => Result<string, string>;

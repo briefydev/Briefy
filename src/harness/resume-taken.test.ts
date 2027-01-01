@@ -543,3 +543,36 @@ it('never says a first start resumed', async () => {
     expect(reasons[0]).not.toContain('resumed');
   } finally { await b.stop(); }
 });
+
+// A card asks only where a yes can be followed: a task that cannot start gets no card, and the resume says why.
+describe('the chat’s card on a task the user stopped', () => {
+  const BOARD = { stopRevision: 1, stopReason: 'stopped from the board' } as const;
+
+  it('is not raised once its goal is dropped, and the resume says so', async () => {
+    const { b } = await observe(quietWorker());
+    try {
+      const goal = b.store.addGoal('add auth');
+      if (!goal.ok) throw goal.error;
+      b.store.ensureTask('1', 'write a note', 'implement');
+      expect(b.store.updateTask('1', { state: 'failed', goalId: goal.value, ...BOARD }).ok).toBe(true);
+      expect(b.tasks.refusedResume?.('1', 'hold')).toMatchObject({ act: 'resume', id: '1', revision: { stop: 1 } });
+      expect(b.store.updateGoal(goal.value, { state: 'dropped' }).ok).toBe(true);
+      expect(b.tasks.refusedResume?.('1', 'hold')).toBeNull();
+      expect(await b.tasks.resume('1', '', 'briefy', 'hold')).toEqual(err(`task #1 is not resumed: goal ${goal.value} was dropped — it takes no new work; file this on its own`));
+    } finally { await b.stop(); }
+  });
+
+  it('is not raised while its run still goes, and the resume says so', async () => {
+    const legs = [Promise.withResolvers<undefined>()];
+    const { b } = await observe(heldReader([], legs));
+    b.store.ensureTask('1', 'read the readme', 'implement');
+    const { runner, ran } = await reading(b);
+    try {
+      expect(b.store.updateTask('1', BOARD).ok).toBe(true);
+      expect(b.tasks.refusedResume?.('1', 'hold')).toBeNull();
+      const busy = runner.resumable('1');
+      expect(busy.ok).toBe(false);
+      expect(await b.tasks.resume('1', '', 'briefy', 'hold')).toEqual(busy.ok ? ok('') : err(busy.error));
+    } finally { legs[0]?.resolve(undefined); await ran; await b.stop(); }
+  });
+});

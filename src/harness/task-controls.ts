@@ -15,7 +15,7 @@ import { tellGoal } from './tell-anywhere.js';
 import { greyedClis, roomControls } from './room-controls.js';
 import { roomAdapters } from '../workers/index.js';
 import { switchDoor } from './switch-door.js';
-import { resumeOn } from './goal-waits.js';
+import { resumableRow, resumeOn } from './goal-waits.js';
 import { resumeWithWords } from './task-stop.js';
 import { reviewRead } from './findings.js';
 import { KEYS } from '../providers/keys.js';
@@ -90,7 +90,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   },
   adapters: () => (workers?.ids() ?? []), notHere: () => (workers ? null : { why: noPool, installed: d.installed().map((a) => a.capability.id) }),
   ...switchDoor(workers, noPool),
-  refusedResume: (taskId, ownerResume) => { const row = isGoalId(taskId) ? undefined : taskIn(store, taskId), refused = row === undefined ? null : refusedResume(store, row, ownerResume); return typeof refused === 'string' ? null : refused; }, resume: async (taskId, settled = '', by, ownerResume) => {
+  refusedResume: (taskId, ownerResume) => { const found = workers && !isGoalId(taskId) ? resumableRow({ store }, taskId, taskIn(store, taskId)) : err(''), refused = found.ok && (found.value.state === 'paused' || !workers?.runner.running(taskId)) ? refusedResume(store, found.value, ownerResume) : null; return typeof refused === 'string' ? null : refused; }, resume: async (taskId, settled = '', by, ownerResume) => {
     if (isGoalId(taskId)) return dial.goals?.unpause(taskId, ownerResume) ?? err('no goal runner yet'); if (!workers) return err(noPool);
     // Whether the run could start at all is known now; nobody waits for the run itself.
     const allowed = resumeWithWords({ store, bus }, workers.runner.resumable(taskId), { text: settled, by, ownerResume });
