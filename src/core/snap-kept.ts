@@ -115,7 +115,8 @@ export const cloned = async (root: string, dir: string, rel: string): Promise<'k
   });
   if (made.ok) return 'kept';
   await removeKept(to);
-  return refused(made.error) ? 'unread' : 'unclonable';
+  // EPERM may be the disk refusing a clone of a file that reads fine: `copiedWhole` finds out.
+  return 'code' in made.error && made.error.code === 'EACCES' ? 'unread' : 'unclonable';
 };
 /** `from` copied whole to `to`, cloned where the disk can: false where `from` cannot be read, which then has no copy. */
 export const copiedWhole = async (from: string, to: string): Promise<boolean> => {

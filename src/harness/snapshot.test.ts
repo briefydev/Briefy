@@ -15,10 +15,11 @@ import { onHost } from '../workers/jail-fixture.js';
 
 /** The disk as a test sets it: where `clones` is set, a forced clone is that, but of the sources `fails` names, which
  *  it refuses after writing part of the file; `cuts` names those any other copy stops halfway on; `grows` the one
- *  written to once more just before its first copy. `removed`: every path removed. */
+ *  written to once more just before its first copy; `refuses` those a forced clone refuses with EPERM. `removed`: every
+ *  path removed. */
 const disk = vi.hoisted(() => {
   const fails: (src: string) => boolean = () => false, removed: string[] = [];
-  return { clones: false, fails, cuts: fails, grows: fails, removed };
+  return { clones: false, fails, cuts: fails, grows: fails, refuses: fails, removed };
 });
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
@@ -31,6 +32,7 @@ vi.mock('node:fs/promises', async (original) => {
       await fs.appendFile(src, 'and a line more\n');
     }
     if (!forced && !disk.cuts(src)) return fs.copyFile(src, dest, mode);
+    if (disk.refuses(src)) throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
     if (disk.clones && !disk.fails(src)) return clone(src, dest);
     await fs.writeFile(dest, 'half');
     throw new Error('the disk does not clone this file');
@@ -41,7 +43,7 @@ vi.mock('node:fs/promises', async (original) => {
   };
   return { ...fs, copyFile, rm };
 });
-afterEach(() => { Object.assign(disk, { clones: false, fails: () => false, cuts: () => false, grows: () => false, removed: [] }); });
+afterEach(() => { Object.assign(disk, { clones: false, fails: () => false, cuts: () => false, grows: () => false, refuses: () => false, removed: [] }); });
 
 const folder = async (): Promise<string> => realpathSync(await tempDir());
 const MIB = 1_048_576;
@@ -249,6 +251,14 @@ describe('an undo snapshot beside a locked or unreadable file', () => {
     const undo = async () => { const ran = seen.find((e) => e.type === 'chat.ran'); return putProjectBack({ id: ran?.type === 'chat.ran' ? ran.id : '' }, bus); };
     return { dir, bus, snap, undo };
   };
+
+  it('copies whole a file the disk refuses to clone with EPERM, which reads fine', async () => {
+    Object.assign(disk, { clones: true, refuses: (src: string) => src.endsWith('b.txt') });
+    const dir = await folder();
+    for (const name of ['a.txt', 'b.txt']) writeFileSync(join(dir, name), name);
+    const snap = await kept(dir);
+    expect([snap.unkept, readFileSync(join(snap.dir, 'b.txt'), 'utf8')]).toEqual([[], 'b.txt']);
+  });
 
   it.skipIf(asRoot)('leaves out a file and a folder that cannot be read, names them, and keeps the rest', async () => {
     const dir = await folder();
