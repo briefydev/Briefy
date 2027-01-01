@@ -94,6 +94,9 @@ const startsOf = (ctx: ToolContext, rows: readonly Stamped[]): Result<(e: Stampe
   });
 };
 
+/** On a turn the chat takes by itself for the person, the store reads only the work the turn is about: no conversation. */
+const NOT_TYPED = 'recall: nobody typed this turn, so it reads only the work it is about and no conversation. The conversation can be searched on the user\'s next line.';
+
 type Asked = { readonly query: string; readonly limit: number; readonly from?: string | undefined; readonly to?: string | undefined; readonly after?: number | undefined };
 
 /** What is asked for: the words, the dates read as milliseconds, and the seq read on from. */
@@ -136,7 +139,7 @@ export const recall = defineTool({
   cost: 'io',
   // Scoped to the repo the front serves: another repo's decisions are not an answer about this one (A8).
   handler: (input, ctx): Promise<Result<readonly Memory[] | readonly Said[], string>> => {
-    if (input.in === 'conversation') return Promise.resolve(conversation(input, ctx));
+    if (input.in === 'conversation') return Promise.resolve(ctx.store.workOnly === true ? err(NOT_TYPED) : conversation(input, ctx));
     if (input.query.trim() === '') return Promise.resolve(err('recall: memory is searched by words'));
     return Promise.resolve(mapErr(ctx.store.recall(input.query, input.limit, ctx.repo), (e) => e.message));
   },

@@ -76,7 +76,7 @@ export const taskState = (db: Db, read: (id: string) => TaskRow): {
   readonly counts: (repo?: string) => readonly TaskCount[];
   /** Characters actually owned by the retained row map, for the memory regression (not process memory). */
   readonly retainedCharacters: () => number;
-  readonly page: (repo: string, bounds: { readonly at: number; readonly rid: number; readonly limit: number }) => TaskPage;
+  readonly page: (repo: string, bounds: { readonly at: number; readonly rid: number; readonly limit: number; /** JSON ids, or null for every row. */ readonly ids?: string | null }) => TaskPage;
   /** One goal's tasks in filing order, found by the goal's key: never a read of every row to filter (scale step 1). */
   readonly ofGoal: (goalId: string) => readonly TaskRow[];
 } => {
@@ -92,7 +92,7 @@ export const taskState = (db: Db, read: (id: string) => TaskRow): {
   const putKey = db.prepare('INSERT INTO task_keys (rid, id, at, repo, scope, state, review, touched, adapter, completed, goal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(rid) DO UPDATE SET repo = excluded.repo, scope = excluded.scope, state = excluded.state, review = excluded.review, touched = excluded.touched, adapter = excluded.adapter, completed = excluded.completed, goal = excluded.goal');
   const deleteKey = db.prepare('DELETE FROM task_keys WHERE id = ?');
   const allKeys = db.prepare('SELECT id FROM task_keys ORDER BY at, rid');
-  const pageKeys = db.prepare('SELECT rid, id, at FROM task_keys WHERE repo = ? AND (at, rid) > (?, ?) ORDER BY at, rid LIMIT ?');
+  const pageKeys = db.prepare('SELECT rid, id, at FROM task_keys WHERE repo = ? AND (at, rid) > (?, ?) AND (? IS NULL OR id IN (SELECT value FROM json_each(?))) ORDER BY at, rid LIMIT ?');
   const movingKeys = db.prepare('SELECT rid, id FROM task_keys WHERE repo = ?');
   const goalKeys = db.prepare('SELECT id FROM task_keys WHERE goal = ? ORDER BY at, rid');
   const firstOutcome = db.prepare('SELECT at, rid FROM task_keys WHERE scope = ? AND adapter = ? AND completed = 1 ORDER BY at, rid LIMIT 1');
@@ -191,8 +191,8 @@ export const taskState = (db: Db, read: (id: string) => TaskRow): {
     retainedCharacters: () => [...rows].reduce((n, [id, row]) => n + id.length + Object.values(row.small).reduce<number>((chars, value) => chars + (typeof value === 'string' ? value.length : 0), 0), 0),
     tasks: () => allKeys.all().map(rowOf),
     ofGoal: (goalId) => goalKeys.all(goalId).map(rowOf).filter((r) => goalWork(r, goalId)),
-    page: (repo, { at, rid, limit }) => {
-      const read = pageKeys.all(repo, at, rid, limit === -1 ? -1 : limit + 1);
+    page: (repo, { at, rid, limit, ids = null }) => {
+      const read = pageKeys.all(repo, at, rid, ids, ids, limit === -1 ? -1 : limit + 1);
       const page = limit === -1 ? read : read.slice(0, limit);
       const last = page.at(-1);
       return { rows: page.map(rowOf), next: read.length > page.length && last !== undefined ? `${String(last['at'])}:${String(last['rid'])}` : null };

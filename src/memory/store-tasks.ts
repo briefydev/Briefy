@@ -113,7 +113,7 @@ export type TaskPatch = Partial<Omit<TaskRow, 'id' | 'at' | 'updatedAt' | 'brief
 /** The most rows one page of a repo's tasks holds: one `board.list` answer holds the daemon for this many, never 10,000. */
 const TASK_PAGE_MAX = 500;
 /** Where a page of tasks starts: after the row `after` names (the last page's `next`), and at most `limit` rows. */
-type TaskPageAsk = { readonly after?: string | undefined; readonly limit?: number | undefined };
+type TaskPageAsk = { readonly after?: string | undefined; readonly limit?: number | undefined; /** Only these tasks, applied before the limit; an empty list holds none. */ readonly ids?: readonly string[] | undefined };
 /** One page in filing order, and where the next one starts — null on the last. */
 export type TaskPage = { readonly rows: readonly TaskRow[]; readonly next: string | null };
 
@@ -203,12 +203,12 @@ export const TASKS_V46: readonly string[] = [
 /** A cursor is the `at:rowid` of the last row a page held; anything else names no row and is refused, never read as
  *  "from the start" — a page that silently began again would show rows twice as if the list were complete. */
 const CURSOR = /^(\d+):(\d+)$/;
-const pageBounds = (page: TaskPageAsk): { readonly at: number; readonly rid: number; readonly limit: number } => {
+const pageBounds = (page: TaskPageAsk): { readonly at: number; readonly rid: number; readonly limit: number; readonly ids: string | null } => {
   const cursor = page.after === undefined ? ['', '0', '0'] : CURSOR.exec(page.after);
   if (cursor === null) throw new Error(`no page starts after '${String(page.after)}': ask again from the first page`);
   const limit = page.limit ?? -1;
   if (page.limit !== undefined && !(Number.isInteger(limit) && limit > 0 && limit <= TASK_PAGE_MAX)) throw new Error(`a page holds 1 to ${String(TASK_PAGE_MAX)} tasks, not ${String(page.limit)}`);
-  return { at: Number(cursor[1]), rid: Number(cursor[2]), limit };
+  return { at: Number(cursor[1]), rid: Number(cursor[2]), limit, ids: page.ids === undefined ? null : JSON.stringify(page.ids) };
 };
 
 /** v39 (S2): what the merge gate passed, on the exact commit it ran on (`rows.ts RowWork.gated`). */

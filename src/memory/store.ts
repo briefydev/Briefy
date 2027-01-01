@@ -59,6 +59,8 @@ export type Store = ReturnType<typeof taskTransactions> & UsageAccess & TaskRetr
   CommandStore &
   LaterStore & IssueStore & NoticeStore & EnvNameStore & OriginStore & RowEventStore &
   EventLog & NativeUsageStore & SpendReservationStore & InvocationStore & ChatUsageStore & WorkRequestStore & {
+    /** Set on a view that reads only the work one turn is about (`store-repo.ts onlyWork`): it reads no conversation. */
+    readonly workOnly?: true;
     appendEvent(event: Stamped): Result<void, Error>;
     /** The newest `limit` events of the given types, oldest first — what a client replays on connect. `repo`
      *  keeps another repo's conversation out of this one's transcript (A8). `from` asks by meaning rather than by
@@ -115,10 +117,12 @@ const escaped = (text: string): string => text.replace(/[\\%_]/gu, (c) => `\\${c
  *  characters, not for "50 and anything". */
 /** A bound the query reads twice: once to ask whether it was given, once to compare. */
 const twice = (value: string | undefined): readonly string[] => [value ?? '', value ?? ''];
-const boundsOf = (from: From = {}): readonly (number | string)[] => {
+/** A list of ids as the JSON `json_each` reads, twice, or null for no list: an empty list is one that holds nothing. */
+const idsOf = (ids: readonly string[] | undefined): readonly (string | null)[] => { const json = ids === undefined ? null : JSON.stringify(ids); return [json, json]; };
+const boundsOf = (from: From = {}): readonly (number | string | null)[] => {
   const words = JSON.stringify((from.words ?? []).map((w) => `%${escaped(w)}%`));
   const turns = JSON.stringify(from.turns ?? []);
-  return [from.seq ?? 0, from.before ?? Number.MAX_SAFE_INTEGER, from.at ?? 0, from.until ?? Number.MAX_SAFE_INTEGER, words, words, turns, turns, ...twice(from.goalId), ...twice(from.kind), ...twice(from.line)];
+  return [from.seq ?? 0, from.before ?? Number.MAX_SAFE_INTEGER, from.at ?? 0, from.until ?? Number.MAX_SAFE_INTEGER, words, words, turns, turns, ...twice(from.goalId), ...twice(from.kind), ...twice(from.line), ...idsOf(from.about)];
 };
 
 /** The ledger and the event log, named once so a migration test can build the version this schema grew from. */
@@ -330,7 +334,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
     // The stamp is read where the index on it reads it (`EVENTS_BY_REPO`), one statement a reading: a parameter OR'd
     // in beside it would keep the planner off the index, and a quiet repo's tail read back through every row of the
     // log — 200–460 ms on 80,227 rows, held on the loop at every switch to that repo.
-    const recentIn = (order: 'ASC' | 'DESC', scope: Scope) => db.prepare(`SELECT body FROM (SELECT seq, body FROM events WHERE type IN (SELECT value FROM json_each(?)) AND ${SCOPES[scope]} AND seq >= ? AND seq < ? AND at >= ? AND at < ? AND (? = '[]' OR NOT EXISTS (SELECT 1 FROM json_each(?) w WHERE COALESCE(json_extract(body, '$.input'), json_extract(body, '$.text'), '') NOT LIKE w.value ESCAPE '\\')) AND (? = '[]' OR json_extract(body, '$.turnId') IN (SELECT value FROM json_each(?))) AND (? = '' OR json_extract(body, '$.goalId') = ?) AND (? = '' OR json_extract(body, '$.kind') = ?) AND (? = '' OR ? IN (json_extract(body, '$.line.id'), json_extract(body, '$.made.key'), json_extract(body, '$.setup.line'), json_extract(body, '$.line'))) ORDER BY seq ${order} LIMIT ?) ORDER BY seq ASC`);
+    const recentIn = (order: 'ASC' | 'DESC', scope: Scope) => db.prepare(`SELECT body FROM (SELECT seq, body FROM events WHERE type IN (SELECT value FROM json_each(?)) AND ${SCOPES[scope]} AND seq >= ? AND seq < ? AND at >= ? AND at < ? AND (? = '[]' OR NOT EXISTS (SELECT 1 FROM json_each(?) w WHERE COALESCE(json_extract(body, '$.input'), json_extract(body, '$.text'), '') NOT LIKE w.value ESCAPE '\\')) AND (? = '[]' OR json_extract(body, '$.turnId') IN (SELECT value FROM json_each(?))) AND (? = '' OR json_extract(body, '$.goalId') = ?) AND (? = '' OR json_extract(body, '$.kind') = ?) AND (? = '' OR ? IN (json_extract(body, '$.line.id'), json_extract(body, '$.made.key'), json_extract(body, '$.setup.line'), json_extract(body, '$.line'))) AND (? IS NULL OR COALESCE(json_extract(body, '$.taskId'), json_extract(body, '$.goalId')) IN (SELECT value FROM json_each(?))) ORDER BY seq ${order} LIMIT ?) ORDER BY seq ASC`);
     const scoped = (order: 'ASC' | 'DESC'): Readonly<Record<Scope, ReturnType<typeof recentIn>>> => ({ all: recentIn(order, 'all'), repo: recentIn(order, 'repo'), unstamped: recentIn(order, 'unstamped') });
     const selectRecent = { newest: scoped('DESC'), oldest: scoped('ASC') };
     const memories = memoryStore(db);
