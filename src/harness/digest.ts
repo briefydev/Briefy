@@ -12,7 +12,7 @@ import { taskRows, type Store } from '../memory/store.js';
 import { plural } from '../core/words.js';
 import { dayHeld, dayParkAsOf, dayParkStands, isDayPark } from './park.js';
 import { byCost, costOf, markUndo, type Cost } from './reversal.js';
-import { loopNumbers, numberLines, proposalKey, withdrawnIn } from './learned.js';
+import { loopNumbers, numberLines } from './learned.js';
 import { BUDGET } from '../core/budgets.js';
 
 /** How many decisions a digest prints before it says how many more there were. A digest you scroll is the
@@ -42,6 +42,8 @@ export const decisionLine = (e: Stamped): string | null => {
  *  rather than from the sentence, so the mark is true rather than decorative (R29). */
 const autoLine = (e: Stamped): string | null => {
   if (e.type === 'task.merged' && e.auto) return `#${e.taskId} merged ${e.branch} on its own — nothing was asked`;
+  // A lesson noted while the dial asks nobody: no card went up, so nothing waits on the user's answer.
+  if (e.type === 'feedback.proposed' && e.asked === false) return `#${e.taskId} noted, not asked: ${e.shall} — for ${e.paths.length === 0 ? `every ${e.mode} task` : e.paths.join(', ')}`;
   // **Every step of a PR**: opened, fixed, answered, learnt, merged, stopped — each one a thing done on
   // GitHub in the user's name, so each one is a line here.
   return e.type === 'task.alert' && e.kind === 'pr' ? `#${e.taskId} ${e.detail}` : null;
@@ -87,17 +89,8 @@ export const digestBody = (tail: readonly Stamped[], now = Date.now()): readonly
   ];
 };
 
-/** One acceptance line the user should not have to say twice, waiting on a `y`. The digest is where a proposal is
- *  visible to somebody who was away when its card went up — the card is the answer, this is the record that it was put.
- *  One withdrawn (`feedback.withdrawn`) is waiting on nothing. */
-const proposalLine = (e: Stamped, withdrawn: ReadonlySet<string>): string | null => {
-  if (e.type !== 'feedback.proposed' || withdrawn.has(proposalKey(e))) return null;
-  const where = e.paths.length === 0 ? `every ${e.mode} task` : e.paths.join(', ');
-  return `#${e.taskId} would keep, on your y: ${e.shall} — for ${where}`;
-};
-
-/** How much of a held task's own log is read for the park that holds it. The hold is the last thing that happened to
- *  the task — the gate's park, then the runner failing the row — so the park is among its newest few events. */
+/** How many of a held task's own decisions are read for the park that holds it: its decisions alone, so the alerts and
+ *  pauses a restart writes on the held row after the park never push it out. */
 const HELD_TRACE = 8;
 
 /** **The day's parks that still hold tasks** (R20 pass 6, filed): the park at the end of each held task's own log. The
@@ -111,7 +104,7 @@ const HELD_TRACE = 8;
  *  Which park leads, and how an older one is said, `digestBody` reads off the parks themselves. */
 const stillHeld = (store: Pick<Store, 'tasks' | 'events'>, repo: string): readonly Stamped[] => {
   return taskRows(store).filter((r) => (repo === '' || r.repo === repo) && dayHeld(r)).flatMap((r) => {
-    const trace = store.events(r.id, HELD_TRACE);
+    const trace = store.events(r.id, HELD_TRACE, ['supervisor.decided']);
     const park = trace.ok ? trace.value.findLast(isDayPark) : undefined;
     return park === undefined ? [] : [park];
   });
@@ -142,19 +135,16 @@ const heldMore = (more: number): readonly string[] => (more === 0 ? [] : [`${plu
  *  adjective until the one-go rate is on the screen beside it. They are shown even when nothing was decided,
  *  because a week with no decisions still has a one-go rate. */
 export const digestText = (store: Pick<Store, 'recent' | 'tasks' | 'events' | 'usage'>, repo: string, now = Date.now(), shadow = ''): string => {
-  const rows = store.recent(['supervisor.decided', 'decision.made', 'decision.reversed', 'task.merged', 'feedback.proposed', 'feedback.withdrawn'], SHOWN, repo);
+  // Every step of a PR is read by its kind, beside the decisions, so no other alert displaces one.
+  const rows = store.recent(['supervisor.decided', 'decision.made', 'decision.reversed', 'task.merged', 'feedback.proposed'], SHOWN, repo), steps = store.recent(['task.alert'], SHOWN, repo, { kind: 'pr' });
   if (!rows.ok) return rows.error.message;
-  const { tail, more } = withStillHeld(store, repo, rows.value, now);
+  if (!steps.ok) return steps.error.message;
+  const { tail, more } = withStillHeld(store, repo, [...rows.value, ...steps.value].sort((a, b) => a.seq - b.seq), now);
   const lines = digestLines(tail);
-  const withdrawn = withdrawnIn(tail);
-  const waiting = tail.flatMap((e) => {
-    const line = proposalLine(e, withdrawn);
-    return line === null ? [] : [line];
-  });
   const parked = tail.filter((e) => e.type === 'supervisor.decided' && e.outcome === 'parked').length;
   const shown = [...digestBody(tail, now), ...heldMore(more)];
   const decided = shown.length === 0
     ? ['briefy has decided nothing for you yet: nothing was answered, allowed or parked without asking you']
     : [...shown, '', parked === 0 ? `${String(lines.length)} decided` : `${String(lines.length - parked)} decided · ${String(parked)} parked, each with what lets it through beside it`];
-  return [...(shadow === '' ? [] : [shadow, '']), ...decided, ...(waiting.length === 0 ? [] : ['', ...waiting]), '', ...numberLines(loopNumbers(store, repo, now))].join('\n');
+  return [...(shadow === '' ? [] : [shadow, '']), ...decided, '', ...numberLines(loopNumbers(store, repo, now))].join('\n');
 };

@@ -446,7 +446,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** One acceptance line the user should not have to say twice, put to them. It is emitted
    *  **before** the card, so the digest carries the proposal whether or not anybody was there to answer it —
    *  and it is the record "proposed once" is read back from. */
-  z.object({ type: z.literal('feedback.proposed'), taskId: z.string(), shall: z.string(), source: wireEnum(['rejection', 'review', 'tell', 'reversal', 'edited']), mode: z.string(), paths: z.array(z.string()).default([]) }),
+  z.object({ type: z.literal('feedback.proposed'), taskId: z.string(), shall: z.string(), source: wireEnum(['rejection', 'review', 'tell', 'reversal', 'edited']), mode: z.string(), paths: z.array(z.string()).default([]), /** false: noted while the dial asks nobody, so no card went up. */ asked: z.literal(false).optional() }),
   /** A proposal taken back before anybody answered it: made from a commit that was Briefy's own, not the user's
    *  correction. The digest no longer shows it waiting on a `y`. */
   z.object({ type: z.literal('feedback.withdrawn'), taskId: z.string(), shall: z.string(), why: z.string() }),

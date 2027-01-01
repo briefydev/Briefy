@@ -112,10 +112,12 @@ const escaped = (text: string): string => text.replace(/[\\%_]/gu, (c) => `\\${c
 
 /** `from`'s bounds, in the order `selectRecent` binds them. A searched word is data too: `50%` asks for those three
  *  characters, not for "50 and anything". */
+/** A bound the query reads twice: once to ask whether it was given, once to compare. */
+const twice = (value: string | undefined): readonly string[] => [value ?? '', value ?? ''];
 const boundsOf = (from: From = {}): readonly (number | string)[] => {
   const words = JSON.stringify((from.words ?? []).map((w) => `%${escaped(w)}%`));
   const turns = JSON.stringify(from.turns ?? []);
-  return [from.seq ?? 0, from.before ?? Number.MAX_SAFE_INTEGER, from.at ?? 0, from.until ?? Number.MAX_SAFE_INTEGER, words, words, turns, turns, from.goalId ?? '', from.goalId ?? ''];
+  return [from.seq ?? 0, from.before ?? Number.MAX_SAFE_INTEGER, from.at ?? 0, from.until ?? Number.MAX_SAFE_INTEGER, words, words, turns, turns, ...twice(from.goalId), ...twice(from.kind)];
 };
 
 /** The ledger and the event log, named once so a migration test can build the version this schema grew from. */
@@ -326,7 +328,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
     // The stamp is read where the index on it reads it (`EVENTS_BY_REPO`), one statement a reading: a parameter OR'd
     // in beside it would keep the planner off the index, and a quiet repo's tail read back through every row of the
     // log — 200–460 ms on 80,227 rows, held on the loop at every switch to that repo.
-    const recentIn = (order: 'ASC' | 'DESC', scope: Scope) => db.prepare(`SELECT body FROM (SELECT seq, body FROM events WHERE type IN (SELECT value FROM json_each(?)) AND ${SCOPES[scope]} AND seq >= ? AND seq < ? AND at >= ? AND at < ? AND (? = '[]' OR NOT EXISTS (SELECT 1 FROM json_each(?) w WHERE COALESCE(json_extract(body, '$.input'), json_extract(body, '$.text'), '') NOT LIKE w.value ESCAPE '\\')) AND (? = '[]' OR json_extract(body, '$.turnId') IN (SELECT value FROM json_each(?))) AND (? = '' OR json_extract(body, '$.goalId') = ?) ORDER BY seq ${order} LIMIT ?) ORDER BY seq ASC`);
+    const recentIn = (order: 'ASC' | 'DESC', scope: Scope) => db.prepare(`SELECT body FROM (SELECT seq, body FROM events WHERE type IN (SELECT value FROM json_each(?)) AND ${SCOPES[scope]} AND seq >= ? AND seq < ? AND at >= ? AND at < ? AND (? = '[]' OR NOT EXISTS (SELECT 1 FROM json_each(?) w WHERE COALESCE(json_extract(body, '$.input'), json_extract(body, '$.text'), '') NOT LIKE w.value ESCAPE '\\')) AND (? = '[]' OR json_extract(body, '$.turnId') IN (SELECT value FROM json_each(?))) AND (? = '' OR json_extract(body, '$.goalId') = ?) AND (? = '' OR json_extract(body, '$.kind') = ?) ORDER BY seq ${order} LIMIT ?) ORDER BY seq ASC`);
     const scoped = (order: 'ASC' | 'DESC'): Readonly<Record<Scope, ReturnType<typeof recentIn>>> => ({ all: recentIn(order, 'all'), repo: recentIn(order, 'repo'), unstamped: recentIn(order, 'unstamped') });
     const selectRecent = { newest: scoped('DESC'), oldest: scoped('ASC') };
     const memories = memoryStore(db);

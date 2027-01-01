@@ -377,5 +377,8 @@ export type EventWindow = {
   readonly until?: number;
   readonly words?: readonly string[];
   readonly turns?: readonly string[];
+  /** Only alerts of this kind, applied before the limit. It walks the stamp's alerts until `limit` match, so it is for a
+   *  read a person asks for, never one that runs on every event or paint. */
+  readonly kind?: Extract<Stamped, { readonly type: 'task.alert' }>['kind'];
   readonly order?: 'oldest' | 'newest';
 };
