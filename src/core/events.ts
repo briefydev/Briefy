@@ -11,7 +11,7 @@ import { browserState } from '../browser/protocol.js';
 import { updateShown } from './update-check.js';
 import { attempt } from './result.js'; import { job } from './job.js';
 import { faultSchema } from './fault.js'; import { answerEffects, cardWords } from './card-effects.js';
-import { begin } from './drift.js';
+import { begin } from './drift.js'; import { cliTaskSchema } from './chat-work.js';
 import { heardWindowSchema, meterSchema } from './meter.js';
 import { boardRow, tabNote } from './board-row.js';
 import { waitReason } from './wait.js';
@@ -197,6 +197,9 @@ const eventSchema = z.discriminatedUnion('type', [
   /** How the work the chat handed out stood when a closing turn of its own had answered on it, so the next Briefy tells
    *  none of it twice. */
   z.object({ type: z.literal('chat.followed'), work: z.array(z.object({ id: z.string(), state: z.string() })) }),
+  /** The chat CLI's background work as it now stands, all of it each time, its words masked as stored words are; empty
+   *  when its session ends or another opens. */
+  z.object({ type: z.literal('chat.work'), tasks: z.array(cliTaskSchema) }),
   /** **The timers the chat's CLI said are set** (its Stop hook's `session_crons`), in the CLI session `session`, each
    *  prompt masked as stored words are; an empty list where none is. `left`: stored again as said, while the chat that set
    *  them is not the open one. */

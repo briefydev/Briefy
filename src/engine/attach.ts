@@ -1,7 +1,7 @@
 import { keptCommandReads } from './command-read.js';
 // What a client fetches when it attaches to a repo — at boot, and again when it moves to another repo from the
 // same session (M17 17.1 "spaces"). One place, so the launcher and the switch cannot restore different things.
-import type { Client } from '../ui/client.js';
+import type { Client } from '../ui/client.js'; import type { CliTask } from '../core/chat-work.js';
 import { attachedResult, frontListResult, reposResult, statusResult, tourOffered, type BoardRow, type FrontListResult, type RepoSummaryWire, type StatusResult } from '../core/rpc.js';
 import { readStamped, type Stamped } from '../core/read-stamped.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -47,6 +47,8 @@ export type Attachment = {
   readonly relay?: boolean;
   /** …and whether a phone watches through it. */
   readonly phone?: boolean;
+  /** The chat CLI's background work when this client attached, until `chat.work` says otherwise. */
+  readonly work?: readonly CliTask[];
   readonly pending: readonly Question[];
   /** The lines waiting for the conversation's turn, as `status` said them (front-door E2); absent where a fixture did not say. */
   readonly waiting?: StatusResult['waiting'];
@@ -436,7 +438,7 @@ export const daySaid = (a: Pick<Attachment, 'day'>): Pick<Extra, 'day'> => (a.da
 
 /** What `status` says of the repo just attached, or — where it did not answer — what the attach itself said, and
  *  nothing for what only `status` knows. */
-export const statusOr = (s: Result<StatusResult, string>, attached: { readonly repo: string; readonly candidate: string; readonly adapters: readonly string[]; readonly terminals: readonly string[] }, now: number = Date.now()): Pick<Attachment, 'candidate' | 'adapters' | 'terminals' | 'relay' | 'phone' | 'pending' | 'waiting' | 'day' | 'shadow' | 'sizes' | 'browser' | 'statusLost' | 'ready' | 'asks' | 'update'> =>
+export const statusOr = (s: Result<StatusResult, string>, attached: { readonly repo: string; readonly candidate: string; readonly adapters: readonly string[]; readonly terminals: readonly string[] }, now: number = Date.now()): Pick<Attachment, 'candidate' | 'adapters' | 'terminals' | 'relay' | 'phone' | 'work' | 'pending' | 'waiting' | 'day' | 'shadow' | 'sizes' | 'browser' | 'statusLost' | 'ready' | 'asks' | 'update'> =>
   s.ok
-    ? { candidate: s.value.candidate, adapters: s.value.adapters, terminals: s.value.terminals, relay: s.value.relay, phone: s.value.phone, pending: s.value.pending.map((q) => questionOf(q)), waiting: s.value.waiting, day: s.value.day, shadow: s.value.shadow, ready: s.value.ready, asks: s.value.asks, ...(s.value.sizes === undefined ? {} : { sizes: s.value.sizes }), ...(s.value.browser === undefined ? {} : { browser: s.value.browser }), update: s.value.update }
+    ? { candidate: s.value.candidate, adapters: s.value.adapters, terminals: s.value.terminals, relay: s.value.relay, phone: s.value.phone, work: s.value.work, pending: s.value.pending.map((q) => questionOf(q)), waiting: s.value.waiting, day: s.value.day, shadow: s.value.shadow, ready: s.value.ready, asks: s.value.asks, ...(s.value.sizes === undefined ? {} : { sizes: s.value.sizes }), ...(s.value.browser === undefined ? {} : { browser: s.value.browser }), update: s.value.update }
     : { candidate: attached.candidate, adapters: attached.adapters, terminals: attached.terminals, relay: false, pending: [], statusLost: { error: s.error, at: now } };

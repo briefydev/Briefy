@@ -24,7 +24,7 @@ import { readConfig, rolesIn } from '../core/config.js';
 import { MEMORY, WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { pictureCap, withSentPictures } from './sent-pictures.js';
-import { nativeUsage } from '../providers/native-control.js';
+import { nativeUsage } from '../providers/native-control.js'; import { workNow } from '../providers/chat-heard.js';
 import { servedWindows } from '../providers/server-window.js'; import { chatUsageSaid } from '../providers/chat-models.js';
 import { realDirIn } from '../core/files.js';
 import { readPreview } from './preview.js'; import { imageHandlers } from './task-image.js';
@@ -104,7 +104,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   // Whose words these are: the person's own at a terminal the daemon checked, else somebody else's.
   const heardFrom = async (who: Asked | undefined): Promise<Heard> => { const by = await who?.(); return by === 'here' ? asItIs : front.heard(by ?? 'phone'); };
   const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]]);
-  handlers.set('status', () => Promise.resolve(ok({ build: buildStamp(), day: { spentUsd: billedToday(store, Date.now()), ceilingUsd: front.settings.fleet().view.limits.dayUsd }, candidate: front.candidate, prefixHash: front.prefixHash, busy: turns.n > 0 || front.owning(), bootAt: BOOT_AT, pending: asker.pending(), waiting: front.waiting(), quota: b.quota?.view() ?? {}, card: compileMemory(store, b.repo).card, adapters: b.adapters, terminals: b.terminals, theme: b.theme(), relay: relayReach().up, phone: relayReach().phone, effort: b.tasks.effort() ?? OWN_EFFORT, profile: b.tasks.profile(), shadow: b.tasks.shadow(), ...(b.sizes.read() === null ? {} : { sizes: b.sizes.read() }), browser: browserLink()?.status(), ready: readyGoals(store, b.repo), asks: goalAsks(store, b.repo), update: updatePill()?.shown() ?? null })));
+  handlers.set('status', () => Promise.resolve(ok({ build: buildStamp(), day: { spentUsd: billedToday(store, Date.now()), ceilingUsd: front.settings.fleet().view.limits.dayUsd }, candidate: front.candidate, prefixHash: front.prefixHash, busy: turns.n > 0 || front.owning(), bootAt: BOOT_AT, work: workNow(store, { folder: b.folder, since: BOOT_AT }), pending: asker.pending(), waiting: front.waiting(), quota: b.quota?.view() ?? {}, card: compileMemory(store, b.repo).card, adapters: b.adapters, terminals: b.terminals, theme: b.theme(), relay: relayReach().up, phone: relayReach().phone, effort: b.tasks.effort() ?? OWN_EFFORT, profile: b.tasks.profile(), shadow: b.tasks.shadow(), ...(b.sizes.read() === null ? {} : { sizes: b.sizes.read() }), browser: browserLink()?.status(), ready: readyGoals(store, b.repo), asks: goalAsks(store, b.repo), update: updatePill()?.shown() ?? null })));
   // **A second line waits its turn**: the front's lane answers them one at a time, in the order they came. Refused only past
   // `FRONT.linesWaiting` waiting for the conversation (`front-lane.ts FULL`); an action never waits, so none is refused. A client says that refusal itself (`saidOnTheBus`).
   handlers.set('turn.run', async (params, signal, asked, typedIn) => {

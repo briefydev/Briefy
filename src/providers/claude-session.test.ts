@@ -241,6 +241,24 @@ describe('a session that holds no tool is built without one (B7)', () => {
   });
 });
 
+describe('the CLI’s background work on a session', () => {
+  // A CLI that ends by itself, between two lines and with nobody closing it, ends the work it ran with it.
+  it('says the list heard between lines, and none once the CLI ends by itself', async () => {
+    const heard: { between?: Parameters<NonNullable<ClaudeQuery['between']>>[0]; end?: (cause: Error | null) => void } = {};
+    const quiet: ClaudeQuery = {
+      next: () => new Promise(() => undefined), interrupt: () => Promise.resolve(), setModel: () => Promise.resolve(), applyFlagSettings: () => Promise.resolve(), close: () => Promise.resolve(),
+      between: (listener) => { heard.between = listener; }, ends: (listener) => { heard.end = listener; },
+    };
+    const provider = claudeSessionProvider({ ...ctx, model: 'claude-sonnet-5', effort: 'none', tools: [] }, () => quiet), said: string[][] = [];
+    provider.work?.((tasks) => said.push(tasks.map((t) => t.line)));
+    provider.speaks?.(() => () => undefined);
+    heard.between?.({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'a', task_type: 'local_bash', description: 'npm test' }], uuid: '0-0-0-0-0', session_id: 's' }, { stopped: false, opens: false });
+    heard.end?.(null);
+    expect(said).toEqual([['npm test'], []]);
+    await provider.close();
+  });
+});
+
 describe('one turn at a time on one session (B8)', () => {
   const sealedSession = (): ReturnType<NonNullable<ReturnType<typeof session>['sealed']>> => {
     const sealed = session().sealed?.();

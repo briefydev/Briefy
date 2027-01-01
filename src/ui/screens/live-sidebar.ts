@@ -201,6 +201,7 @@ export const sidebarOf = (f: FrameInput): Sidebar => {
       ...(f.conversation.screen.browser === null ? [] : [browserEntry(f.conversation.screen.browser)]),
     ],
     ...workersOf(f),
+    ...(f.conversation.screen.work.shown.length === 0 ? {} : { cli: f.conversation.screen.work.shown }),
     style: f.ui.marks,
   };
 };

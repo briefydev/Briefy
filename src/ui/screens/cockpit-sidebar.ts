@@ -15,7 +15,7 @@ import { bold, c, type Cell, type Ink, type Row, type Surface } from '../paint/m
 import type { Rect } from './layout.js';
 import { footCells, footRows } from './sidebar-foot.js';
 import { lifted, liftRows, lipRow } from './sidebar-lift.js';
-import { BAR_COLUMN, crewEntries, crewHeader, emptyRows, fitLabel, fitParts, foldCells, foldRows, INDENT, INSET, line, type CrewCounts, type CrewFilter, type Fold } from './sidebar-crew.js';
+import { BAR_COLUMN, crewEntries, crewHeader, emptyRows, fitLabel, fitParts, foldCells, foldRows, INDENT, INSET, line, type CrewCounts, type CrewFilter, type Fold } from './sidebar-crew.js'; import { cliRows } from './sidebar-cli.js'; import type { CliTask } from '../../core/chat-work.js';
 
 /** herdr's `AgentStatus`, and three words of our own. `unknown` is a pane with nothing recognised in it, not an
  *  error. **`stopping` is the sixth**: a worker you told to stop and that has not stopped yet. The reference
@@ -135,6 +135,8 @@ export type Sidebar = {
   readonly counts?: CrewCounts;
   /** The count this client picked, whose rows alone the crew shows. Absent or null: every row. */
   readonly filter?: CrewFilter | null;
+  /** The chat CLI's background work, drawn after the active workers (`sidebar-cli.ts`). */
+  readonly cli?: readonly CliTask[];
   /** Frames left of each half's scroll mark's light (`scroll.ts GLOW`): the half was just scrolled. */
   readonly glow?: Readonly<Record<string, number>>;
 };
@@ -486,7 +488,7 @@ export const sidebarRows = (v: Sidebar, rect: Rect): readonly Row[] => {
   const top = Math.max(0, Math.round(room * (v.split ?? DEFAULT_SPLIT)));
   const gap = gapRow(width);
   const repos = section(shownRepos(v), (r) => repoRows(r, width, style), { shown: top, from: v.reposFrom ?? 0, width, half: REPOS_HALF, glow: glowOf(v, 'repos') });
-  const workers = section(crewEntries(v), (e) => (e.kind === 'worker' ? workerRows(e.worker, width, style) : e.kind === 'fold' ? foldRows(e.fold, width, STATE_WORD) : emptyRows(e.filter, width)), { shown: Math.max(0, room - top - footRows(v.foot)), from: v.workersFrom ?? 0, width, half: WORKERS_HALF, glow: glowOf(v, 'workers') });
+  const workers = section(crewEntries(v), (e) => (e.kind === 'worker' ? workerRows(e.worker, width, style) : e.kind === 'fold' ? foldRows(e.fold, width, STATE_WORD) : e.kind === 'cli' ? cliRows(e.tasks, width) : emptyRows(e.filter, width)), { shown: Math.max(0, room - top - footRows(v.foot)), from: v.workersFrom ?? 0, width, half: WORKERS_HALF, glow: glowOf(v, 'workers') });
   // The workers half runs to the bottom and the collapse control is written *over* its last row, which is what
   // gives its bar the same nine cells herdr's has at twenty-four rows (`agent_sidebar.rs:165-172`).
   const out: Row[] = [reposHeader(width), ...repos, rule(width), crewHeader(width, v), ...workers];

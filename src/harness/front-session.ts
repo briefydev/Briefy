@@ -14,7 +14,7 @@ import { err, tryCatch, type Result } from '../core/result.js';
 import { folderKey } from '../core/same-path.js';
 import { factsOf } from '../providers/catalog.js';
 import { ownWorkOpens } from '../core/setting.js';
-import { openedOn, satOn } from '../providers/two-sessions.js'; import { timersOn } from '../providers/timers-said.js'; import { walledChat } from '../providers/walled-chat.js';
+import { openedOn, satOn } from '../providers/two-sessions.js'; import { chatHeard } from '../providers/chat-heard.js'; import { walledChat } from '../providers/walled-chat.js';
 import { calledOf, rankCandidates } from '../providers/front.js';
 import { spentOn, type Candidate } from '../providers/index.js';
 import { causeIn } from '../core/fault.js';
@@ -105,8 +105,8 @@ export const chatOn = (o: SessionDeps, c: Candidate, { blank = false, why = '' }
   const row = blank || c.saves === undefined ? undefined : lastSaved(o.store, c.saves, { start: sinceStart(o.store, folder) });
   const on = openedOn(row, c.saves);
   const provider = walledChat(c.open(on), o.cwd);
-  // What becomes of the reminders it had set is said from the lists kept, before any line (`timers-said.ts`).
-  provider.timers?.(timersOn({ bus: o.bus, store: o.store, folder }, on, why));
+  // What becomes of the reminders it had set is said from the lists kept, before any line, and its work as it runs.
+  chatHeard(provider, { bus: o.bus, store: o.store, folder }, on, why);
   return provider;
 };
 
