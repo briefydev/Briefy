@@ -50,7 +50,7 @@ const lineOf = (id: string, payload: unknown): Heard | null => {
 /** A button pressed on a card. */
 const pressOf = (id: string, payload: unknown): Heard | null => {
   const read = press.safeParse(payload);
-  return read.success ? { kind: 'press', id, user: read.data.user.id, channel: read.data.channel.id, ts: read.data.message.ts, text: read.data.message.text, value: read.data.actions[0]?.value ?? '' } : null;
+  return read.success ? { kind: 'press', id, user: read.data.user.id, channel: read.data.channel.id, ts: read.data.message.ts, text: unescaped(read.data.message.text), value: read.data.actions[0]?.value ?? '' } : null;
 };
 
 /** A person's direct message, or a pressed button — anything else on an envelope is only acknowledged. */
@@ -66,6 +66,8 @@ export const heardOf = (raw: string): Heard => {
 
 /** Slack reads three characters as its own markup; each is written the way Slack asks for it. */
 const escaped = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+/** …and read back as written, `&amp;` last, so words that hold `&lt;` themselves come back whole. */
+const unescaped = (text: string): string => text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 
 const section = (text: string): Record<string, unknown> => ({ type: 'section', text: { type: 'mrkdwn', text: escaped(text) } });
 /** A card as plain text: a command such as `rm *.log *.tmp` reads as it runs, and words a model wrote never turn into

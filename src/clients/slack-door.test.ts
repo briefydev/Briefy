@@ -39,6 +39,14 @@ describe('what Briefy says in Slack', () => {
     expect(answeredOf('git push?', 'allow').blocks).toEqual([{ type: 'section', text: { type: 'plain_text', text: 'git push?\n→ allow', emoji: false } }]);
   });
 
+  it('shows an answered card as first written, from the text Slack sends back on the press', () => {
+    const command = 'run: cat <in> && ls &lt;kept&gt;';
+    const sent = messageOf({ text: command, options: ['allow'], questionId: 'q6' }).text;
+    const heard = heardOf(JSON.stringify({ type: 'interactive', envelope_id: 'e6', payload: { type: 'block_actions', user: { id: 'U1' }, channel: { id: 'D1' }, message: { ts: '17.6', text: sent }, actions: [{ value: 'q6|allow' }] } }));
+    const answered = answeredOf(heard.kind === 'press' ? heard.text : '', 'allow');
+    expect(answered).toEqual({ text: 'run: cat &lt;in&gt; &amp;&amp; ls &amp;lt;kept&amp;gt;\n→ allow', blocks: [{ type: 'section', text: { type: 'plain_text', text: `${command}\n→ allow`, emoji: false } }] });
+  });
+
   it('reads Yes and No on a card answered with a letter, whose press still sends the letter', () => {
     const buttons = z.object({ elements: z.array(z.object({ text: z.object({ text: z.string() }), value: z.string() })) }).parse(messageOf({ text: 'Carry on?', options: ['y', 'n'], questionId: 'q5' }).blocks.at(-1)).elements;
     expect(buttons.map((b) => [b.text.text, inboundAnswer(b.value)])).toEqual([['Yes', { questionId: 'q5', answer: 'y' }], ['No', { questionId: 'q5', answer: 'n' }]]);
