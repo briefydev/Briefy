@@ -385,7 +385,7 @@ describe('immutable accepted goal parts', () => {
       const held = fileGoalAddition(f, f.id, 'new work', { mode: 'implement', dependsOn: [] });
       if (!held.ok) throw new Error(held.error);
       expect([requiredTask(f.store, held.value).state, goal(f.store, f.id).state, requireGoalParts(f.store, goal(f.store, f.id)).length]).toEqual(['queued', 'awaiting', 2]);
-      expect(f.store.updateGoal(f.id, { state: 'running', summary: '' }).ok).toBe(true);
+      expect(f.store.updateGoal(f.id, { state: 'running', summary: '', heldBy: '' }).ok).toBe(true);
       const inherited = fileGoalAddition(f, f.id, 'Internal repair', { mode: 'implement', dependsOn: [] });
       if (!inherited.ok) throw new Error(inherited.error);
       const internal = requiredTask(f.store, inherited.value);

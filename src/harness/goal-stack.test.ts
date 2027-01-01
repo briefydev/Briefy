@@ -244,7 +244,7 @@ describe('a goal awaiting a task whose checks refused it', () => {
   it.each(['awaiting', 'dropped'] as const)('does not revive a goal explicitly %s by the user when a task resumes', async (state) => {
     const { h, s, refused } = await waitingGoal();
     const summary = state === 'awaiting' ? ownerPaused('g1') : 'stopped by you';
-    h.store.updateGoal('g1', { state, summary });
+    h.store.updateGoal('g1', { state, summary, ...(state === 'awaiting' ? { heldBy: 'user' as const } : {}) });
     queuedAgain(h, refused);
     expect(goalIn(h.store, 'g1')).toMatchObject({ state, summary });
     expect(h.seen.filter((e) => e.type === 'goal.approved')).toMatchObject([{ goalId: 'g1', taskIds: [refused] }]);

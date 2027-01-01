@@ -85,7 +85,7 @@ it('refuses a resume without the user’s authority on their pause, and lifts a 
   // The daemon ended between the stop's request and its kill: the paused row holds both.
   expect(requestTaskStop(s, s.row(), 'stopped from the board').ok).toBe(true);
   expect(resumeWithWords(s, ok(s.row()), { text: '', ownerResume: 'hold' }).ok).toBe(false);
-  expect([s.row().heldBy, taskStopReason(s.store, s.id), s.row().state]).toEqual(['user', 'stopped from the board', 'paused']);
+  expect([s.row().heldBy, taskStopReason(s.store, s.id), s.row().state]).toEqual(['user', 'stopped by you: stopped from the board', 'paused']);
   expect(resumeWithWords(s, ok(s.row()), { text: '', ownerResume: true }).ok).toBe(true);
   expect([s.row().heldBy, taskStopReason(s.store, s.id), s.row().state]).toEqual([undefined, '', 'queued']);
 });

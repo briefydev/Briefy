@@ -395,7 +395,7 @@ const repairCompletionBoot = (store: Store, path: string, id: string, cut: numbe
 const crashCompletionRun = (path: string, cut: number): void => {
   let store = freshStore(path);
   const id = filed(store, 'fake completion request', { state: 'running', workerId: 'fake-worker', repo: REPO });
-  const held = ['work paused by its owner', 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.'].map((brief) => filed(store, brief, { state: 'paused', summary: 'paused by you; /resume to continue', repo: REPO }));
+  const held = ['work paused by its owner', 'Review it.\n\nThis is a short reviewer job. Read only the supplied evidence.'].map((brief) => filed(store, brief, { state: 'paused', summary: 'paused by you; /resume to continue', heldBy: 'user', repo: REPO }));
   const ownerPause = held.map((taskId) => store.task(taskId));
   const orphan = filed(store, 'fake ownerless blocked request', { state: 'blocked', repo: REPO });
   const beforeOrphan = rowOf(store, orphan);

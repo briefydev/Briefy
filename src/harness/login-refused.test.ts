@@ -242,7 +242,7 @@ describe('worker admission uses the sign-in doctor', () => {
     const next = await h.restored();
     expect([h.resume.mock.calls.length, next.asker.pending().length]).toEqual([0, 1]);
     expect(h.store.task('1')).toMatchObject({ ok: true, value: { state: 'paused' } });
-    h.store.updateGoal(goal.value, { state: 'running', summary: '' });
+    expect(h.store.updateGoal(goal.value, { state: 'running', summary: '', heldBy: '' }).ok).toBe(true);
     h.bus.emit({ type: 'goal.resumed', goalId: goal.value });
     await next.holds.recheck();
     expect(h.resume).toHaveBeenCalledExactlyOnceWith('1', expect.stringContaining('signed out'));

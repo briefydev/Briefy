@@ -458,7 +458,7 @@ describe('a paused goal and a paused queued task (S197)', () => {
     // `/resume gN` lifts the hold: the next free slot is the goal task's.
     const order: string[] = [];
     void goalWait.then(() => order.push(goalTask));
-    store.updateGoal(gid, { state: 'running', summary: 'resumed by you' });
+    expect(store.updateGoal(gid, { state: 'running', summary: 'resumed by you', heldBy: '' }).ok).toBe(true);
     expect(gate.hold(goalTask, '')).toBe(true);
     gate.freeSlot(unrelated);
     await Promise.resolve();
@@ -481,7 +481,7 @@ describe('a paused goal and a paused queued task (S197)', () => {
     await Promise.resolve();
     expect(started).toBe(false);
     expect(slots.state()).toMatchObject({ taken: 0, waiting: 1 });
-    store.updateGoal(goal.value, { state: 'running', summary: 'resumed by you' });
+    expect(store.updateGoal(goal.value, { state: 'running', summary: 'resumed by you', heldBy: '' }).ok).toBe(true);
     expect(gate.hold(id, '')).toBe(true);
     await wait;
     expect(started).toBe(true);
