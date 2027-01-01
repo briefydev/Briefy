@@ -10,6 +10,7 @@ import { shellOnlyReads } from '../core/shell-reads.js';
 import { keptFromWorkers, scratchDirs, type Jail } from './jail.js';
 import { reals } from './jail-paths.js';
 import { scratchOf } from './scratch.js';
+import { plainOf } from './plain-card.js';
 
 const FILE_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 /** A name is a place only when its root directory exists on this machine. */
@@ -23,7 +24,7 @@ const isPlace = (path: string): boolean => existsSync(`/${path.split('/')[1] ?? 
  *  "OUTSIDE the worktree" would ask a card each time. */
 type Reach = 'worktree' | 'own' | 'scratch' | 'outside';
 /** Passed by callbacks in the daemon: its environment is not the worker's environment. */
-type PermissionSpace = Pick<Jail, 'scratch' | 'goalFiles'> & { readonly own?: string };
+type PermissionSpace = Pick<Jail, 'scratch' | 'goalFiles'> & { readonly own?: string; /** A jail holds this very call (`plain-card.ts heldBy`). */ readonly held?: true };
 
 /** The root itself or a path below it — never a sibling whose name starts with the root's: `slot-10` is not in `slot-1`. */
 const rootOf = (root: string): string => canonicalPath(root).replace(/(?<!\/)\/+$/u, '');
@@ -132,15 +133,21 @@ const subjectOf = (input: Record<string, unknown>): string => {
   return typeof command === 'string' ? command : JSON.stringify(input);
 };
 
+/** **Whether a jail holds the calls of this worker**: a sandboxed worker's, with a jail that confines. An open worker's run
+ *  as the person, and none does where the jail is off. */
+export const heldBy = (o: { readonly asYou?: unknown; readonly jail?: Pick<Jail, 'backend'> }): { readonly held?: true } =>
+  (o.asYou === undefined && o.jail !== undefined && o.jail.backend !== 'off' ? { held: true } : {});
+
 export const describePermission = (tool: string, input: Record<string, unknown>, cwd = '', own: string | PermissionSpace = ''): PermissionRequest => {
   const space = typeof own === 'string' ? { own } : own;
   const target = subjectOf(input);
   if (FILE_TOOLS.has(tool)) {
     const reach = fileReach(placeOf(input), cwd, space);
-    return { tool, input, what: `${tool} ${target}`, blastRadius: FILE_REACH[reach], reversible: reach !== 'outside' };
+    return { tool, input, what: `${tool} ${target}`, blastRadius: FILE_REACH[reach], reversible: reach !== 'outside', ...plainOf(tool, reach) };
   }
-  if (tool === 'Bash') return { tool, input, what: `run: ${target}`, blastRadius: SHELL_REACH, reversible: shellOnlyReads(target) };
-  return { tool, input, what: `${tool} ${target}`, blastRadius: tool.startsWith('Web') ? 'network' : 'unknown', reversible: false };
+  if (tool === 'Bash') return { tool, input, what: `run: ${target}`, blastRadius: SHELL_REACH, reversible: shellOnlyReads(target), ...plainOf(tool, null, space) };
+  const read = tool === 'Read' ? fileReach(placeOf(input), cwd, space) : null;
+  return { tool, input, what: `${tool} ${target}`, blastRadius: tool.startsWith('Web') ? 'network' : 'unknown', reversible: false, ...plainOf(tool, read) };
 };
 
 /** **A whole session's approval, in one table** (T61). One adapter asks once at spawn for everything its session

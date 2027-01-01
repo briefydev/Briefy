@@ -121,7 +121,16 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    needs you once there is something for you to decide. Code the chat changed itself gets
    no review, and the line under that turn says `not reviewed`. Only a turn that edits a code file gets that line: one
    that changes only documents or data files, such as a spreadsheet or a CSV, shows none, and is not reviewed either. Below
-   full-auto, a card asks before most risky steps. A card opens only in a window on the repo it is for, or in the chat
+   full-auto, a card asks before most risky steps. A permission card's first line says in plain words what kind of call
+   it is and where it acts, such as `Change a file OUTSIDE the project folder, as you, with no sandbox`, `Read a file`,
+   `Send commits to origin` or `Run a command in the sandbox`, from what Briefy knows of the call and never from the
+   command's text. A command is said to run in the sandbox only where a sandbox holds that very call; otherwise the line
+   says no place, since a command reaches whatever its walls allow. That line stands where the reach stood, with the
+   same word for whether it can be undone. Under it comes the exact command or change, whole; then, where the agent's CLI
+   describes the call, its description in quotes under the CLI's name, as its words and not Briefy's; then what the call
+   can reach. The chat's own cards say their command or file call the same way, by the folder the call is made in; they
+   have no reach, so their first line has no word for whether it can be undone, and a call of another kind keeps its own
+   words. The answers do not change. A card opens only in a window on the repo it is for, or in the chat
    that raised it; a window on another repo names that repo under **Needs you** and in the sidebar, and Enter on its
    board row goes there. Every open card counts under **Needs you**, one for a command the chat runs included; Enter on such a
    row opens the card, and it is answered there. The chat, too, is told of the cards its own windows open,

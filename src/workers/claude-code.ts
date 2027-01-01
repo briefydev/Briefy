@@ -348,7 +348,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     const binary = pay.capability.quota === 'plan';
     let rewrites = false, setup = NO_SETUP, ownEnv: Readonly<Record<string, string>> = {};
     const forbids = { ...o, jail }, { allowedTools } = contextForClaude(o.context ?? []), flags = flagSettings(o), typed = typedLevel(o), notes = nestedNotes(o.cwd);
-    const calls = callsOf({ o, held, walls: { reporting: REPORTING_TOOLS, own: home }, boxed: sdkMode(o.profile), rewrites: () => rewrites, dial: () => profile, query: () => q });
+    const calls = callsOf({ o, held, walls: { reporting: REPORTING_TOOLS, own: home }, boxed: sdkMode(o.profile), rewrites: () => rewrites, dial: () => profile, query: () => q, cli: pay.capability.id });
     const env = { ...cliEnv(o, { home, facts, commands }, login?.env ?? {}), ...HEADLESS_SHELL, ...NO_MEMORY, ...cacheLife(), ...CLIENT_APP };
     const options: SdkOptions = {
         ...claudeExecutable(),

@@ -17,7 +17,7 @@ import type { ToolSpec } from '../providers/types.js';
 import { denialOf, type Decision, type PermissionRequest, type SpawnOptions } from './adapter.js';
 import { commandClock, type CommandClock } from './command-clock.js';
 import { daemonGit } from './daemon-git.js';
-import { describePermission } from './describe.js';
+import { describePermission, heldBy } from './describe.js';
 import { spawnEnv, workerEnv } from './env.js';
 import { filterOutput, withoutAnsi } from './filter.js';
 import { GOAL_SPECS, goalInputOf, NO_GOALS } from './goal-tools.js';
@@ -325,7 +325,7 @@ const refusedFirst = (o: SpawnOptions, tool: RawTool, record: Record<string, unk
 
 /** What the gate is asked about a call, or null for nothing. With no sandbox to close a path, that is a file's content too. */
 const requestOf = (o: SpawnOptions, tool: RawTool, record: Record<string, unknown>): PermissionRequest | null =>
-  tool.permission(record, o.cwd, o.jail) ?? (o.asYou !== undefined && tool.touch === 'read' ? describePermission('Read', { file_path: str(record['path']) }, o.cwd, o.jail) : null);
+  tool.permission(record, o.cwd, { ...o.jail, ...heldBy(o) }) ?? (o.asYou !== undefined && tool.touch === 'read' ? describePermission('Read', { file_path: str(record['path']) }, o.cwd, o.jail) : null);
 
 /** Never rules and the jail's lines, then the permission gate, then the handler: the same order every worker gets. */
 /** What the model reads back never holds a secret Briefy knows by where it came from (`keys.ts secretsKnown`). */

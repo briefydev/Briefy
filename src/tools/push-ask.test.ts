@@ -49,6 +49,8 @@ describe.each<Way>(['config', 'folder'])('a push asked at git’s own signal, fr
       expect(branchesIn(remote)).toBe('main');
       expect(asked).toEqual([0, 1].map(() => ({ at: realpathSync(work), remote: 'origin', url: remote, to: remote, refs: [expect.stringMatching(/^HEAD [0-9a-f]{40} refs\/heads\/main [0-9a-f]{40}$/u)] })));
       expect(pushSaid(asked[0] ?? { at: '', remote: '', url: '', to: '', refs: [] })).toBe(`it publishes: git sends HEAD to refs/heads/main to origin (${remote})`);
+      // A ref sent to the same name is said once.
+      expect(pushSaid({ at: '', remote: null, url: null, to: 'x', refs: ['refs/heads/a 1 refs/heads/a 0'] })).toBe('it publishes: git sends refs/heads/a to an address that cannot be shown');
       expect(existsSync(ownHook)).toBe(true);
     } finally { await pushes.close(); }
   });

@@ -12,7 +12,7 @@ import { rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { addUsage, EMPTY_USAGE, type Usage } from '../providers/types.js';
 import { denialOf, type Decision, type SpawnOptions, type Worker, type WorkerEvent } from './adapter.js';
-import { describePermission } from './describe.js';
+import { describePermission, heldBy } from './describe.js';
 import { answersFor } from './claude-stream.js';
 import { callAsked } from './jail-calls.js';
 import { filterOutput } from './filter.js';
@@ -86,7 +86,7 @@ const answerOf = (decision: Decision): HookAnswer => {
 /** What ruling on one tool call reads, and nothing else. Named rather than taken as a whole `PtyWorkerOptions`
  *  so that the ruling can be asked a question without a terminal under it: a worker that must open a terminal
  *  before it can be asked what a question is answered with is a worker whose answer nothing proves (R29). */
-export type PreTool = Pick<PtyWorkerOptions, 'reportPath' | 'askTool' | 'forbid' | 'reporting' | 'asksDeveloper' | 'onPermission' | 'onAsk' | 'cwd' | 'factsDir' | 'present' | 'jail'>;
+export type PreTool = Pick<PtyWorkerOptions, 'reportPath' | 'askTool' | 'forbid' | 'reporting' | 'asksDeveloper' | 'onPermission' | 'onAsk' | 'cwd' | 'factsDir' | 'present' | 'jail' | 'asYou'>;
 
 /** The tools whose purpose is to hand the screen to the developer — the vendor's question, its plan gate. With them
  *  at this terminal they do exactly that, the vendor's own dialog and nothing of ours in front of it (task row 7);
@@ -127,7 +127,7 @@ export const preToolVerdict = async (o: PreTool, hook: Extract<Hook, { hook_even
   if (handedOver !== null) return handedOver;
   // The worker's own private vendor home is the parent of its facts directory: the CLI's sessions, cache and
   // plan documents live there, and the jail already keeps it writable. It is not "outside the worktree".
-  const req = describePermission(hook.tool_name, fields(hook.tool_input), o.cwd, { ...o.jail, own: dirname(o.factsDir) });
+  const req = describePermission(hook.tool_name, fields(hook.tool_input), o.cwd, { ...o.jail, own: dirname(o.factsDir), ...heldBy(o) });
   return answerOf(await o.onPermission(o.present === true ? { ...req, present: true } : req));
 };
 

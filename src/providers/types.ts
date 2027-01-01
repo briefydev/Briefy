@@ -90,7 +90,7 @@ export const whereCommandsRun = (box: Result<Pick<OwnSandbox, 'shut' | 'storeShu
 
 /** Why the harness itself asks leave for a call: its reason as its card says it, '' where it gave none. `person`: its own safety
  *  check hands the call to the person, so nothing but their answer on a card is a yes. */
-export type HarnessAsk = { readonly reason: string; readonly person: boolean; /** The harness is in its own plan mode: what the model reads where the call waits for the plan. */ readonly planning?: string };
+export type HarnessAsk = { readonly reason: string; readonly person: boolean; /** The harness is in its own plan mode: what the model reads where the call waits for the plan. */ readonly planning?: string; /** What the CLI says the call does (`plain-card.ts cliSaid`). */ readonly said?: { readonly by: string; readonly text: string } | undefined };
 
 /** **The launch the person's own line gets** (`tools/own-launch.ts`): no sandbox, the CLI's own permission mode deciding. */
 export type AsYou = {

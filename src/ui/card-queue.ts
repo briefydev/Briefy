@@ -17,6 +17,10 @@ const opensHere = (s: Screen, q: Question): boolean =>
  *  is the whole truth of what is open, so nothing is left closing: a card it still names is open again. */
 export const restoreQuestions = (s: Screen, questions: readonly Question[]): Screen => ({ ...s, questions: questions.filter((q) => opensHere(s, q)), elsewhere: questions.filter((q) => !opensHere(s, q)), closing: [] });
 
+/** A permission card's detail as the request says it. */
+export const permissionDetail = (e: Extract<Stamped, { type: 'permission.request' }>): NonNullable<Question['detail']> =>
+  ({ who: e.workerId, run: e.what, reach: e.blastRadius, reversible: e.reversible, ...(e.why === undefined ? {} : { why: e.why }) });
+
 /** A card is its id: the permission request and the question that answers it are one card, so the second one to
  *  arrive must not double it — the request carries the fuller text, so it wins (R27 session), and the question carries
  *  the answers the gate takes, so its options win. */

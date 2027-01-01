@@ -25,7 +25,7 @@ import { fetchRefusal } from './fetch-site.js';
 import { ruledWhereMade } from './final-call.js';
 import { denialOf, rateLimited, wordsOf, type AskSaid, type SpawnOptions, type SteeredLine, type WorkerEvent } from './adapter.js';
 import { callAsked } from './jail-calls.js';
-import { describePermission, inBackground } from './describe.js';
+import { describePermission, heldBy, inBackground } from './describe.js';
 import { fields } from '../core/json.js';
 import { answerOf, filterOutput } from './filter.js';
 import { isObject } from '../core/schema.js';
@@ -447,7 +447,7 @@ export const permissionGate = (o: SpawnOptions, walls: Walls): CanUseTool => asy
   if (toolName === ASK_TOOL) return answerQuestions(o, input, signal);
   // Reporting is the contract, not an effect: it changes nothing a card could protect — but a rule binds first.
   if (walls.reporting.has(toolName)) return { behavior: 'allow', updatedInput: input };
-  const decision = await o.onPermission(describePermission(toolName, fields(input), o.cwd, { ...o.jail, own: walls.own }), signal);
+  const decision = await o.onPermission(describePermission(toolName, fields(input), o.cwd, { ...o.jail, own: walls.own, ...heldBy(o) }), signal);
   const refusal = denialOf(decision);
   if (refusal !== null) return { behavior: 'deny', message: refusal };
   if (typeof decision === 'object' && 'edit' in decision && typeof decision.edit === 'object' && decision.edit !== null) return { behavior: 'allow', updatedInput: fields(decision.edit) };

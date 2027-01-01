@@ -2,6 +2,7 @@
 // each call, and what it asks is the person's to answer. Briefy asks before that check at a publish, a secret, a delete or
 // an edit past the project, and git asks at a push. Where the CLI does not take the dial's mode, it is put in the one
 // that asks most, and each call but a look or a report is put to Briefy's reading; the task's pane says so.
+import { cliSaid } from './plain-card.js';
 import type { CanUseTool, HookCallback, PermissionMode, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 import { withAbort } from '../core/abort.js';
 import { signInsHidden } from '../core/git-address.js';
@@ -68,6 +69,8 @@ type Given = {
   readonly boxed: PermissionMode;
   /** Whether a hook of the user's may change a call after it was ruled on. */
   readonly rewrites: () => boolean;
+  /** The adapter's id, whose CLI's name says what that CLI says a call does (`plain-card.ts cliSaid`). */
+  readonly cli?: string;
 };
 
 /** What a session's calls go through, and what it is started with. */
@@ -129,13 +132,13 @@ const modeOf = ({ query, dial }: Pick<Given, 'query' | 'dial'>) => {
 };
 
 /** A sandboxed worker's calls: Briefy's gate decides each, whatever mode the CLI is in. */
-const inBox = ({ o, held, walls, boxed, rewrites }: Given): Calls => ({
-  mode: boxed, hook: stillAsks(walls.own, rewrites), gate: permissionGate({ ...o, ...held }, walls),
+const inBox = ({ o, held, walls, boxed, rewrites, cli }: Given): Calls => ({
+  mode: boxed, hook: stillAsks(walls.own, rewrites), gate: permissionGate({ ...o, ...held, onPermission: (req, signal) => held.onPermission({ ...req, ...cliSaid(cli, req.input) }, signal) }, walls),
   decides: () => false, redial: () => undefined, turn: async function* same(turn) { yield* turn; }, env: () => Promise.resolve({}), close: () => Promise.resolve(),
 });
 
 const ownMode = (given: Given, asYou: Launch): Calls => {
-  const { o, walls, dial, held, query } = given, own = startedOnce((over) => asYou.start(over, { person: true }));
+  const { o, walls, dial, held, query, cli } = given, own = startedOnce((over) => asYou.start(over, { person: true }));
   const mode = modeOf({ query, dial }), state = { jailed: false, asYou, cwd: o.cwd }, callOf = callIn(state);
   // Where the CLI's mode does not decide, no other check reads the call; on the plan dial a command that does more than look asks.
   const first = (made?: string): HookCallback =>
@@ -201,7 +204,7 @@ const ownMode = (given: Given, asYou: Launch): Calls => {
     gate: async (tool, made, options) => {
       const updates = offered(options), id = options.toolUseID, now: Pick<PermissionRequest, 'cliDecidesNow'> = mode.decides() ? { cliDecidesNow: true } : {};
       const input = fromTop(tool, made, { cwd: o.cwd, at: folders.get(id) }), call = callOf(tool, input);
-      const put: SpawnOptions['onPermission'] = (req, signal) => held.onPermission({ ...req, ...now, callId: id }, signal);
+      const put: SpawnOptions['onPermission'] = (req, signal) => held.onPermission({ ...req, ...now, callId: id, ...cliSaid(cli, made) }, signal);
       /** Ruled on as it reads from the top, and run as it was made where nobody edited it. */
       const ruled = async (onPermission: SpawnOptions['onPermission'], as = input): ReturnType<CanUseTool> => {
         const said = await permissionGate({ ...o, ...held, onPermission }, walls)(tool, as, options);

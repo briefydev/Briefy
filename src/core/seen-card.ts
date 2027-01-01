@@ -1,12 +1,18 @@
 // A card as it is shown (`seen-text.ts`). What runs, and what an answer means to whoever asked, stays as it was given.
 import { pickedSaid } from './card-words.js';
 import { seenText } from './seen-text.js';
+import type { CardWords } from './card-effects.js';
 
-export const seenCall = <T extends { readonly what: string; readonly blastRadius: string }>(req: T): T => ({ ...req, what: seenText(req.what), blastRadius: seenText(req.blastRadius) });
+type Plain = { readonly plain?: string | undefined; readonly said?: { readonly by: string; readonly text: string } | undefined };
+/** A card's plain line and the CLI's words, as they are shown. */
+const seenWords = ({ plain, said }: Plain): CardWords => ({ ...(plain === undefined ? {} : { plain: seenText(plain) }), ...(said === undefined ? {} : { said: { by: seenText(said.by), text: seenText(said.text) } }) });
+/** …as the card carries them, in their one place (`card-effects.ts cardWords`): nothing where there are none. */
+export const wordsOn = (of: Plain | undefined): { readonly cardWords?: CardWords } => (of?.plain === undefined && of?.said === undefined ? {} : { cardWords: seenWords(of) });
+export const seenCall = <T extends { readonly what: string; readonly blastRadius: string } & Plain>(req: T): T => ({ ...req, what: seenText(req.what), blastRadius: seenText(req.blastRadius), ...seenWords(req) });
 export const seenWhy = (why: string | undefined): { readonly why?: string } => (why === undefined ? {} : { why: seenText(why) });
 
-export const seenCard = <T extends { readonly text: string; readonly options: readonly string[]; readonly detail?: { readonly run: string; readonly reach: string } }>(card: T): T => ({
-  ...card, text: seenText(card.text), options: card.options.map(seenText),
+export const seenCard = <T extends { readonly text: string; readonly options: readonly string[]; readonly detail?: { readonly run: string; readonly reach: string }; readonly cardWords?: Plain }>(card: T): T => ({
+  ...card, text: seenText(card.text), options: card.options.map(seenText), ...wordsOn(card.cardWords),
   ...(card.detail === undefined ? {} : { detail: { ...card.detail, run: seenText(card.detail.run), reach: seenText(card.detail.reach) } }),
 });
 /** The option an answer names as it was shown, or the answer itself. */
