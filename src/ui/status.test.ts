@@ -48,7 +48,7 @@ const treeOf = (over: Partial<WorkerNode> = {}, task: Partial<Tree['tasks'][stri
   return {
     ...base,
     order: ['61'],
-    tasks: { 61: { taskId: '61', brief: 'a task', state: 'running', workers: ['w1'], summary: '', startedAt: MINUTE, endedAt: null, loaded: '', goal: '', lastAction: '', branch: '', reviewOf: null, mode: '', paused: { open: 0, since: null, ms: 0 }, dismissed: false, stage: 'worker', checks: [], costUsd: 0.12, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, inHand: false, ...task } },
+    tasks: { 61: { taskId: '61', brief: 'a task', state: 'running', row: 'running', workers: ['w1'], summary: '', startedAt: MINUTE, endedAt: null, loaded: '', goal: '', lastAction: '', branch: '', reviewOf: null, mode: '', paused: { open: 0, since: null, ms: 0 }, dismissed: false, stage: 'worker', checks: [], costUsd: 0.12, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, inHand: false, ...task } },
     workers: { w1: worker(over) },
   };
 };
@@ -164,7 +164,7 @@ describe('the selected worker’s state, and the fact after it', () => {
   // P14 on a two-core box: the bar said `#61 queued` and nothing else, so a machine holding one worker looked like
   // Briefy doing nothing. What holds it is the row's own reason, as the daemon wrote it (`core/limits.ts queuedLine`).
   it('queued: what holds it, as the row says it — the place, and the machine or the limit in the way', () => {
-    const held = { ...treeOf({}, { state: 'queued', workers: [], startedAt: 0, lastAction: 'queued · 2nd for a slot · this machine holds 1' }), workers: {} };
+    const held = { ...treeOf({}, { state: 'queued', row: 'queued', workers: [], startedAt: 0, lastAction: 'queued · 2nd for a slot · this machine holds 1' }), workers: {} };
     expect(statusOf(inputOf({ live: liveOf(held) })).subject).toEqual({ head: '#61 queued', branch: '', duration: '', next: '2nd for a slot · this machine holds 1' });
     // A row with no reason yet says the state alone, never an empty pair of dots.
     const bare = { ...treeOf({}, { state: 'queued', workers: [], startedAt: 0 }), workers: {} };

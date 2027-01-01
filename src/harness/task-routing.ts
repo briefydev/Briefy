@@ -3,7 +3,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { asAdapterId, identityOf, listOf, retiredAdapterNotice, splitIdentity, type AdapterId, type AdapterList, type Identity } from '../workers/adapter.js';
 import type { Leased } from '../workers/pool.js';
-import { DONE_STATES } from './landing.js';
+import { UNPINNABLE } from '../core/task-takes.js';
 
 type Rows = Pick<Store, 'task' | 'updateTask'>;
 
@@ -73,7 +73,7 @@ export const createTaskPins = (o: { readonly store?: Rows & Pick<Store, 'tasks'>
       const worker = listOf(o.adapters).find((a) => a.capability.id === adapter);
       if (adapter === null || worker === undefined) return err(`no such adapter: ${named.adapter}`);
       const found = row(id);
-      if (found !== undefined && DONE_STATES.has(found.state)) return err(`task #${id} is already ${found.state}`);
+      if (found !== undefined && UNPINNABLE.has(found.state)) return err(`task #${id} is already ${found.state}`);
       if (named.model !== '' && worker.capability.models.length > 0 && !worker.capability.models.includes(named.model)) return err(`no such model on ${named.adapter}: ${named.model}`);
       return save(id, identityOf(adapter, model(named, adapter, found)));
     },

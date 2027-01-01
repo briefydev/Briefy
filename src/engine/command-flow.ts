@@ -21,7 +21,7 @@ import { commandFailed, currentForm, editCommand, refreshCommand, submitCommand,
 const inFront = (s: Session, f: CommandForm): CommandForm => {
   const field = operationOf(f)?.fields[0];
   const taskId = workerOfTab(s.state().ui.cockpit);
-  const listed = field?.key !== 'task' ? [] : taskChoices(s, field.source ?? 'task');
+  const listed = field?.key !== 'task' ? [] : taskChoices(s, field.source ?? 'task', f.spec.name);
   const choice = taskId === null ? onlyReady(field, listed) : listed.find((c) => c.value === taskId);
   return choice === undefined ? f : { ...f, at: 1, values: { ...f.values, task: choice.value }, known: { ...f.known, task: [choice] } };
 };
@@ -30,7 +30,7 @@ const inFront = (s: Session, f: CommandForm): CommandForm => {
 const onlyReady = (field: CommandField | undefined, listed: readonly CommandChoice[]): CommandChoice | undefined => (field?.source === 'ready' && listed.length === 1 ? listed[0] : undefined);
 /** A bare `/merge` with nothing finished opens no form whose search would take the next chat lines: the line goes on
  *  to the daemon, which says what is waiting. */
-const nothingReady = (s: Session, spec: CommandSpec): boolean => spec.operations.length === 1 && spec.operations[0]?.fields[0]?.source === 'ready' && taskChoices(s, 'ready').length === 0;
+const nothingReady = (s: Session, spec: CommandSpec): boolean => spec.operations.length === 1 && spec.operations[0]?.fields[0]?.source === 'ready' && taskChoices(s, 'ready', spec.name).length === 0;
 /** A command's own form, opened — unless it would list nothing (`nothingReady`), when the line goes on as typed. */
 const openSpec = (s: Session, spec: CommandSpec, changed: () => void, run: CommandDeps | undefined): boolean => {
   if (nothingReady(s, spec)) return false;

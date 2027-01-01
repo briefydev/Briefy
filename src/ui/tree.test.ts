@@ -19,6 +19,42 @@ import { BOARD_FACTS, boardRow } from '../evals/board-fixture.js';
 const filedTree = (...ids: readonly string[]): Tree => ids.map((taskId): Stamped => ({ type: 'task.created', taskId, brief: '', compiled: null, seq: 0, at: 0, repo: '' })).reduce(reduceTree, emptyTree());
 
 describe('tree reducer', () => {
+  // The daemon's state and the drawn one are set together: each move an event says leaves `state` the fold of `row`.
+  // A check's result heard after the row left its check draws nothing over where the row now stands.
+  it.each([
+    [{ type: 'task.paused', why: 'by you', lift: '/resume 5' }, 'paused'],
+    [{ type: 'task.failed', message: 'stopped from the board' }, 'failed'],
+    [{ type: 'task.resumed' }, 'queued'],
+  ] as const)('leaves a row that moved during its check as it stands when the red comes late (%o)', (move, row) => {
+    let seq = 0;
+    const at = (e: object): Stamped => stampedSchema.parse({ ...e, taskId: '5', seq: (seq += 1), at: seq, repo: '' });
+    let t = reduceTree(filedTree('5'), at({ type: 'task.started', workerId: 'w-5', adapter: 'a', cwd: '/x', rulesHash: '', cardHash: '', reason: '', light: false }));
+    t = reduceTree(reduceTree(t, at({ type: 'task.verifying', checks: ['test'] })), at(move));
+    const before = t.tasks['5'];
+    t = reduceTree(t, at({ type: 'task.verified', passed: false, ungated: false, checks: [{ name: 'test', ok: false, evidence: 'red' }] }));
+    expect([t.tasks['5']?.row, t.tasks['5']?.lastAction, t.tasks['5']?.stage]).toEqual([row, before?.lastAction, before?.stage]);
+  });
+
+  it('says each task move in the daemon’s own state, and draws it folded', () => {
+    let seq = 0;
+    const at = (e: object): Stamped => stampedSchema.parse({ ...e, taskId: '4', seq: (seq += 1), at: seq, repo: '' });
+    const moves: readonly [object, string, string][] = [
+      [{ type: 'task.started', workerId: 'w-4', adapter: 'a', cwd: '/x', rulesHash: '', cardHash: '', reason: '', light: false }, 'running', 'running'],
+      [{ type: 'task.verifying', checks: ['test'] }, 'verifying', 'running'],
+      [{ type: 'task.verified', passed: false, ungated: false, checks: [{ name: 'test', ok: false, evidence: 'red' }] }, 'running', 'running'],
+      [{ type: 'task.paused', why: 'by you', lift: '/resume 4' }, 'paused', 'paused'],
+      [{ type: 'task.resumed' }, 'queued', 'queued'],
+      // A block by its event alone, no board row after it: drawn paused with no clock, and not offered to /remove.
+      [{ type: 'task.paused', why: 'behind #3, which failed', lift: '/resume 3', blocked: true }, 'blocked', 'paused'],
+      [{ type: 'task.failed', message: 'it failed' }, 'failed', 'failed'],
+    ];
+    let t = filedTree('4');
+    for (const [e, row, state] of moves) {
+      t = reduceTree(t, at(e));
+      expect([t.tasks['4']?.row, t.tasks['4']?.state]).toEqual([row, state]);
+    }
+  });
+
   // A conflict naming paths is what `/merge` meets again; one naming none is not read, and new work of the task clears it.
   it('keeps a merge’s conflict on its task until new work of it is done', () => {
     const conflicted = (files: readonly string[]) => (t: Tree): Tree => reduceTree(t, { type: 'merge.conflicted', workId: '3', into: 'main', files: [...files], tip: 'a', from: 'b', seq: 2, at: 2, repo: '' });

@@ -394,7 +394,7 @@ const eventSchema = z.discriminatedUnion('type', [
    *  `task.failed` with a message that began "paused", and every surface that did not read the message drew a
    *  failed row: the board, the room's line, the notice. A pause is its own fact (R29): who asked for it, and the
    *  one command that ends it. The worker's checkpoint is on the row; `/resume` picks it up from there. */
-  z.object({ type: z.literal('task.paused'), taskId: z.string(), /** Who asked: `by you`, or the pausing gate's own sentence. */ why: z.string(), /** The command that carries on: `/resume <id>`. */ lift: z.string() }),
+  z.object({ type: z.literal('task.paused'), taskId: z.string(), /** Who asked: `by you`, or the pausing gate's own sentence. */ why: z.string(), /** The command that carries on: `/resume <id>`. */ lift: z.string(), /** The row is `blocked` behind other work, not `paused`: absent for a pause. */ blocked: z.literal(true).optional() }),
   /** **A resume is taken** (row 41): the task is work about to start again from this moment — `queued` on its row, said
    *  here in the same act, until a worker takes it a slot, a compile and a boot later (`task.started`). Until it was
    *  said, every surface and every wait read the task as paused, or stranded, in between; and the turn that took it

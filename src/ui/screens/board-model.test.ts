@@ -483,7 +483,8 @@ it('keeps check news on cheap row entries and refreshes the selected row’s tab
 
   const red = advance(done, ev({ type: 'task.progress', taskId: '84', check: 'test', ok: false, ms: 10, runs: 2 }));
   expect(title(red)).toBe('Board   Changes   Review   Checks ✗');
-  const retry = advance(red, ev({ type: 'task.verifying', taskId: '84', checks: ['test'] }));
+  // A finished task runs its checks again only after a start.
+  const retry = advance(advance(red, started('84')), ev({ type: 'task.verifying', taskId: '84', checks: ['test'] }));
   expect(title(retry)).toBe('Board   Changes   Review   Checks ●');
   const refused = advance(retry, ev({ type: 'task.verified', taskId: '84', passed: false, checks: [{ name: 'test', ok: false, rule: '', evidence: 'broken' }] }));
   expect(title(refused)).toBe('Board   Changes   Review   Checks ✗');
