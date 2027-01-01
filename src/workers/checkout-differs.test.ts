@@ -5,9 +5,14 @@ import { sayDiffering } from './checkout-differs.js';
 import * as daemonGit from './daemon-git.js';
 import { fixtureRepo, tempDir } from './fixture.js';
 
-const told = async (cwd: string | undefined, ms?: number): Promise<readonly string[]> => {
+/** A bound no stalled runner reaches: a right count is never cut to nothing. Only the bound's own case uses the module's. */
+const WIDE_MS = 30_000;
+
+/** `MODULE`: the read keeps the module's own bound. */
+const MODULE = 'module';
+const told = async (cwd: string | undefined, ms: number | typeof MODULE = WIDE_MS): Promise<readonly string[]> => {
   const said: string[] = [];
-  await sayDiffering(cwd, (text) => said.push(text), ms);
+  await sayDiffering(cwd, (text) => said.push(text), ms === MODULE ? undefined : ms);
   return said;
 };
 
@@ -38,7 +43,7 @@ describe('the files a checkout holds apart from its last commit', () => {
   it('hand git its bound: the one given, or the module’s 2 s', async () => {
     const repo = await fixtureRepo({ 'a.txt': 'one\n' }, 'the start'), asked = vi.spyOn(daemonGit, 'daemonGit');
     await told(repo, 1234);
-    await told(repo);
+    await told(repo, MODULE);
     expect(asked.mock.calls.map(([, , io]) => io?.timeout)).toEqual([1234, 2000]);
   });
 });
