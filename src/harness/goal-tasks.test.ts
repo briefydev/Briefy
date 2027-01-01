@@ -103,6 +103,15 @@ const landed = (r: Ready, bus: ReturnType<typeof recording>['bus']): void => {
 // A finished fix must not read `done` for good once the task it fixes has merged, or the board lists it as waiting on a
 // merge.
 describe('a task whose PR merged', () => {
+  /** A task landed at the head one finished fix verified, and the bus its news went on. */
+  const withFix = async () => {
+    const r = await readyTask();
+    const fix = fixOf(r, tipOf(r), { name: 'in-the-pr' }), { bus, seen } = recording(r.store);
+    landed(r, bus);
+    const task = { id: r.id, head: fix.sha };
+    return { r, fix, seen, task, marked: (g: typeof gitAsync = gitAsync) => taskFixesMerged({ store: r.store, bus }, g, r.repo, task) };
+  };
+
   it('takes the finished fix whose verified commit is in the head that merged — and no other, whatever a branch is named', async () => {
     const r = await readyTask();
     const inPr = fixOf(r, tipOf(r), { name: 'in-the-pr' });
@@ -116,33 +125,40 @@ describe('a task whose PR merged', () => {
     const { bus, seen } = recording(r.store);
     try {
       landed(r, bus);
-      expect(await taskFixesMerged(r.store, gitAsync, r.repo, task)).toEqual([inPr.id]);
+      expect(await taskFixesMerged({ store: r.store, bus }, gitAsync, r.repo, task)).toEqual([inPr.id]);
       expect([inPr, late, empty, elsewhere].map((fix) => board(r.store, fix.id)?.state)).toEqual(['merged', 'done', 'done', 'done']);
       // Only the task itself landed: a carried fix gets no merge event of its own, so no undo and no learned rule.
       expect(seen.filter((e) => e.type === 'task.merged')).toMatchObject([{ taskId: r.id }]);
       // A second reading finds nothing left to mark, and no head is no proof.
-      expect(await taskFixesMerged(r.store, gitAsync, r.repo, task)).toEqual([]);
-      expect(await taskFixesMerged(r.store, gitAsync, r.repo, { id: r.id, head: '' })).toEqual([]);
+      expect(await taskFixesMerged({ store: r.store, bus }, gitAsync, r.repo, task)).toEqual([]);
+      expect(await taskFixesMerged({ store: r.store, bus }, gitAsync, r.repo, { id: r.id, head: '' })).toEqual([]);
     } finally { r.store.close(); }
   });
 
-  it('is never in the way of the merge already saved: git unread, or a fix that changed while git was read', async () => {
-    const r = await readyTask();
-    const fix = fixOf(r, tipOf(r), { name: 'in-the-pr' });
-    const task = { id: r.id, head: fix.sha };
-    const { bus } = recording(r.store);
+  it('says a fix that landed but whose row could not be saved: it landed, and only the board still reads it done', async () => {
+    const { r, fix, seen, marked } = await withFix();
     try {
-      landed(r, bus);
+      const save = r.store.updateTask.bind(r.store);
+      vi.spyOn(r.store, 'updateTask').mockImplementation((id, patch) => (id === fix.id && patch.state === 'merged' ? err(new Error('row changed')) : save(id, patch)));
+      expect(await marked()).toEqual([]);
+      expect(seen.find((e) => e.type === 'task.alert' && e.taskId === fix.id)).toMatchObject({ kind: 'declared', detail: `#${fix.id} landed with #${r.id}, but its row could not be saved, so the board still reads it done: row changed` });
+      expect(board(r.store, fix.id)?.state).toBe('done');
+    } finally { vi.restoreAllMocks(); r.store.close(); }
+  });
+
+  it('is never in the way of the merge already saved: git unread, or a fix that changed while git was read', async () => {
+    const { r, fix, marked } = await withFix();
+    try {
       // Git cannot be read, or throws: the fix is left unmarked and nothing is thrown.
-      expect(await taskFixesMerged(r.store, () => Promise.resolve(err('git interrupted')), r.repo, task)).toEqual([]);
-      expect(await taskFixesMerged(r.store, () => Promise.reject(new Error('git gone')), r.repo, task)).toEqual([]);
+      expect(await marked(() => Promise.resolve(err('git interrupted')))).toEqual([]);
+      expect(await marked(() => Promise.reject(new Error('git gone')))).toEqual([]);
       expect(board(r.store, fix.id)?.state).toBe('done');
       // A fix that changed while git was read — here it now answers to another row — is left as it stands.
       const changed: typeof gitAsync = (cwd, args) => {
         expect(r.store.updateTask(fix.id, { reviewOf: '9999' }).ok).toBe(true);
         return gitAsync(cwd, args);
       };
-      expect(await taskFixesMerged(r.store, changed, r.repo, task)).toEqual([]);
+      expect(await marked(changed)).toEqual([]);
       expect(board(r.store, fix.id)).toMatchObject({ state: 'done', reviewOf: '9999' });
     } finally { r.store.close(); }
   });

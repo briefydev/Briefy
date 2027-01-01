@@ -73,7 +73,7 @@ describe('a rebase landing replays in the task’s checkout', () => {
   // A finished task of its own gives its checkout back a week on (task row 83); its branch still lands as the repo asks.
   it('replays a task whose checkout was given back in a throwaway of its branch, and leaves none behind', async () => {
     const r = await readyTask({ before: landsByRebase() });
-    expect(await reclaim(r.store, r.repo, { id: r.id, kind: 'task', worktree: r.path, branch: board(r.store, r.id)?.branch ?? null })).toBe('gone');
+    expect(await reclaim(r.store, r.repo, { id: r.id, kind: 'task', worktree: r.path, branch: board(r.store, r.id)?.branch ?? null }, { bus: createBus() })).toBe('gone');
     // Another test file of the same run cuts throwaways beside these: the ones cut here are read off the cuts themselves.
     const made: string[] = [], real = throwaway.checkoutAt;
     const cuts = vi.spyOn(throwaway, 'checkoutAt').mockImplementation(async (...args) => {
@@ -102,7 +102,7 @@ describe('a rebase landing and the give-back of the task’s checkout', () => {
     const reads = async (): Promise<void> => { for (let i = 0; i < READS; i += 1) await checkoutGit(r.path, ['status', '--porcelain']); };
     return {
       r, branch, order, reads,
-      back: (held: Promise<undefined> = Promise.resolve(undefined)) => reclaim(r.store, r.repo, { id: r.id, kind: 'task', worktree: r.path, branch }, { recycle: async () => { order.push('give-back'); await held; return false; } }),
+      back: (held: Promise<undefined> = Promise.resolve(undefined)) => reclaim(r.store, r.repo, { id: r.id, kind: 'task', worktree: r.path, branch }, { recycle: async () => { order.push('give-back'); await held; return false; }, bus: createBus() }),
       land: (during: () => Promise<void>, forwarding: () => Promise<void> = () => Promise.resolve()) => landWork({ repo: async (cwd, args) => {
         if (args.includes('--ff-only')) { await forwarding(); order.push('fast-forward'); }
         return inRepo(cwd, args);

@@ -1167,6 +1167,23 @@ describe('a task the day’s ceiling held', () => {
     goals.stop();
   });
 
+  // A task blocked behind the held one, whose row cannot be saved when that one finishes and frees it, is said and not
+  // only logged: the runner hands `unblock` its bus.
+  it('says where the task blocked behind it could not be queued again once it finished', async () => {
+    const { h, goals } = await firstHeld(session('y'));
+    expect(stateOfTask(h, '3')).toBe('blocked');
+    const save = h.store.updateTask.bind(h.store);
+    const refused = vi.spyOn(h.store, 'updateTask').mockImplementation((id, patch) => (id === '3' && patch.state === 'queued' && patch.fromStates?.includes('blocked') === true ? err(new Error('row changed')) : save(id, patch)));
+    try {
+      resume(h);
+      reportDone(h, '1');
+      await vi.waitFor(() => {
+        expect(h.seen.filter((e) => e.type === 'task.alert' && e.taskId === '3')).toContainEqual(expect.objectContaining({ kind: 'declared', detail: 'could not save work state: row changed' }));
+      }, WAIT);
+      expect(stateOfTask(h, '3')).toBe('blocked');
+    } finally { refused.mockRestore(); goals.stop(); }
+  });
+
   it('keeps the goal waiting on it across a restart: its row as it was, nothing refiled, and its /resume carries it on', async () => {
     const s = await firstHeld(session('y'));
     const again = restarted(s);

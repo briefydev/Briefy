@@ -338,8 +338,8 @@ type Unblock = {
   readonly rows: readonly TaskRow[];
   readonly stateOf: (row: TaskRow) => string;
   readonly goal: GoalRow | null;
+  readonly bus: EventBus;
   /** The goal runner's own memory of a row: started, and how it settled — both have to forget a row that runs again. */
-  readonly bus?: EventBus;
   readonly forget: readonly { readonly delete: (taskId: string) => boolean }[];
 };
 

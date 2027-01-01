@@ -161,7 +161,7 @@ const giveBack = async (store: Store, repo: string | null, row: { readonly id: s
  *  also takes its turn behind Briefy's own work there (`carry.ts carryTo`, `integrate.ts landBranch`, `merge-way.ts
  *  replayed`); `still` is asked then. */
 const leaving = new Map<string, Promise<Reclaimed>>();
-export const reclaim = async (store: Store, repo: string | null, row: Parameters<typeof giveBack>[2], to: { readonly recycle?: Pool['recycle']; readonly bus?: Pick<EventBus, 'emit'> | undefined; readonly still?: () => boolean } = {}): Promise<Reclaimed> => {
+export const reclaim = async (store: Store, repo: string | null, row: Parameters<typeof giveBack>[2], to: { readonly recycle?: Pool['recycle']; readonly bus: Pick<EventBus, 'emit'> | undefined; readonly still?: () => boolean }): Promise<Reclaimed> => {
   const path = row.worktree ?? '';
   for (let going = leaving.get(path); going !== undefined; going = leaving.get(path)) {
     if ((await going.catch(() => 'refused')) === 'gone') return 'gone';

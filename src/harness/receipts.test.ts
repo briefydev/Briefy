@@ -487,7 +487,7 @@ describe('native completion retirement', () => {
         expect(row.summary).toContain('native close unconfirmed');
         expect(row.ownerToken).toBeTruthy();
         expect(row.worktree).toBeTruthy();
-        expect(await reclaim.givenBack(booted.store, cwd, { recycle: () => Promise.resolve(false) }, '7')).toBeNull();
+        expect(await reclaim.givenBack(booted.store, cwd, { recycle: () => Promise.resolve(false), bus: createBus() }, '7')).toBeNull();
         expect(await reclaim.reclaimSpent(booted.store, cwd)).toEqual({ swept: 0, kept: 0, checkouts: [] });
         expect(taskIn(booted.store, '7')?.worktree).toBe(row.worktree);
         expect(recycled).toEqual([]);

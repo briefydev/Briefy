@@ -1,6 +1,7 @@
 // A tell is never lost between legs. S46: one said to a paused task was refused as "not running", and the words were
 // gone by the time it was resumed. S150: one said while a task was handed from one worker to the next interrupted the
 // worker taking over, and reached it only a leg late.
+import { createBus } from '../core/events.js';
 import { reachNow } from '../workers/check-door.js';
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
@@ -266,7 +267,7 @@ it.each([
   const retained = async (original: CompletedFeedback): Promise<void> => {
     expect(await until(() => reviewHeld(original.id), 10_000)).toBe(true);
     const before = feedbackCompletion(board(b.store, original.id));
-    expect(await givenBack(b.store, cwd, { recycle }, original.id)).toBeNull();
+    expect(await givenBack(b.store, cwd, { recycle, bus: createBus() }, original.id)).toBeNull();
     expect(await reclaimSpent(b.store, cwd)).toEqual({ swept: 0, kept: 0, checkouts: [] });
     expect(recycle).not.toHaveBeenCalled();
     expect(plainRow(board(b.store, original.id))).toEqual(before);
@@ -286,7 +287,7 @@ it.each([
    *  that failed. The row keeps its branch, brief and finished state — merged where the round’s note let the work go on. */
   const released = async (original: CompletedFeedback, state: 'done' | 'merged' = 'done'): Promise<void> => {
     expect(await until(() => reviewSettled(original.id), 10_000)).toBe(true);
-    await givenBack(b.store, cwd, { recycle }, original.id);
+    await givenBack(b.store, cwd, { recycle, bus: createBus() }, original.id);
     expect(await until(() => (board(b.store, original.id)?.worktree ?? '') === '', 10_000)).toBe(true);
     const landing = state === 'merged' ? `the landing ${await until(() => landingOver(original.id), LANDING_MOST_MS) ? 'ended' : 'said no end'}, and ` : '';
     const row = board(b.store, original.id);

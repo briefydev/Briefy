@@ -265,7 +265,7 @@ describe('a merged task gives its checkout back', () => {
     const r = await readyTask();
     landedElsewhere(r);
     const row = { id: r.id, kind: 'task' as const, worktree: r.path, branch: `feat/task-${r.id}` };
-    expect(await Promise.all([results.reclaim(r.store, r.repo, row), reclaimSpent(r.store, r.repo), results.reclaim(r.store, r.repo, row)])).toEqual(['gone', ONE, 'gone']);
+    expect(await Promise.all([results.reclaim(r.store, r.repo, row, { bus: undefined }), reclaimSpent(r.store, r.repo), results.reclaim(r.store, r.repo, row, { bus: undefined })])).toEqual(['gone', ONE, 'gone']);
     expect(existsSync(r.path)).toBe(false);
   });
 
@@ -470,7 +470,7 @@ describe('a merged task gives its checkout back', () => {
     const ready = await readyTask();
     writeFileSync(join(ready.path, 'UNSAVED.md'), 'typed and never committed\n');
     const pool = noSpare();
-    expect(await givenBack(ready.store, ready.repo, pool, ready.id)).toBe('kept');
+    expect(await givenBack(ready.store, ready.repo, { ...pool, bus: createBus() }, ready.id)).toBe('kept');
     expect(await reclaimSpent(ready.store, ready.repo, afterTheWait())).toEqual({ swept: 0, kept: 1, checkouts: [{ id: ready.id, kind: 'task', path: ready.path }] });
     // Never offered as a slot either: a slot is cleaned of every untracked file.
     expect({ there: existsSync(join(ready.path, 'UNSAVED.md')), offered: pool.offered }).toEqual({ there: true, offered: [] });
@@ -485,7 +485,7 @@ describe('a task’s checkout is given back the moment it ends', () => {
     review.store.updateTask(review.id, { mode: 'review' });
     const done = await readyTask();
     const pool = noSpare();
-    const back = [await givenBack(review.store, review.repo, pool, review.id), await givenBack(done.store, done.repo, pool, done.id)];
+    const back = [await givenBack(review.store, review.repo, { ...pool, bus: createBus() }, review.id), await givenBack(done.store, done.repo, { ...pool, bus: createBus() }, done.id)];
     expect({ back, offered: pool.offered, there: [existsSync(review.path), existsSync(done.path)], rows: [board(review.store, review.id)?.worktree, board(done.store, done.id)?.worktree] })
       .toEqual({ back: ['gone', 'gone'], offered: [review.path, done.path], there: [false, false], rows: ['', ''] });
     expect(git(done.repo, ['rev-parse', '--verify', '--quiet', `feat/task-${done.id}`]).trim()).not.toBe('');
@@ -495,7 +495,7 @@ describe('a task’s checkout is given back the moment it ends', () => {
     const done = await readyTask();
     const installs = (worktree: string | null): string => join(toolHome(), 'maven', 'installed', scratchFiles.installsOf({ id: done.id, goalId: null, worktree }), 'module');
     mkdirSync(installs(done.path), { recursive: true });
-    expect(await givenBack(done.store, done.repo, noSpare(), done.id)).toBe('gone');
+    expect(await givenBack(done.store, done.repo, { ...noSpare(), bus: createBus() }, done.id)).toBe('gone');
     await reclaimSpent(done.store, done.repo);
     expect(existsSync(installs(board(done.store, done.id)?.worktree ?? null))).toBe(true);
     const merged = await mergeTask({ store: done.store, bus: createBus() }, done.repo, done.id);
@@ -509,7 +509,7 @@ describe('a task’s checkout is given back the moment it ends', () => {
     const done = await readyTask();
     const offered: string[] = [];
     const takes = { recycle: (w: Worktree): Promise<boolean> => { offered.push(w.path); return Promise.resolve(true); } };
-    expect(await givenBack(done.store, done.repo, takes, done.id)).toBe('gone');
+    expect(await givenBack(done.store, done.repo, { ...takes, bus: createBus() }, done.id)).toBe('gone');
     expect({ offered, row: board(done.store, done.id)?.worktree, there: existsSync(done.path) }).toEqual({ offered: [done.path], row: '', there: true });
   });
 
@@ -521,11 +521,11 @@ describe('a task’s checkout is given back the moment it ends', () => {
     let resumed: Promise<boolean> | undefined;
     const pool = { recycle: (): Promise<boolean> => { resumed = backs.settled(id).then(() => existsSync(path)); return Promise.resolve(false); } };
     const failed: unknown[] = [];
-    const backs = createGiveBacks({ store, repo, pool, going: () => going, failed: (_, e) => failed.push(e) });
+    const backs = createGiveBacks({ store, repo, pool, bus: createBus(), going: () => going, failed: (_, e) => failed.push(e) });
     // Each give-back is awaited only after what runs beside it is checked: the order and the hold are what this proves.
     const first = backs.ended(id);
     // One give-back at a time per repo, in the order asked: one asked after it answers once it has been through.
-    expect(await givenBack(store, repo, pool, 'no such task')).toBeNull();
+    expect(await givenBack(store, repo, { ...pool, bus: createBus() }, 'no such task')).toBeNull();
     await first;
     expect({ there: existsSync(path), row: board(store, id)?.worktree, resumed }).toEqual({ there: true, row: path, resumed: undefined });
     going = false;
@@ -540,7 +540,7 @@ describe('a task’s checkout is given back the moment it ends', () => {
     const paused = await readyTask();
     pausedAgain(paused);
     const pool = noSpare();
-    expect(await givenBack(paused.store, paused.repo, pool, paused.id)).toBeNull();
+    expect(await givenBack(paused.store, paused.repo, { ...pool, bus: createBus() }, paused.id)).toBeNull();
     expect({ there: existsSync(paused.path), offered: pool.offered }).toEqual({ there: true, offered: [] });
   });
 
@@ -604,7 +604,7 @@ describe('/merge, /drop and /pr say what git actually did', () => {
 
   it('still merges a task whose checkout was given back — the branch is the work', async () => {
     const { repo, store, path, id } = await readyTask();
-    expect(await results.reclaim(store, repo, { id, kind: 'task', worktree: path, branch: `feat/task-${id}` })).toBe('gone');
+    expect(await results.reclaim(store, repo, { id, kind: 'task', worktree: path, branch: `feat/task-${id}` }, { bus: createBus() })).toBe('gone');
     expect(existsSync(path)).toBe(false);
     expect((await mergeTask({ store, bus: createBus() }, repo, id)).ok).toBe(true);
     expect(existsSync(join(repo, 'WORK.md'))).toBe(true);

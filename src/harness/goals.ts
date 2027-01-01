@@ -370,7 +370,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     outcome.set(taskId, settled);
     const goalId = goalOf(taskId);
     if (goalId === null) return;
-    if (settled === 'done') { unblock({ store: o.store, rows: rowsOf(goalId), stateOf, goal: goalRow(goalId), forget: [started, outcome] }, taskId); landedOn.add(goalId); }
+    if (settled === 'done') { unblock({ store: o.store, bus: o.bus, rows: rowsOf(goalId), stateOf, goal: goalRow(goalId), forget: [started, outcome] }, taskId); landedOn.add(goalId); }
     resumeWaiting(goalId, taskId); advance(goalId);
   };
 
