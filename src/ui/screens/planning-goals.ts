@@ -2,7 +2,7 @@
 // goal is kept off `goal.planning` — since when, the step it is on — until any other news of it: its plan, its
 // approval, its end, or the planner's failure (`goal.waiting`). The chat's live line (`live-fact.ts`) and the board's
 // row (`board-goals.ts`) read this one fact.
-import type { Stamped } from '../../core/events.js';
+import { goalOutcome, type Stamped } from '../../core/events.js';
 
 export type PlanningGoal = {
   readonly goalId: string;
@@ -48,7 +48,7 @@ export const readyOf = (goals: readonly ReadyGoal[]): ReadyGoals => Object.fromE
 
 /** A goal's news after it was done: anything but its done is the end of its wait on you. */
 const ENDS_READY: ReadonlySet<string> = new Set([...GOAL_NEWS, 'goal.resumed', 'goal.landed', 'goal.parts-recorded']);
-const doneClean = (e: Extract<Stamped, { type: 'goal.done' }>): boolean => (e.state ?? (e.failed === 0 ? 'done' : 'failed')) === 'done';
+const doneClean = (e: Extract<Stamped, { type: 'goal.done' }>): boolean => goalOutcome(e) === 'done';
 
 /** The ready goals after `e`, the same object where it changed none of them. */
 export const readyAfter = (ready: ReadyGoals, e: Stamped): ReadyGoals => {

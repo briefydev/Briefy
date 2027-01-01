@@ -1,6 +1,6 @@
 // Diagnostics observe existing authority; neither a label nor a failed label write authorizes another attempt.
 import { isDeepStrictEqual } from 'node:util';
-import { asStamped, type EventBus, type RequestCause, type Stamped } from '../core/events.js';
+import { asStamped, goalOutcome, type EventBus, type RequestCause, type Stamped } from '../core/events.js';
 import { attempt, ok, orThrow, type Result } from '../core/result.js';
 import { log } from '../core/log.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
@@ -14,7 +14,7 @@ export type Diagnostic = Extract<Stamped, { readonly type: 'request.diagnostic' 
 export const diagnosticKind = (event: Source): Diagnostic['kind'] | null => {
   if (event.type === 'task.failed') return 'failure';
   if (event.type === 'task.correction') return 'correction';
-  if (event.type === 'goal.done') return event.state === 'failed' || event.failed > 0 ? 'failure' : null;
+  if (event.type === 'goal.done') return goalOutcome(event) === 'failed' ? 'failure' : null;
   if (event.type === 'goal.dropped') return event.state === 'failed' ? 'failure' : null;
   return event.choice === 'waiting' ? 'owner-needed' : null;
 };

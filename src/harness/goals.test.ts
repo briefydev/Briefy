@@ -1034,6 +1034,8 @@ describe('goals', () => {
       expect(taskIn(s.h.store, '3')?.state).toBe('blocked');
       expect(s.h.seen.some((e) => e.type === 'goal.done' && e.state === 'done')).toBe(false);
       expect(goalOf(s.h)?.summary).toContain('has no current completion evidence');
+      // Nothing failed and nothing is wrong on its branch: the note is completion's, counted as neither.
+      expect(s.h.seen.filter((e) => e.type === 'goal.done').at(-1)).toMatchObject({ state: 'failed', failed: 0, notes: 0 });
     } finally { s.goals.stop(); }
   });
 

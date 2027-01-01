@@ -11,7 +11,7 @@ import { NOT_STARTED } from '../core/board.js';
 import { BY_YOU } from '../tools/types.js';
 import { FRONT } from '../core/budgets.js';
 import { PICTURE_ENDS } from '../core/files.js';
-import { goalDropState, goalTally, type EventBus, type NewsAbout, type Stamped } from '../core/events.js';
+import { goalDropState, goalOutcome, goalTally, type EventBus, type NewsAbout, type Stamped } from '../core/events.js';
 import { STOPPED_BY_BRIEFY, FRONT_ONLY, heldMerge, liftSaid, notesSaid, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou, stopResumes, unaskedSaid } from '../core/words.js'; import { submodulesNote } from '../core/submodules.js';
 export { shownNews } from '../core/words.js';
 import { UNGATED_HERE } from '../core/prefer.js';
@@ -158,13 +158,16 @@ export const wakeLine = (e: Stamped, gates: Gates = new Map(), stands: Stands = 
   // A goal done says its tally and two commands, never its summary: every task's own, said as each landed, read as noise
   // glued in one paragraph (the first-time walk, 2026-11-28). Failed, its why first (task row 102: cut off, the chat named
   // a cause of its own). Merged, it is said once: the `/merge` that asked for it says nothing more (`endedNews`).
-  if (e.type === 'goal.done') return e.failed === 0 ? goalDoneLine(e, stands) : `goal ${e.goalId} failed — ${wholeWhy(e.summary, e.goalId)} · ${goalTally(e)}${leftOpen(e)}`;
+  if (e.type === 'goal.done') return goalOutcome(e) === 'done' ? goalDoneLine(e, stands) : goalMissedLine(e);
   if (e.type === 'goal.merged') return goalMergedLine(e);
   if (e.type === 'goal.dropped') return interruption(e);
   if (e.type === 'goal.waiting') return waitingLine(e);
   if (e.type === 'task.answered') return answeredLine(e);
   return taskLine(e, gates, stands);
 };
+/** Not met with nothing failed (completion's parts check, every part let go) is said so, never as a failure. */
+const goalMissedLine = (e: Of<'goal.done'>): string =>
+  `goal ${e.goalId} ${e.failed === 0 ? `not met — ${wholeWhy(e.summary, e.goalId)} · ${goalTally(e)} — /report ${e.goalId}` : `failed — ${wholeWhy(e.summary, e.goalId)} · ${goalTally(e)}`}${leftOpen(e)}`;
 const goalDoneLine = (e: Of<'goal.done'>, stands: Stands): string => `goal ${e.goalId} done · ${goalTally(e)} — ${[landsNext(e.goalId, stands, `/merge ${e.goalId} lands it`), `/diff ${e.goalId} reads it`].filter((part) => part !== '').join(', ')}${leftOpen(e)}`;
 /** A goal's wait. The user's own words ride along for the front (plan step 3): a side of a conflict they never wrote is
  *  Briefy's to settle. On a line of the front's own, never drawn (`words.ts FRONT_ONLY`). */
@@ -182,7 +185,7 @@ const routine = (e: Stamped): boolean => {
   if (e.type === 'task.reviewed') return blockingOf(e) === 0;
   // A stop you made is news you made: said as it landed, no model on it (task row 113).
   if (e.type === 'task.failed') return stoppedByYou(e.message);
-  return e.type === 'goal.done' ? e.failed === 0 && (e.open ?? []).length === 0 : SAID_AS_IS.has(e.type);
+  return e.type === 'goal.done' ? goalOutcome(e) === 'done' && (e.open ?? []).length === 0 : SAID_AS_IS.has(e.type);
 };
 
 /** One line of the front's news, made as it is said — work moves on while its line waits — and whether it is routine (`routine`). */
@@ -191,7 +194,7 @@ type News = { readonly line: () => string; readonly routine: boolean; readonly a
 export type SaidNews = Omit<News, 'line'> & { readonly line: string };
 
 /** What a line of news is about, off its event: the task or the goal it names, and whether the work failed. */
-const aboutOf = (e: Stamped): NewsAbout => ({ ...(e.type.startsWith('task.') && 'taskId' in e && typeof e.taskId === 'string' ? { taskId: e.taskId } : {}), ...(e.type.startsWith('goal.') && 'goalId' in e && typeof e.goalId === 'string' ? { goalId: e.goalId } : {}), ...(e.type === 'task.failed' || (e.type === 'goal.done' && e.failed > 0) ? { failed: true as const } : {}) });
+const aboutOf = (e: Stamped): NewsAbout => ({ ...(e.type.startsWith('task.') && 'taskId' in e && typeof e.taskId === 'string' ? { taskId: e.taskId } : {}), ...(e.type.startsWith('goal.') && 'goalId' in e && typeof e.goalId === 'string' ? { goalId: e.goalId } : {}), ...(e.type === 'task.failed' || (e.type === 'goal.done' && goalOutcome(e) === 'failed') ? { failed: true as const } : {}) });
 
 /** A verdict, kept for the finish it lets through: one that ran no check, or the judge took over red, is said done. */
 const heardVerdict = (gates: Map<string, Gate>, e: Of<'task.verified'>): void => {

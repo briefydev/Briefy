@@ -637,8 +637,19 @@ export type PendingEvent = Event & { readonly at: number; readonly repo?: string
  *  failed, and apart from them what its branch failed — a goal of one killed task read `0 done, 2 failed`, and the
  *  front went looking for "the other task". `failed` still counts both: it is what did not land. */
 export const goalTally = (e: { readonly done: number; readonly failed: number; readonly notes: number }): string => {
-  const branch = e.notes === 0 ? '' : ` · ${String(e.notes)} ${e.notes === 1 ? 'problem' : 'problems'} on its branch`;
-  return `${String(e.done)} done · ${String(e.failed - e.notes)} failed${branch}`;
+  // A goal judged before its count was corrected also counted completion's own notes, which `failed` never held: past
+  // `failed`, a note was never its branch's.
+  const onBranch = Math.min(e.notes, e.failed);
+  const branch = onBranch === 0 ? '' : ` · ${String(onBranch)} ${onBranch === 1 ? 'problem' : 'problems'} on its branch`;
+  return `${String(e.done)} done · ${String(e.failed - onBranch)} failed${branch}`;
+};
+
+/** **How a goal's run ended**: its report's own `state`, never guessed from its count — a goal can be not met with
+ *  nothing failed (completion's parts check, every part let go). An event written before it carried one, by its count. */
+export const goalOutcome = (e: { readonly state?: string | undefined; readonly failed: number }): 'done' | 'failed' => {
+  if (e.state === undefined) return e.failed === 0 ? 'done' : 'failed';
+  // A state this build does not know is never read as met.
+  return e.state === 'done' ? 'done' : 'failed';
 };
 
 type Listener = (event: Stamped) => void;

@@ -403,19 +403,42 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     await disposedAs({ store, bus, goal }, [[], `not taken — task #${task}: no finished review of it is on record — /review ${task} buys one, /merge ${goal} lands it unread`]);
   });
 
-  it('merges a goal that failed on its own branch once the last of its pieces’ PRs merges', () => {
+  /** A failed goal of two pieces, their PRs merged or none, watched by a full-auto disposition. */
+  const dashboard = (pr: 'merged' | 'none', summary = '') => {
     const store = freshStore();
     const goal = store.addGoal('build the dashboard');
     if (!goal.ok) throw goal.error;
     const pieces = ['shell', 'orders'].map((brief) => taskOf(store, brief, goal.value));
-    pieces.forEach((id, i) => store.keepPr(id, { number: i + 1, state: 'merged' }));
-    store.updateGoal(goal.value, { state: 'failed' });
+    if (pr === 'merged') pieces.forEach((id, i) => store.keepPr(id, { number: i + 1, state: 'merged' }));
+    store.updateGoal(goal.value, { state: 'failed', branch: 'goal/dashboard', summary });
     const bus = createBus();
     const disposed = goalDisposition({ store, bus, cwd: '', profile: () => 'full-auto', merge: () => Promise.resolve(ok('')), taskVerdict: () => undefined });
+    return { store, goal: goal.value, pieces, bus, disposed };
+  };
+  it('merges a goal that failed on its own branch once the last of its pieces’ PRs merges', () => {
+    const { store, goal, pieces, bus, disposed } = dashboard('merged');
     bus.emit({ type: 'task.merged', taskId: pieces[1] ?? '', branch: 'feat/orders', files: [], auto: true });
     disposed.stop();
-    const goals = store.goals();
-    expect(goals.ok && goals.value.find((g) => g.id === goal.value)?.state).toBe('merged');
+    expect(goalIn(store, goal)?.state).toBe('merged');
+  });
+
+  /** A goal of two pieces that ended not met with nothing failed, said to a full-auto disposition: its row after. */
+  const notMet = async (pr: 'merged' | 'none'): Promise<{ readonly state?: string; readonly summary?: string }> => {
+    io.git.mockResolvedValue(ok(''));
+    const { store, goal, bus, disposed } = dashboard(pr, 'note: the parts check');
+    bus.emit({ type: 'goal.done', goalId: goal, state: 'failed', summary: 'note: the parts check', done: 0, failed: 0, notes: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    disposed.stop();
+    const row = goalIn(store, goal);
+    return { ...(row === undefined ? {} : { state: row.state, summary: row.summary }) };
+  };
+  // Its pieces' PRs merged before it ended: no later `task.merged` comes, so its end is what marks it merged.
+  it('merges a goal not met with nothing failed whose pieces’ PRs all merged before it ended', async () => {
+    expect((await notMet('merged')).state).toBe('merged');
+  });
+  // The user was never told such a goal was finished, so no line says why it was not taken.
+  it('writes no hold line on a goal not met with nothing failed', async () => {
+    expect(await notMet('none')).toEqual({ state: 'failed', summary: 'note: the parts check' });
   });
 });
 
