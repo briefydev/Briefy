@@ -10,7 +10,8 @@ import { quoted } from '../core/shell.js';
 import { cardRefused } from '../core/words.js';
 import { checkoutLine } from '../harness/checkout-now.js';
 import { nobodyAskedFor } from '../harness/never.js';
-import { settleSnap, takeSnap, type Snap } from '../harness/snapshot.js';
+import type { Snap } from '../harness/snapshot.js';
+import { snapSettled, snapTaken } from './kept-safely.js';
 import { gh, type Gh } from '../harness/gh.js';
 import { notOnGithub } from '../harness/pr-publication.js';
 import { pushedOnly } from '../harness/pr-publication-remote.js';
@@ -331,12 +332,12 @@ const keepsAll = (snap: Snap | null): boolean => snap !== null && snap.unkept.le
 const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[], run: () => Promise<string>): Promise<Result<string, string>> => {
   if (!commands.some(gitChangesCheckout)) return toolOk(await run());
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
-  const snap = await takeSnap(ctx.cwd).then((kept) => (kept.ok ? kept.value : null));
+  const snap = await snapTaken(ctx.cwd).then((kept) => (kept.ok ? kept.value : null));
   const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (!keepsAll(snap) && commands.some(discards) && !(await allCommitted(ctx.repo)));
   const said = unkept && nobodyAskedFor(ctx.tasks.profile()) ? await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n']) : 'y';
   if (said !== 'y') return err(cardRefused(said, 'git'));
   const ran = await run();
-  const changed = snap === null ? 0 : await settleSnap(snap, line, ctx);
+  const changed = snap === null ? 0 : await snapSettled(snap, line, ctx);
   return toolOk(changed === 0 ? ran : `${ran}\n^Z takes it back: ${String(changed)} kept as they were`);
 };
 

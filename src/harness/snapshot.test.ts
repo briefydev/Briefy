@@ -1,8 +1,9 @@
 // The undo snapshot a line takes instead of a card (the review of #568): `^Z` never writes through a link, never takes
 // the person's later work, keeps git-ignored files but not folders git ignores whole, never half restores, and its
 // copies are swept a day on.
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Stamped } from '../core/events.js';
 import { paths } from '../core/paths.js';
@@ -10,13 +11,15 @@ import { fixtureRepo, tempDir } from '../workers/fixture.js';
 import { putProjectBack, settleSnap, takeSnap, uncopiedWhy, type Snap } from './snapshot.js';
 import { EDITS } from '../core/snap-kept.js';
 import { recording } from './fixture.js';
+import { insideJail } from '../workers/jail-fixture.js';
 
 /** The disk as a test sets it: where `clones` is set, a forced clone is that, but of the sources `fails` names, which
  *  it refuses after writing part of the file; `cuts` names those any other copy stops halfway on; `grows` the one
- *  written to once more just before its first copy. `removed`: every path removed. */
+ *  written to once more just before its first copy; `refuses` those a forced clone refuses with EPERM. `removed`: every
+ *  path removed. */
 const disk = vi.hoisted(() => {
   const fails: (src: string) => boolean = () => false, removed: string[] = [];
-  return { clones: false, fails, cuts: fails, grows: fails, removed };
+  return { clones: false, fails, cuts: fails, grows: fails, refuses: fails, removed };
 });
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
@@ -29,6 +32,7 @@ vi.mock('node:fs/promises', async (original) => {
       await fs.appendFile(src, 'and a line more\n');
     }
     if (!forced && !disk.cuts(src)) return fs.copyFile(src, dest, mode);
+    if (disk.refuses(src)) throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
     if (disk.clones && !disk.fails(src)) return clone(src, dest);
     await fs.writeFile(dest, 'half');
     throw new Error('the disk does not clone this file');
@@ -39,7 +43,7 @@ vi.mock('node:fs/promises', async (original) => {
   };
   return { ...fs, copyFile, rm };
 });
-afterEach(() => { Object.assign(disk, { clones: false, fails: () => false, cuts: () => false, grows: () => false, removed: [] }); });
+afterEach(() => { Object.assign(disk, { clones: false, fails: () => false, cuts: () => false, grows: () => false, refuses: () => false, removed: [] }); });
 
 const folder = async (): Promise<string> => realpathSync(await tempDir());
 const MIB = 1_048_576;
@@ -216,5 +220,83 @@ describe('an undo snapshot of a folder with a large file', () => {
     disk.cuts = (src: string) => src.endsWith('a.txt');
     const back = await putProjectBack({ id }, bus);
     expect([back.ok, readdirSync(dir), readFileSync(join(dir, 'a.txt'), 'utf8')]).toEqual([false, ['a.txt'], 'now']);
+  });
+});
+
+// A person's lock (`chflags uchg`) rides along on an APFS clone, and every later removal of that copy is refused; a file
+// they cannot read refused the whole copy. Neither may cost the rest its `^Z`, nor fail a card or a command.
+describe('an undo snapshot beside a locked or unreadable file', () => {
+  const shut: string[] = [];
+  const flags = (path: string, to: 'uchg' | 'nouchg'): void => { execFileSync('/usr/bin/chflags', [to, path]); };
+  /** The person's lock, and the clone of it, which keeps the flag as APFS does; lifted when the case ends. */
+  const lock = (path: string): void => {
+    flags(path, 'uchg');
+    onTestFinished(() => { if (existsSync(path)) flags(path, 'nouchg'); });
+  };
+  const shutOff = (path: string): void => { chmodSync(path, 0); shut.push(path); };
+  afterEach(() => { for (const path of shut.splice(0)) chmodSync(path, 0o700); });
+  /** chmod 000 keeps nobody out who runs as root, as a CI runner may. */
+  const asRoot = process.getuid?.() === 0;
+  /** `chflags` is macOS's, and a flag is set on the host's own disk. */
+  const onMac = it.runIf(process.platform === 'darwin' && !insideJail());
+  const onMacUnlessRoot = it.runIf(process.platform === 'darwin' && !insideJail() && !asRoot);
+  /** A folder holding `names`, the person's `INV.pdf` locked and `unreadable` shut, kept on a disk that clones. */
+  const lockedKept = async (names: readonly string[], unreadable: readonly string[] = []) => {
+    disk.clones = true;
+    const dir = await folder();
+    for (const name of names) writeFileSync(join(dir, name), name);
+    lock(join(dir, 'INV.pdf'));
+    for (const name of unreadable) shutOff(join(dir, name));
+    const { bus, seen } = recording(), snap = await kept(dir);
+    lock(join(snap.dir, 'INV.pdf'));
+    /** Its `^Z`, once the line is settled. */
+    const undo = async () => { const ran = seen.find((e) => e.type === 'chat.ran'); return putProjectBack({ id: ran?.type === 'chat.ran' ? ran.id : '' }, bus); };
+    return { dir, bus, snap, undo };
+  };
+
+  it('copies whole a file the disk refuses to clone with EPERM, which reads fine', async () => {
+    Object.assign(disk, { clones: true, refuses: (src: string) => src.endsWith('b.txt') });
+    const dir = await folder();
+    for (const name of ['a.txt', 'b.txt']) writeFileSync(join(dir, name), name);
+    const snap = await kept(dir);
+    expect([snap.unkept, readFileSync(join(snap.dir, 'b.txt'), 'utf8')]).toEqual([[], 'b.txt']);
+  });
+
+  it.skipIf(asRoot)('leaves out a file and a folder that cannot be read, names them, and keeps the rest', async () => {
+    const dir = await folder();
+    for (const name of ['a.txt', 'secret.xlsx']) writeFileSync(join(dir, name), name);
+    mkdirSync(join(dir, 'Private'));
+    writeFileSync(join(dir, 'Private', 'inside.txt'), 'inside');
+    shutOff(join(dir, 'secret.xlsx'));
+    shutOff(join(dir, 'Private'));
+    const snap = await kept(dir);
+    expect([snap.unkept, uncopiedWhy(snap), readFileSync(join(snap.dir, 'a.txt'), 'utf8')]).toEqual([['Private', 'secret.xlsx'], 'no copy was kept for ^Z of Private, secret.xlsx', 'a.txt']);
+  });
+
+  onMac('removes a locked copy at settling and at its ^Z, and leaves the person’s lock as it was', async () => {
+    const { dir, bus, snap, undo } = await lockedKept(['a.txt', 'INV.pdf']);
+    writeFileSync(join(dir, 'a.txt'), 'changed');
+    expect(await settleSnap(snap, 'the line', { bus, turnId: 't1' })).toBe(1);
+    expect(existsSync(join(snap.dir, 'INV.pdf'))).toBe(false);
+    expect(await undo()).toEqual({ ok: true, value: '' });
+    expect([readFileSync(join(dir, 'a.txt'), 'utf8'), existsSync(snap.dir), execFileSync('ls', ['-lO', join(dir, 'INV.pdf')], { encoding: 'utf8' })]).toEqual(['a.txt', false, expect.stringContaining('uchg')]);
+  });
+
+  onMacUnlessRoot('keeps the rest beside a locked and an unreadable file together, and its ^Z puts back a locked file unlocked and deleted since', async () => {
+    const { dir, bus, snap, undo } = await lockedKept(['a.txt', 'INV.pdf', 'Kopie.xlsx'], ['Kopie.xlsx']);
+    expect(snap.unkept).toEqual(['Kopie.xlsx']);
+    flags(join(dir, 'INV.pdf'), 'nouchg');
+    rmSync(join(dir, 'INV.pdf'));
+    expect(await settleSnap(snap, 'the line', { bus, turnId: 't1' })).toBe(1);
+    expect(await undo()).toEqual({ ok: true, value: '' });
+    expect([readFileSync(join(dir, 'INV.pdf'), 'utf8'), existsSync(snap.dir)]).toEqual(['INV.pdf', false]);
+  });
+
+  onMac('sweeps a day-old snapshot that holds a locked copy', async () => {
+    const { dir, snap } = await lockedKept(['INV.pdf']);
+    const old = new Date(Date.now() - 2 * 86_400_000);
+    utimesSync(snap.dir, old, old);
+    await takeSnap(dir);
+    expect(existsSync(snap.dir)).toBe(false);
   });
 });

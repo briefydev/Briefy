@@ -1,15 +1,13 @@
 // **A command the model's own harness runs**: refused, the same model would have fewer tools here than in its own CLI.
 // It runs as that CLI runs it, decided as every route's commands are (`weighed.ts`).
 import { commandPlain } from '../workers/plain-card.js';
-import { tryCatch } from '../core/result.js';
 import { taken } from '../core/taken.js';
-import { settleSnap } from '../harness/snapshot.js';
 import type { HarnessAsk } from '../providers/types.js';
 import { projectAt, sameProject } from './call-place.js';
 import { askedElsewhere, type OwnDecided } from './own.js';
 import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
-import { takeSnap } from '../harness/snapshot.js';
+import { snapSettled, snapTaken } from './kept-safely.js';
 import { namesOf } from '../core/snap-kept.js';
 import { coversPushes } from './hard-limit.js';
 import { forcedSaid, mayLast, pushNamed, spends, type Named } from './named-push.js';
@@ -49,7 +47,7 @@ type Commands = {
   /** What the model is told of the copy kept before this command, or null where there is none. */
   readonly kept: (id: string) => string | null;
   /** The command's answer came back: what it changed is what `^Z` puts back. */
-  readonly settle: (id: string, turn: Parameters<typeof settleSnap>[2]) => void;
+  readonly settle: (id: string, turn: Parameters<typeof snapSettled>[2]) => void;
   /** A call of `turnId` began: a yes given in any other turn went with its command, answered or stopped. */
   readonly began: (turnId: string) => void;
 };
@@ -68,7 +66,7 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
     first: async (id, call, ctx) => {
       if ((await limitOn(call, ctx)) !== null) return true;
       if (onlyLooks(call.command, { cwd: call.from ?? ctx.cwd })) return false;
-      const snap = await takeSnap(await projectAt(ctx.cwd, call.from));
+      const snap = await snapTaken(await projectAt(ctx.cwd, call.from));
       if (snap.ok) snaps.set(id, { snap: snap.value, command: call.command });
       const text = snap.ok ? (snap.value.unkept.length === 0 ? null : `^Z cannot put back ${namesOf(snap.value.unkept)} here: no copy was kept.`) : `^Z cannot put back what this chat’s commands change here: ${snap.error}. the CLI’s own check still decides each one.`;
       if (text !== null && !unkept.has(text)) {
@@ -91,7 +89,7 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
     settle: (id, turn) => {
       named.delete(id);
       const kept = taken(snaps, id);
-      if (kept !== undefined) void tryCatch(() => settleSnap(kept.snap, kept.command, turn));
+      if (kept !== undefined) void snapSettled(kept.snap, kept.command, turn);
     },
   };
 };
