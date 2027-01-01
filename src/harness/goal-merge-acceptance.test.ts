@@ -77,7 +77,7 @@ describe('g161 merge acceptance', () => {
     }
   });
 
-  it('WHEN crew removal leaves nothing to run, THE SYSTEM SHALL show a completion line with zero failures in live and replayed feeds', async () => {
+  it('WHEN the user has removed every part before its work landed, THE SYSTEM SHALL end the goal as not met, saying so, with no part counted as failed and nothing started', async () => {
     const { h, goals, started, original } = awaitingGoal('waiting on #1: the original task stopped', 'failed');
     try {
       const unrelated = filedTask(h, 'another stopped task', { goalId: 'g1', state: 'failed' });
@@ -85,16 +85,21 @@ describe('g161 merge acceptance', () => {
       await settled();
       expect(goalIn(h.store, 'g1')).toMatchObject({ state: 'awaiting', summary: 'waiting on #1: the original task stopped' });
       expect(h.seen.filter((e) => e.type === 'goal.done')).toEqual([]);
+      const ids = (): readonly string[] => { const rows = h.store.tasks(); return rows.ok ? rows.value.map((r) => r.id) : []; };
+      const filed = ids();
       expect((await removeRow(h, original)).ok).toBe(true);
+      // It ends, never waits: its branch holds none of the work, so it is not met, and the note says why.
+      const said = `every part was stopped or removed by you; none of its work is on the goal branch — /resume ${unrelated} puts it back`;
       await vi.waitFor(() => {
-        expect(h.seen.filter((e) => e.type === 'goal.done')).toMatchObject([{ goalId: 'g1', done: 0, failed: 0, notes: 0 }]);
+        expect(h.seen.filter((e) => e.type === 'goal.done')).toMatchObject([{ goalId: 'g1', state: 'failed', done: 0, failed: 1, notes: 1 }]);
       });
-      expect(goalIn(h.store, 'g1')?.state).toBe('done');
-      expect(started).toEqual([]);
+      expect([goalIn(h.store, 'g1')?.state, goalIn(h.store, 'g1')?.summary.startsWith(said)]).toEqual(['failed', true]);
+      // Nothing of it was started or filed to close the gap: the user took every part away.
+      await settled();
+      expect([started, ids()]).toEqual([[], filed]);
       for (const { feed } of frontsOf(h)) {
-        expect(feed.lines.find((line) => line.kind === 'pair' && line.key === 'goal-done:g1')).toMatchObject({
-          subject: 'done', fact: '0 done · 0 failed', ink: 'accent',
-        });
+        // No task failed: the one count against it is the note.
+        expect(feed.lines.find((line) => line.kind === 'pair' && line.key === 'goal-done:g1')).toMatchObject({ fact: '0 done · 0 failed · 1 problem on its branch' });
       }
       approvalSurvives(h, original);
     } finally {

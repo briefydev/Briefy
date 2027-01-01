@@ -6,6 +6,8 @@ import { afterOf } from '../core/words.js';
 import type { EventBus } from '../core/events.js';
 import { type Result, err, ok } from '../core/result.js';
 import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memory/store.js'; import { queuedByClear } from '../memory/held.js';
+import { letGoSaid, type LetGo } from '../memory/removed.js';
+import { isFrom } from '../memory/work-origin.js';
 import { GOAL_FILES, goalFilesOf } from '../workers/scratch.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { unstamped } from './diff-base.js';
@@ -43,18 +45,30 @@ const handoffOf = (d: TaskRow): string => {
 /** **Started without it**, since only money, publishing, deleting, secrets and the project's own red check hold work: a
  *  predecessor that failed on its own, or never landed, holds no dependent. It starts from the goal branch
  *  as it stands, told what is missing and where that work is, and decides itself what to do about it. */
-const MISSED = 'Planned before this task, but not on the goal branch: it did not finish, or never landed. Where your task needs its work, do that part too, or say plainly what is missing:';
-const missedOf = (d: TaskRow): string => `- task #${d.id}: ${d.summary}${whereOf(d)}`;
+const MISSED = 'Planned before this task, but not on the goal branch: it did not finish, or never landed, or the user let it go. Where your task needs its work, do that part too, or say plainly what is missing:';
+/** Why a predecessor will not reach the branch where the goal knows more than that it did not: '' where it does not. */
+export type MissedWhy = (d: TaskRow) => string;
+/** **Every part the user let go, and none of their work landed**: nothing of the goal is on its branch, so it is not met.
+ *  A part meant to change nothing (an answer) or a landing's fix is no part of that question. */
+export const allLetGo = (mine: readonly TaskRow[], gone: ReadonlyMap<string, LetGo | null>): string => {
+  const work = mine.filter((r) => r.operation !== 'answer' && !isFrom(r, 'merge-fix'));
+  const last = work.findLast((r) => gone.get(r.id) !== null);
+  if (last === undefined || !work.every((r) => { const g = gone.get(r.id); return g !== null && g !== undefined && 'why' in g; })) return '';
+  return `every part was stopped or removed by you; none of its work is on the goal branch — /resume ${last.id} puts it back`;
+};
+export const missedBecause = (state: string, gone: LetGo | null): string => (state === 'dropped' ? 'dropped' : gone === null ? '' : letGoSaid(gone));
+const becauseOf = (d: TaskRow, why: MissedWhy): string => (why(d) === '' ? '' : ` (${why(d)})`);
+const missedOf = (d: TaskRow, why: MissedWhy): string => `- task #${d.id}${becauseOf(d, why)}, planned as: ${d.brief.split('\n', 1)[0] ?? ''}\n  ${d.summary}${whereOf(d)}`;
 /** The note on the row of a dependent started without `missed`. */
-export const startsWithout = (missed: readonly TaskRow[]): string => `starts without ${missed.map((d) => `#${d.id}`).join(', ')}, which did not reach the goal branch — its brief says what is missing`;
+export const startsWithout = (missed: readonly TaskRow[], why: MissedWhy): string => `starts without ${missed.map((d) => `#${d.id}${becauseOf(d, why)}`).join(', ')}, which did not reach the goal branch — its brief says what is missing`;
 
 /** What a dependent starts with: its own brief, where the goal's files are, what the tasks it waited for reported
  *  (R14 handoff, `handoffOf`), and what of them it starts without (`MISSED`). */
-export const withPredecessors = (row: TaskRow, deps: readonly TaskRow[], missed: readonly TaskRow[] = []): string => {
+export const withPredecessors = (row: TaskRow, deps: readonly TaskRow[], missed: readonly TaskRow[] = [], why: MissedWhy = () => ''): string => {
   const brief = row.brief.includes(GOAL_FILES_LINE) ? row.brief : `${row.brief}\n\n${GOAL_FILES_LINE}`;
   if (brief.includes(PREDECESSORS) || brief.includes(MISSED)) return brief;
   const done = deps.filter((d) => !missed.includes(d));
-  return [brief, ...(done.length === 0 ? [] : [`${PREDECESSORS}\n${done.map(handoffOf).join('\n')}`]), ...(missed.length === 0 ? [] : [`${MISSED}\n${missed.map(missedOf).join('\n')}`])].join('\n\n');
+  return [brief, ...(done.length === 0 ? [] : [`${PREDECESSORS}\n${done.map(handoffOf).join('\n')}`]), ...(missed.length === 0 ? [] : [`${MISSED}\n${missed.map((d) => missedOf(d, why)).join('\n')}`])].join('\n\n');
 };
 
 /** Where a task's goal files folder is: null for a task of no goal. */

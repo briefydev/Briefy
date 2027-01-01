@@ -6,7 +6,7 @@
 // git repo offers `git init here?`. Both are told by what this returns, so the client never has to guess.
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { attempt, valuesOf } from '../core/result.js';
+import { attempt, valuesOf } from './result.js';
 
 export type Folder = {
   readonly path: string;

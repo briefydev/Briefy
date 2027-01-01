@@ -59,6 +59,8 @@ export type LandingOptions = {
   readonly landsOn?: () => Promise<string>;
   /** Nobody is asked here (`never.ts nobodyAskedFor`): a fix that conflicts in turn is fixed once more before it is anyone's. */
   readonly alone?: () => boolean;
+  /** The user let this task go (`memory/removed.ts letGoOf`), or that could not be read: nothing lands it, nor its fix. */
+  readonly letGo: (taskId: string) => boolean;
 };
 
 export type Landing = {
@@ -80,7 +82,8 @@ export type Landing = {
 };
 
 export const createLanding = (o: LandingOptions): Landing => {
-  const eligible = (row: TaskRow): boolean => row.mode !== 'review' && DONE_STATES.has(o.stateOf(row));
+  const eligible = (row: TaskRow): boolean =>
+    row.mode !== 'review' && DONE_STATES.has(o.stateOf(row)) && !o.letGo(row.id) && !(isFrom(row, 'merge-fix') && o.letGo(row.origin?.ref ?? ''));
   // Branches this process has tried to land: until a landing is concluded, "not on the branch" means "wait".
   const attempted = new Set<string>();
   // Goals whose landings already said Briefy's co-author line was left out of them.

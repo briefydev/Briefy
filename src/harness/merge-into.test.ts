@@ -133,14 +133,14 @@ it('lets a goal with a user-killed task finish, reported as stopped by you, and 
     await vi.waitFor(() => { expect(h.seen.find((e) => e.type === 'goal.done')).toMatchObject({ goalId: 'g1' }); });
     // No judge (wave 7): the goal finishes on its branch's own checks, run once on its final tree.
     expect(checks).toHaveBeenCalledTimes(1);
-    expect(checks.mock.calls[0]?.[0].report.summary).toBe('#1 stopped by you while queued · #2 done: 2 landed');
+    expect(checks.mock.calls[0]?.[0].report.summary).toBe('#1 stopped by you — its work is not in g1 · #2 done: 2 landed');
     const goal = goalIn(h.store, 'g1');
     expect(goal).toMatchObject({ state: 'done' });
     const report = results.reportOf(h.store, 'g1');
-    expect(report.ok ? report.value : report.error).toContain('#1 stopped by you while queued');
+    expect(report.ok ? report.value : report.error).toContain('#1 stopped by you — its work is not in g1');
     expect(goal?.report).not.toContain('#1 failed');
     expect(h.seen.find((e) => e.type === 'goal.done')).toMatchObject({
-      done: 1, failed: 0, notes: 0, summary: '#1 stopped by you while queued · #2 done: 2 landed · goal branch: test ✓',
+      done: 1, failed: 0, notes: 0, summary: '#1 stopped by you — its work is not in g1 · #2 done: 2 landed · goal branch: test ✓',
     });
     if (goal === undefined) throw new Error('no completed goal');
     const row = { ...goal, kind: 'goal' as const };

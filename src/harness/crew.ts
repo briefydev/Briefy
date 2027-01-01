@@ -7,6 +7,7 @@
 // removed: what its goal blocks behind it leaves the moment it is blocked (`goal-block.ts`). It stays `blocked`: should the
 // task it waits on finish after all, it runs, back in the crew. Those behind a task that failed on its own stay.
 import type { EventBus } from '../core/events.js';
+import { partOutOfGoal } from '../memory/removed.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { err, mapOk, ok, type Result } from '../core/result.js';
 import { REMOVABLE } from '../core/task-takes.js';
@@ -81,5 +82,6 @@ export const removeRow = async (d: Removing, id: string): Promise<Result<string,
     const ended = await endRoom(d, row);
     if (!ended.ok) return ended;
   }
-  return mapOk(leaveCrew(d, id), (left) => `#${id} left the crew${left} — /report ${id} and /diff ${id} still know it`);
+  // Once off the board, nothing carries a goal part's work into its goal: said where none of it is there yet.
+  return mapOk(leaveCrew(d, id), (left) => `#${id} left the crew${left}${partOutOfGoal(d.store, row)} — /report ${id} and /diff ${id} still know it`);
 };

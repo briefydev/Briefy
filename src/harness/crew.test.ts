@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createBus, type Stamped } from '../core/events.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { removeRow, sweepWaiters } from './crew.js';
-import { bootHarness, freshStore, goalRunnerOn } from './fixture.js';
+import { bootHarness, freshStore, goalRunnerOn, keepingIn } from './fixture.js';
 import { fakeDone } from './completion-fixture.js';
 
 type Row = { readonly state: string; readonly dependsOn?: readonly string[]; readonly dismissed?: boolean; readonly summary?: string };
@@ -65,6 +65,26 @@ describe('removing a task that stopped', () => {
     expect(await removeRow({ store, bus }, '1')).toEqual({ ok: true, value: '#1 left the crew — /report 1 and /diff 1 still know it' });
     expect(heard).toEqual(['1']);
     expect(inCrew(store)).toEqual(['2']);
+  });
+});
+
+describe('removing a finished part of a goal', () => {
+  const part = (goal: 'landed' | 'not landed'): { store: Store; bus: ReturnType<typeof createBus> } => {
+    const { store, bus } = setUp([{ state: 'done' }]);
+    expect(store.updateTask('1', { goalId: 'g1' }).ok).toBe(true);
+    if (goal === 'landed') keepingIn(store).emit({ type: 'goal.landed', goalId: 'g1', taskId: '1', outcome: 'landed', detail: '', fixTaskId: '' });
+    return { store, bus };
+  };
+  it('says its work is not in the goal and will not be carried there, and the way back', async () => {
+    expect(await removeRow(part('not landed'), '1')).toEqual({ ok: true, value: '#1 left the crew · its work is not in g1 and will not be carried into it — /resume 1 brings it back — /report 1 and /diff 1 still know it' });
+  });
+  it('already landed on the goal branch: says no more than any removal', async () => {
+    expect(await removeRow(part('landed'), '1')).toEqual({ ok: true, value: '#1 left the crew — /report 1 and /diff 1 still know it' });
+  });
+  it('a review, with no work to carry: says no more than any removal', async () => {
+    const { store, bus } = part('not landed');
+    expect(store.updateTask('1', { mode: 'review' }).ok).toBe(true);
+    expect(await removeRow({ store, bus }, '1')).toEqual({ ok: true, value: '#1 left the crew — /report 1 and /diff 1 still know it' });
   });
 });
 
