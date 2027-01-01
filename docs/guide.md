@@ -222,7 +222,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   them: plain lines that follow each other as one message, and a command, a `!` line or a line that files a task in a
   turn of its own. <kbd>↑</kbd> takes the last line back to edit, and <kbd>Esc</kbd> stops the answer.
   A stop waits for a tool of Briefy's that may change something. One that only reads is left after a second, and the
-  chat says so.
+  chat says so. Under the stop, a line then says how many files in your checkout differ from its last commit, as git
+  counts them, whoever changed them; with none, outside a repository, or where git takes over two seconds, it says
+  nothing, and the stop never waits for it.
   While a card is up, <kbd>Enter</kbd> answers the card.
   Where a question takes several answers, a number or <kbd>Enter</kbd> ticks one, and **Send the ticked answers** sends
   them together, with any words of your own. The phone's page, the side panel and `briefy say --wait` tick the same

@@ -10,7 +10,7 @@ import { tools } from '../tools/index.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from '../tools/types.js';
 import { createRegistry } from '../tools/registry.js';
 import { askingPermits, CANCELLED, createDispatcher, LEFT, type Dispatcher } from './dispatch.js';
-import { runTurn, STOPPED, type TurnOptions } from './turn.js';
+import { runTurn, SHUT_UNDER, STOPPED, type TurnOptions } from './turn.js';
 import { unfinished } from './turn-ending.js';
 import type { Probe } from './kept-facts.js';
 import { madeLines } from './made-here.js';
@@ -22,6 +22,7 @@ import { MASKED } from '../workers/mask.js';
 import { CAPPED } from '../providers/models.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { commitFiles, tempRepo } from '../workers/fixture.js';
+import * as daemonGit from '../workers/daemon-git.js';
 import { CHECKING } from '../providers/turn-check.js';
 
 /** Round 1 calls `recall`, round 2 answers with the result — the shape of every tool-using chat turn. */
@@ -272,6 +273,51 @@ describe('a turn with pictures, and a turn stopped (2026-09-24)', () => {
     expect(said).not.toHaveProperty('fault');
     // A stop Briefy gives a reason for is not the person's.
     expect((await stoppedWith('Briefy restarted')).said).not.toHaveProperty('stopped');
+  });
+
+  /** A turn in a checkout with one changed file, stopped with `reason` or failing on its own, on `bus` where given. */
+  const inDirty = async (o: { readonly reason?: unknown; readonly stop?: false; readonly bus?: (bus: EventBus) => EventBus } = {}): Promise<{ readonly r: Awaited<ReturnType<typeof runTurn>>; readonly events: Stamped[] }> => {
+    const cwd = await tempRepo();
+    await commitFiles(cwd, { 'a.js': 'ok\n' }, 'the project');
+    await writeFile(join(cwd, 'a.js'), 'changed\n');
+    const { bus, events, dispatcher } = stand(), stop = new AbortController();
+    if (o.stop !== false) stop.abort(o.reason);
+    const r = await runTurn({ turnId: 't1', kind: 'chat', input: 'go', provider: toolless('', { fail: 'session: The operation was aborted.', fault: CUT }), request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus: o.bus?.(bus) ?? bus, cwd, signal: stop.signal });
+    return { r, events };
+  };
+  /** git's count answered at once with one changed entry, so no stalled runner cuts the line a stop is to say; every other
+   *  git call runs. What the count reads from a real checkout is `checkout-differs.test.ts`'s. */
+  const statusAnswered = () => {
+    const real = daemonGit.daemonGit;
+    const asked = vi.spyOn(daemonGit, 'daemonGit').mockImplementation((at, args, io) => (args.includes('status') ? Promise.resolve(ok(' M a.js\n')) : real(at, args, io)));
+    onTestFinished(() => { asked.mockRestore(); });
+    return (): number => asked.mock.calls.filter(([, args]) => args.includes('status')).length;
+  };
+  const differs = (events: readonly Stamped[]): readonly string[] => events.flatMap((e) => (e.type === 'turn.unmodeled' && e.kind === 'checkout' ? [e.text] : []));
+
+  it('says, after its stop, how many files its checkout holds apart from its last commit', async () => {
+    statusAnswered();
+    const { events } = await inDirty();
+    await vi.waitFor(() => { expect(differs(events)).toHaveLength(1); }, { timeout: 10_000 });
+    expect(events.filter((e) => e.type === 'turn.error' || e.type === 'turn.unmodeled').map((e) => (e.type === 'turn.error' ? 'stop' : e.text))).toEqual(['stop', '1 file in your checkout differs from its last commit']);
+  });
+
+  // Each beside a stop that does say it, and git's count is asked only once: by the stop that says it.
+  it('says nothing of the files where Briefy closed under it, or where it failed on its own', async () => {
+    const counted = statusAnswered();
+    const shut = await inDirty({ reason: SHUT_UNDER }), failedAlone = await inDirty({ stop: false }), told = await inDirty();
+    await vi.waitFor(() => { expect(differs(told.events)).toHaveLength(1); }, { timeout: 10_000 });
+    expect([shut.r.ok || shut.r.error.startsWith(SHUT_UNDER), differs(shut.events), differs(failedAlone.events), counted()]).toEqual([true, [], [], 1]);
+  });
+
+  it('never rejects where saying the files throws, as an emit does once the store is shut', async () => {
+    const throwing = (bus: EventBus): EventBus => ({ ...bus, emit: (e, o) => { if (e.type === 'turn.unmodeled') throw new Error('the store is shut'); return bus.emit(e, o); } });
+    statusAnswered();
+    const logged = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect((await inDirty({ bus: throwing })).r.ok).toBe(false);
+      await vi.waitFor(() => { expect(logged.mock.calls.some(([line]) => String(line).includes('were not said: the store is shut'))).toBe(true); }, { timeout: 10_000 });
+    } finally { logged.mockRestore(); }
   });
 
   // Both vendors' own SDKs end a stream you stop with no error at all.

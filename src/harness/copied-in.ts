@@ -32,6 +32,12 @@ export const unreadable = (e: Error): string => {
 
 /** What a copy asks of the disks: which disk a path is on, and how much a disk has free. */
 export type Disks = { readonly disk: (path: string) => Promise<number>; readonly free: (path: string) => Promise<number> };
+/** The nearest folder that is there, at or above `path`: where a folder not made yet will be made. */
+export const nearest = async (path: string): Promise<string> => {
+  for (let at = path; ; at = dirname(at)) {
+    if ((await tryCatch(() => stat(at))).ok || dirname(at) === at) return at;
+  }
+};
 export const DISKS: Disks = {
   disk: async (path) => (await stat(path)).dev,
   free: async (path) => {
