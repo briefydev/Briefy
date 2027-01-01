@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { bootHarness, filedTask } from './fixture.js';
 import { dismissFinding } from './dismiss.js';
-import { besideStanding, findingsOf, reviewerOf, reviewFinished, reviewOnRecord, supersededKept } from './findings.js';
+import { besideStanding, findingsOf, foundLines, reviewerOf, reviewFinished, reviewOnRecord, supersededKept } from './findings.js';
 import { blockingIn } from './severity.js';
 import { reviewerHarness } from './review-fixture.js';
 import { reviewerAsk } from './review-session.js';
@@ -135,5 +135,12 @@ describe('a partial re-read', () => {
     const must = { path: 'a.py', line: 1, severity: 'must-fix', claim: 'drops the last row' }, note = { path: 'b.py', line: 2, severity: 'nit', claim: 'a full stop' };
     expect(besideStanding([money, must, note], []).map((f) => f.path)).toEqual(['money.py', 'a.py']);
     expect(besideStanding([money], [{ ...money, line: 9 }])).toHaveLength(1);
+    expect(besideStanding([{ ...money, superseded: 'wanted: invoices round half up' }, { ...money, severity: 'nit', fixed: 'rounds half up now' }], [])).toEqual([]);
+  });
+
+  it('writes a change’s effect where the user reads it, and never into a pull request', () => {
+    const money = { path: 'money.py', line: 8, severity: 'nit', claim: 'rounds half up now', unasked: 'changes-behaviour' as const, effect: 'round_money(2.675) was 2.67, is 2.68' };
+    expect(foundLines([money], { effects: true })[0]).toContain('(round_money(2.675) was 2.67, is 2.68)');
+    expect(foundLines([money])[0]).not.toContain('2.68');
   });
 });

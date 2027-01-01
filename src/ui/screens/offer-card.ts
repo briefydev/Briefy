@@ -11,7 +11,6 @@
 // on, or in the dry run, whose letters run at once (`offer.ts offerLettersOf`) — the one reading the keys take. `esc`
 // works either way and stays.
 import { weighty, type Chip } from '../offer.js';
-import { NO_BLOCKERS } from '../forms.js';
 import { wrapPlain } from '../markdown.js';
 import { bold, c, p, row, widthOf, type Cell, type Row } from '../paint/model.js';
 import { redSaid, type RedOnMerge } from '../proved.js';
@@ -132,9 +131,9 @@ const FACT_GAP = ' · ';
 
 /** The latest verdict on a task's review, in the review row's own words (`forms.ts reviewed`: `no blockers`, `2
  *  must-fix → #9 takes them`); null until one lands — a review still reading says nothing here. */
-const verdictOf = (lines: readonly Keyed[], taskId: string): string | null => {
+const verdictOf = (lines: readonly Keyed[], taskId: string): { readonly said: string; readonly clear: boolean } | null => {
   const said = lines.findLast((l) => l.kind === 'pair' && l.verb === 'review' && l.task === taskId && l.result !== '');
-  return said?.kind === 'pair' ? said.result : null;
+  return said?.kind === 'pair' ? { said: said.result, clear: said.clear === true } : null;
 };
 
 /** **What a decision about a task is about** (the design of 2026-10-22: `42 files · +1029 −274 · review ✓ no blockers`):
@@ -147,7 +146,7 @@ const factsOf = (question: Chip, o: { readonly peeks: (taskId: string) => Peek |
   const verdict = verdictOf(o.lines, id);
   const change = peek === null ? [] : [peek.totals === undefined ? [c('t2', plural(peek.files, 'file'))] : changeCells(peek.totals, o.room), ...(peek.locks === undefined ? [] : [[c('t3', peek.locks)]])];
   const red = o.redOnMerge?.[id];
-  return [...change, ...(red === undefined ? [] : [[c('fail', `checks ${GLYPH.failed} ${redSaid(red)}`)]]), ...(verdict === null ? [] : [[c('t3', `review ${verdict.startsWith(NO_BLOCKERS) ? GLYPH.ready : GLYPH.failed} ${verdict}`)]])];
+  return [...change, ...(red === undefined ? [] : [[c('fail', `checks ${GLYPH.failed} ${redSaid(red)}`)]]), ...(verdict === null ? [] : [[c('t3', `review ${verdict.clear ? GLYPH.ready : GLYPH.failed} ${verdict.said}`)]])];
 };
 
 /** The offer under an answer: the decision where it asks one, else its chips; nothing where nothing is offered. */

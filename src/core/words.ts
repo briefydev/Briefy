@@ -332,10 +332,10 @@ export const CLI_OWN_WORK = 'the chat’s own reminder or background work';
 export const CLI_OWN_ASKS = `Asked by ${CLI_OWN_WORK}, not by your line.`;
 
 /** A finding as the words about a change nobody asked for read it. */
-type Marked = { readonly path: string; readonly line: number; readonly severity?: string; readonly claim: string; readonly unasked?: string | undefined; readonly effect?: string | undefined };
+type Marked = { readonly path: string; readonly line: number; readonly severity?: string; readonly claim: string; readonly unasked?: string | undefined; readonly effect?: string | undefined; readonly superseded?: string | undefined; readonly fixed?: string | undefined };
 const UNASKED_SHOWN = 3;
 /** The findings that change behaviour nobody asked for (`workers/report.ts UNASKED_MARK`). */
-export const changesUnasked = <F extends Marked>(findings: readonly F[]): readonly F[] => findings.filter((f) => f.unasked === 'changes-behaviour');
+export const changesUnasked = <F extends Marked>(findings: readonly F[]): readonly F[] => findings.filter((f) => f.unasked === 'changes-behaviour' && f.superseded === undefined && f.fixed === undefined);
 /** **What changed that nobody asked for, said whole and first**, never folded into a count: each with its place and its
  *  effect, or its claim, unconfirmed, where its reviewer named no input; past three, the cut said, with the command that
  *  shows them all and starts nothing. '' for none. */

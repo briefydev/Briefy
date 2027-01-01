@@ -51,7 +51,7 @@ export const reportText = (store: Pick<Store, 'events' | 'tasks'>, row: { readon
     r.summary,
     ...section('pull request', publishedOf(store, row.id)),
     ...section('review', [unreadSaid(store, row) ?? []].flat()),
-    ...section('the review found', foundLines(o.reviewed)),
+    ...section('the review found', foundLines(o.reviewed, { effects: true })),
     ...section('checks', checks.project),
     ...section('the task’s own checks', checks.own),
     ...section('made', madeLines(madeOf(store, row.id))),

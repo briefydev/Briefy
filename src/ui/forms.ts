@@ -134,12 +134,14 @@ const reviewRow = (e: { readonly taskId: string; readonly reviewTaskId: string }
 
 /** What a one-call review's row says until its verdict lands: a clock word, never a fact to keep after it. */
 export const READING = 'reading the diff';
-/** The head of a verdict with nothing in the way: what the decision to merge says of its review (`offer-card.ts`). */
-export const NO_BLOCKERS = 'no blockers';
+const NO_BLOCKERS = 'no blockers';
 
 /** The review pair's second row: the verdict, under the `⏺ review #23 → #26` that `review.priced` drew. */
 const reviewed = (e: Extract<Stamped, { type: 'task.reviewed' }>): Pair =>
-  pair({ ...reviewRow(e), verb: 'review', task: e.taskId, result: verdictSaid(e), right: e.adapter });
+  ({ ...pair({ ...reviewRow(e), verb: 'review', task: e.taskId, result: verdictSaid(e), right: e.adapter }), ...(verdictClear(e) ? { clear: true as const } : {}) });
+
+/** Nothing in the review's way, and all of it read: what its sign says. */
+export const verdictClear = (e: Pick<Extract<Stamped, { type: 'task.reviewed' }>, 'blocking' | 'blockers' | 'findings' | 'unread'>): boolean => blockingOf(e) === 0 && e.unread === undefined;
 
 /** **A review's verdict in the words every surface says it in** — the review row, the decision to merge
  *  (`offer-card.ts`) and `/report`'s **Review** (walk 2, 2026-11-28): read off the reviewer's own `task.reviewed`. */

@@ -21,7 +21,7 @@ import { CHECK_EVENTS, CHECK_MARK, redMergeSaid, verificationRead, type Verified
 import { madeBy, madeLines, MADE_TYPES } from '../core/made.js';
 import { stampedSchema } from '../core/events.js';
 import { eachOf } from '../core/schema.js';
-import { NO_BLOCKERS, verdictSaid } from './forms.js';
+import { verdictClear, verdictSaid } from './forms.js';
 import { blockingIn, blockingOf, settledSaid, unfixedIn } from '../harness/severity.js';
 import { carrierIn, waitsOnMerge } from './offer.js';
 import { notReadLines } from '../memory/view.js';
@@ -180,7 +180,7 @@ const reviewFor = async (client: Asking, id: string, findings: Report['findings'
   const last = said.findLast((e) => e.type === 'task.reviewed' && e.taskId === id);
   if (last?.type !== 'task.reviewed') return '';
   const settled = blockingOf(last) > 0 && last.unread === undefined ? allSettled(findings) : '', verdict = settled === '' ? verdictSaid(last) : settled;
-  return `${settled !== '' || verdict.startsWith(NO_BLOCKERS) ? CHECK_MARK.ok : CHECK_MARK.fail} ${verdict}${last.adapter === '' ? '' : ` — read by ${shortOfIdentity(last.adapter)}`}`;
+  return `${settled !== '' || verdictClear(last) ? CHECK_MARK.ok : CHECK_MARK.fail} ${verdict}${last.adapter === '' ? '' : ` — read by ${shortOfIdentity(last.adapter)}`}`;
 };
 
 /** The footer of a task's report: `m merge it` only while a merge is its next move, by the chat chip's own rule
