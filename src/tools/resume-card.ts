@@ -2,14 +2,14 @@
 // lifts only the stop and the pause the card named; the card comes down with the turn that asked it, so a late answer
 // lifts nothing.
 import { cardRefused, KILLED_BY_YOU, stoppedBy, stopWords } from '../core/words.js';
-import { err, mapErr, type Result } from '../core/result.js';
+import { err, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
-import { BY_YOU, refusedSaid, type HoldRevision, type Refused, type ResumeRefused, type ToolContext } from './types.js';
+import { BY_YOU, type HoldRevision, type Refused, type ResumeRefused, type ToolContext } from './types.js';
 
 /** `untyped`: the turn that asks is one nobody typed, where a no the user gave already stands. */
 type Carding = { readonly ask: ToolContext['ask']; readonly store: Pick<Store, 'task' | 'events'>; readonly untyped: boolean };
 /** The chat's resume again, as the user's own for exactly what the card asked about. */
-type Yes = (revision: HoldRevision) => Promise<Result<string, string | ResumeRefused>>;
+type Yes = (revision: HoldRevision) => Promise<Result<string, string>>;
 /** The words the resume carries to the task, and whether the chat wrote them. */
 type Words = { readonly text: string; readonly by?: 'briefy' | undefined };
 /** The card, asked on one turn's own ask: what a door that may raise it is given. */
@@ -54,5 +54,5 @@ export const resumeCarded = (o: Carding): ResumeCard => async (refused, yes, wor
   if (o.untyped && nos.has(noKey(refused))) return err(`#${refused.id}: the user said no to this on its card; /resume ${refused.id} carries it on`);
   const answer = await o.ask(cardText(o.store, row, words), ['y', 'n']);
   if (answer === 'n') saidNo.set(o.store, nos.add(noKey(refused)));
-  return answer === 'y' ? mapErr(await yes(refused.revision), refusedSaid) : err(`${refused.said} · ${cardRefused(answer, named(refused))}`);
+  return answer === 'y' ? await yes(refused.revision) : err(`${refused.said} · ${cardRefused(answer, named(refused))}`);
 };

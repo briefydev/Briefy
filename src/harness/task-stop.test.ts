@@ -88,12 +88,12 @@ const pausedByTheUser = (): ReturnType<typeof setup> => {
 // A resume without the user's authority was answered as if it ran, and a stop beside a hold could never be cleared.
 it('refuses a resume without the user’s authority on their pause, and lifts a stop and a hold on one row together', () => {
   const s = pausedByTheUser();
-  // Refused with what a card may ask: the pause it met, as its one write of the hold counted it.
-  expect(admitted(s, { by: 'briefy' })).toEqual(err({ act: 'resume', id: s.id, revision: { stop: 0, hold: 1 }, said: `#${s.id} was paused by the user; /resume ${s.id} carries it on` }));
+  // Refused in words, for every caller; the value a card asks from is read apart (`held.ts refusedResume`).
+  expect(admitted(s, { by: 'briefy' })).toEqual(err(`#${s.id} was paused by the user; /resume ${s.id} carries it on`));
   expect([s.row().heldBy, resumeTaskRow(s, s.id).ok]).toEqual(['user', false]);
   // The daemon ended between the stop's request and its kill: the paused row holds both.
   expect(requestTaskStop(s, s.row(), 'stopped from the board').ok).toBe(true);
-  expect(admitted(s, { ownerResume: 'hold' })).toEqual(err({ act: 'resume', id: s.id, revision: { stop: 1, hold: 1 }, said: `#${s.id} was stopped by the user; /resume ${s.id} carries it on` }));
+  expect(admitted(s, { ownerResume: 'hold' })).toEqual(err(`#${s.id} was stopped by the user; /resume ${s.id} carries it on`));
   expect(standing(s)).toEqual(['user', 'stopped by you: stopped from the board', 'paused']);
   expect(resumedWith(s, true)).toEqual(CARRIED_ON);
 });

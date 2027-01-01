@@ -4,7 +4,7 @@
 import { err, ok, type Result } from '../core/result.js';
 import { isGoalId } from '../core/goal.js';
 import { toldWords, type EventBus, type TellBy } from '../core/events.js';
-import { taskIn, type Store } from '../memory/store.js'; import { pausedByUser } from '../memory/held.js';
+import { taskIn, type Store } from '../memory/store.js'; import { pausedByUser, refusedResume } from '../memory/held.js';
 import { movedSince } from './lands-on.js';
 import { BY_YOU, type TaskControls } from '../tools/types.js'; import { pausedOnRow } from './legs.js';
 import type { WorkerAdapter } from '../workers/adapter.js';
@@ -90,7 +90,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   },
   adapters: () => (workers?.ids() ?? []), notHere: () => (workers ? null : { why: noPool, installed: d.installed().map((a) => a.capability.id) }),
   ...switchDoor(workers, noPool),
-  resume: async (taskId, settled = '', by, ownerResume) => {
+  refusedResume: (taskId, ownerResume) => { const row = isGoalId(taskId) ? undefined : taskIn(store, taskId), refused = row === undefined ? null : refusedResume(store, row, ownerResume); return typeof refused === 'string' ? null : refused; }, resume: async (taskId, settled = '', by, ownerResume) => {
     if (isGoalId(taskId)) return dial.goals?.unpause(taskId, ownerResume) ?? err('no goal runner yet'); if (!workers) return err(noPool);
     // Whether the run could start at all is known now; nobody waits for the run itself.
     const allowed = resumeWithWords({ store, bus }, workers.runner.resumable(taskId), { text: settled, by, ownerResume });

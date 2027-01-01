@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TaskRow } from '../memory/store.js';
-import { goalIn, taskRows } from '../memory/store.js';
+import { goalIn, taskIn, taskRows } from '../memory/store.js';
+import { resumeWithWords } from './task-stop.js';
 import { freshStore, markCutOff, noTasks, recording } from './fixture.js';
 import { createGoalConflicts, leftOn, predecessors, unblock, unblockable, waitLine, waitShort, waitsOn } from './goal-block.js';
-import { err, ok } from '../core/result.js';
+import { err, mapOk, ok } from '../core/result.js';
 import { waitFor } from '../core/wait.js';
 import { createAsker } from './ask.js';
 import { NO_RULES } from '../workers/fixture.js';
@@ -125,13 +126,19 @@ describe('the tasks a goal’s wait names', () => {
 
 // 2026-12-16: each resume starts a task's counts over, so a planner that settled the same conflict again and again would
 // send planner and worker round for ever. It settles one once; met again, the goal waits and says how to carry on.
-it('lets the planner settle a task’s conflict once, and then waits for you', async () => {
-  const store = freshStore(), { bus } = recording(store), resumed: string[] = [];
+type Resume = (id: string, settled?: string, by?: 'briefy') => Promise<ReturnType<typeof ok<string>> | ReturnType<typeof err<string>>>;
+/** A goal and its task, with a planner that settles every conflict it is asked about. */
+const settling = (resume: (store: ReturnType<typeof freshStore>, taskId: string, bus: ReturnType<typeof recording>['bus']) => Resume) => {
+  const store = freshStore(), { bus } = recording(store);
   const goalId = store.addGoal('add auth'), taskId = store.addTask('add the token check', 'implement');
   if (!goalId.ok || !taskId.ok) throw new Error('not filed');
-  const tasks = { ...noTasks, resume: (id: string) => { resumed.push(id); return Promise.resolve(ok('resumed')); } };
   const worker = (): Promise<ReturnType<typeof ok<string>>> => Promise.resolve(ok(JSON.stringify({ kind: 'settled', answer: 'the goal holds' })));
-  const conflicts = createGoalConflicts({ store, bus, asker: createAsker(bus), rules: () => NO_RULES, tasks, worker });
+  const conflicts = createGoalConflicts({ store, bus, asker: createAsker(bus), rules: () => NO_RULES, tasks: { ...noTasks, resume: resume(store, taskId.value, bus) }, worker });
+  return { store, bus, goalId, taskId, conflicts };
+};
+it('lets the planner settle a task’s conflict once, and then waits for you', async () => {
+  const resumed: string[] = [];
+  const { store, goalId, taskId, conflicts } = settling(() => (id) => { resumed.push(id); return Promise.resolve(ok('resumed')); });
   for (const said of ['first', 'second']) {
     store.updateGoal(goalId.value, { state: 'running' });
     store.updateTask(taskId.value, { goalId: goalId.value, state: 'failed', summary: `conflict: ${said}` });
@@ -139,6 +146,22 @@ it('lets the planner settle a task’s conflict once, and then waits for you', a
   }
   expect(resumed).toEqual([taskId.value]);
   expect(goalIn(store, goalId.value)?.summary).toContain('the planner settled this once');
+  conflicts.stop(); store.close();
+});
+
+// A resume the user's stop refuses is said in its own words: the goal's wait never reads "[object Object]".
+it('waits with the words of the refusal when a task the user stopped has its conflict settled', async () => {
+  // The admission the product's resume runs (`task-controls.ts` → `task-stop.ts resumeWithWords`), on the real row.
+  const { store, goalId, taskId, conflicts } = settling((rows, id, bus) => (_, settled, by) => {
+    const row = taskIn(rows, id);
+    return Promise.resolve(row === undefined ? err('no row') : mapOk(resumeWithWords({ store: rows, bus }, ok(row), { text: settled ?? '', by }), () => 'resumed'));
+  });
+  const id = taskId.value;
+  store.updateGoal(goalId.value, { state: 'running' });
+  expect(store.updateTask(id, { goalId: goalId.value, state: 'failed', summary: 'conflict: first', stopRevision: 1, stopReason: 'stopped from the board' }).ok).toBe(true);
+  await conflicts.finish(goalIn(store, goalId.value) ?? null, taskRows(store), (r) => r.state);
+  await vi.waitFor(() => { expect(goalIn(store, goalId.value)?.summary).toContain(`conflict resume failed: #${id} was stopped by the user; /resume ${id} carries it on`); });
+  expect(goalIn(store, goalId.value)?.summary).not.toContain('[object');
   conflicts.stop(); store.close();
 });
 

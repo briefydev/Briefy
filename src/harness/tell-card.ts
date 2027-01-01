@@ -7,7 +7,7 @@ import type { Plan } from '../core/goal.js';
 import { attempt, err, ok, orThrow, tryCatch, type Result } from '../core/result.js';
 import { plural } from '../core/words.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
-import type { PlanFrom } from '../memory/work-origin.js'; import type { OwnerResume, ResumeRefused } from '../tools/types.js';
+import type { PlanFrom } from '../memory/work-origin.js'; import type { OwnerResume } from '../tools/types.js';
 import { answersCard, type Asker } from './ask.js';
 import { drained, fromTheUser, owe, owing, type Owed } from './early-ask.js';
 import type { TaskRunner } from './tasks.js';
@@ -144,7 +144,7 @@ const linesOf = (text: string): readonly string[] => text.split('\n').map((l) =>
  *  turn nobody typed (the daemon's news, line ''). A letter or a word lifted out of their line never carries their word. */
 export const ownWords = (text: string, line: string): boolean => linesOf(text).length > 0 && linesOf(text).every((l) => linesOf(line).includes(l));
 
-type Tells = { readonly tell: (taskId: string, text: string, by?: TellBy) => Result<string, string>; readonly resume?: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: OwnerResume) => Promise<Result<string, string | ResumeRefused>> };
+type Tells = { readonly tell: (taskId: string, text: string, by?: TellBy) => Result<string, string>; readonly resume?: (taskId: string, settled?: string, by?: 'briefy', ownerResume?: OwnerResume) => Promise<Result<string, string>> };
 
 /** The chat's hands: a tell passed on in a turn the person typed is theirs, with the line they typed beside the chat's
  *  own wording of it, so nobody is held to words they never said; one on a turn of Briefy's own news is Briefy's; a resume's settled words are the person's only as they typed them. */

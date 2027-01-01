@@ -6,7 +6,7 @@ import { err, ok } from '../core/result.js';
 import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
 import { openedAt as opened, rewind } from './fixture.js';
-import { heldByUser, heldSaid, pausedByUser } from './held.js';
+import { heldByUser, heldSaid, pausedByUser, refusedResume } from './held.js';
 import { STOPPED_BY_BRIEFY } from '../core/words.js';
 import type { Store } from './store.js';
 
@@ -138,4 +138,19 @@ it('says a stop Briefy made as Briefy’s, and a stop the user made as theirs', 
   task(store, '31', { stopRevision: 1, stopReason: briefys });
   const said = (id: string): string => { const held = heldByUser(store, id); return held === null ? '' : heldSaid(held, id); };
   expect([said('30'), said('31')]).toEqual(['#30 was stopped by the user; /resume 30 carries it on', `#31 was ${briefys}; /resume 31 carries it on`]);
+});
+
+// What a card asks from: the stop or pause a resume with this authority meets, counted as the row counts them.
+it('gives a card the hold a resume would meet, and words for what no card lifts', () => {
+  const store = opened(), row = (id: string) => { const read = store.task(id); if (!read.ok || read.value === null) throw new Error(`no task #${id}`); return read.value; };
+  task(store, '40', { state: 'paused', heldBy: 'user' });
+  task(store, '41', { stopRevision: 1, stopReason: 'stopped from the board' });
+  const g = goal(store, { state: 'awaiting', heldBy: 'user' });
+  task(store, '42', { goalId: g, state: 'paused' });
+  expect([refusedResume(store, row('40')), refusedResume(store, row('40'), 'hold'), refusedResume(store, row('41'), 'hold'), refusedResume(store, row('42'))]).toEqual([
+    { act: 'resume', id: '40', revision: { stop: 0, hold: 1 }, said: '#40 was paused by the user; /resume 40 carries it on' },
+    null,
+    { act: 'resume', id: '41', revision: { stop: 1, hold: 0 }, said: '#41 was stopped by the user; /resume 41 carries it on' },
+    `#42 is a task of ${g}, which the user paused; /resume ${g} carries it on`,
+  ]);
 });

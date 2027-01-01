@@ -77,9 +77,9 @@ describe('the card for a resume the user holds', () => {
     const { store, refused } = stopped(), yes = vi.fn(() => Promise.resolve(ok(`task #${refused.id} resumes from its last checkpoint`)));
     expect(await resumeCarded({ ask: answering('y'), store, untyped: false })(refused, yes, { text: '' })).toEqual(ok(`task #${refused.id} resumes from its last checkpoint`));
     expect(yes.mock.calls).toEqual([[{ stop: 1, hold: 0 }]]);
-    // A yes that meets a newer hold is said in words, never as a card again.
-    const again = vi.fn(() => Promise.resolve(err(refused)));
-    expect(await resumeCarded({ ask: answering('y'), store, untyped: false })(refused, again, { text: '' })).toEqual(err(refused.said));
+    // A yes that meets a newer hold is told in the resume's own words, never as a card again.
+    const again = vi.fn(() => Promise.resolve(err(`#${refused.id} was paused or stopped again since that card; /resume ${refused.id} carries it on`)));
+    expect(await resumeCarded({ ask: answering('y'), store, untyped: false })(refused, again, { text: '' })).toEqual(err(`#${refused.id} was paused or stopped again since that card; /resume ${refused.id} carries it on`));
   });
 
   it.each([['n', 'denied by user: resume'], [WITHDRAWN, 'not allowed: resume']])('lifts nothing when the card closes with %s', async (answer, why) => {

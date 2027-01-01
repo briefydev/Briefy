@@ -2,7 +2,7 @@
 import { stopWords } from '../core/words.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import type { Store, TaskRow } from '../memory/store.js'; import { refusedResume } from '../memory/held.js'; import type { OwnerResume, ResumeRefused } from '../tools/types.js';
+import type { Store, TaskRow } from '../memory/store.js'; import { refusedResume } from '../memory/held.js'; import type { OwnerResume } from '../tools/types.js';
 import { TERMINAL } from './landing.js';
 import { moveTask } from './task-row.js';
 
@@ -96,9 +96,9 @@ export const ownerResumeWords = (e: Stamped): e is Extract<Stamped, { readonly t
   e.type === 'task.told' && e.atResume === true && e.by === undefined && e.text.trim() !== '';
 
 /** Stop clearance and resume words either both commit or leave the previous stop intact. */
-export const resumeWithWords = (o: Writes & { readonly store: Store }, allowed: Result<TaskRow, string>, words: { readonly text: string; readonly by?: 'briefy' | undefined; readonly ownerResume?: OwnerResume | undefined }): Result<TaskRow, string | ResumeRefused> => {
+export const resumeWithWords = (o: Writes & { readonly store: Store }, allowed: Result<TaskRow, string>, words: { readonly text: string; readonly by?: 'briefy' | undefined; readonly ownerResume?: OwnerResume | undefined }): Result<TaskRow, string> => {
   const refused = allowed.ok ? refusedResume(o.store, allowed.value, words.ownerResume) : null;
-  if (!allowed.ok || refused !== null) return allowed.ok && refused !== null ? err(refused) : allowed;
+  if (!allowed.ok || refused !== null) return allowed.ok && refused !== null ? err(typeof refused === 'string' ? refused : refused.said) : allowed;
   const saved = o.store.transaction(() => {
     const cleared = resumeAuthority(o, allowed.value, words.ownerResume);
     if (!cleared.ok) return err(new Error(cleared.error));

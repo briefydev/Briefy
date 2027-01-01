@@ -14,7 +14,7 @@ import * as choices from './choices.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Stamped } from '../core/events.js';
-import { err, ok, type Result } from '../core/result.js'; import { refusedSaid } from '../tools/types.js';
+import { err, ok, type Result } from '../core/result.js';
 import { FOR_AN_UPDATE } from '../core/words.js';
 import { adapterOf, bootOn, capabilityNamed, checkpointEvent, MODEL_MOVED, observe, observeMany, oneStepWorker, quietWorker, reportEvent, reportWith, rowOf, toolEvent, untilEvent, type WorkerEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
@@ -325,7 +325,7 @@ describe('a resume with what holds now', () => {
     const { b, over } = await pausedOn('write a note', 'kept the setup rows');
     b.tasks.setProfile('plan');
     const said = await b.tasks.resume('1');
-    const text = said.ok ? said.value : refusedSaid(said.error);
+    const text = said.ok ? said.value : said.error;
     expect(text).toBe(`task #1 resumes from its last checkpoint · ${UNDER_PLAN}`);
     expect(text.split('read only').length - 1).toBe(1);
     await over;
