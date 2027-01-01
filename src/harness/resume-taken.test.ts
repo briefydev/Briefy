@@ -4,6 +4,8 @@ import { emptyReport } from '../workers/report.js';
 import { resumeControls } from './reopen.js';
 import { taskIn } from '../memory/store.js';
 import { requestTaskStop } from './task-stop.js';
+import { fileReviewTask } from './review-session.js';
+import * as branchDiff from './branch-diff.js';
 import { fakeDone } from './completion-fixture.js';
 // A resume taken (row 41, 2026-10-01). `/resume N` wrote nothing on the row until a worker started — a slot, a compile
 // and a boot later — so the board, every client and the one wait `briefy say --wait` and `briefy mcp` share read the
@@ -575,6 +577,53 @@ describe('the chat’s card on a task the user stopped', () => {
       expect(b.tasks.refusedResume?.('1', 'hold')).toBeNull();
       expect(await b.tasks.resume('1', '', 'briefy', 'hold')).toEqual(err(`task #1 is not resumed: goal ${goal.value} was dropped — it takes no new work; file this on its own`));
     } finally { await b.stop(); }
+  });
+
+  // A resume is asked before anything of it is kept: while Briefy stops, the run it would start is refused, so the
+  // user's words are not kept for it and their stop stays as it was.
+  it('is refused while Briefy stops, keeping no words and clearing no stop', async () => {
+    const { b, seen } = await observe(quietWorker());
+    try {
+      b.store.ensureTask('1', 'write a note', 'implement');
+      expect(b.store.updateTask('1', { state: 'failed', ...BOARD }).ok).toBe(true);
+      b.runner?.stop();
+      expect(await b.tasks.resume('1', 'also fix the import test', undefined, true)).toEqual(err('task #1 is not resumed: Briefy is stopping; /resume it again once Briefy is back'));
+      expect(seen.filter((e) => (e.type === 'task.told' || e.type === 'task.resumed') && e.taskId === '1')).toEqual([]);
+      expect(taskIn(b.store, '1')).toMatchObject({ state: 'failed', ...BOARD });
+    } finally { await b.stop(); }
+  });
+
+  // A filed review whose start is under way refuses a second resume, asked before the words are kept: a user who reads
+  // the refusal and types them again must not leave them on the task twice. A `/pause` put on it meanwhile would refuse
+  // that start, so there the resume lifts the pause, keeps the words once, and the start goes on.
+  it.each([false, true])('of a filed review already starting answers what is true (paused meanwhile: %s)', async (pausedMeanwhile) => {
+    const { b, seen } = await observe(quietWorker());
+    const diff = Promise.withResolvers<Awaited<ReturnType<typeof branchDiff.reviewChanges>>>();
+    const read = vi.spyOn(branchDiff, 'reviewChanges').mockReturnValue(diff.promise);
+    if (!b.runner) throw new Error('no runner');
+    const run = vi.spyOn(b.runner, 'run').mockReturnValue(new Promise(() => undefined));
+    try {
+      const target = b.store.addTask('blocked handoff', 'implement');
+      if (!target.ok) throw target.error;
+      expect(fakeDone(b.store, target.value, { branch: 'handoff' }).ok).toBe(true);
+      const of = taskIn(b.store, target.value);
+      if (of === undefined) throw new Error('no reviewed task');
+      const job = fileReviewTask({ store: b.store, bus: b.bus, start: () => undefined }, 'Review the handoff', 'review', { of, from: 'handoff', inputState: { head: 'empty-head' }, persist: true });
+      if (!job.ok) throw new Error(job.error);
+      expect(b.store.updateTask(job.value, { state: 'paused', summary: pausedOutcome(FOR_AN_UPDATE) }).ok).toBe(true);
+      expect(await b.tasks.resume(job.value, '', undefined, true)).toMatchObject({ ok: true });
+      if (pausedMeanwhile) expect(b.runner.pause(job.value)).toMatchObject({ ok: true });
+      const again = await b.tasks.resume(job.value, 'also read the tests', undefined, true);
+      const told = seen.filter((e) => e.type === 'task.told' && e.taskId === job.value);
+      if (!pausedMeanwhile) {
+        expect([again, told]).toEqual([err(`task #${job.value} is already starting as it was filed`), []]);
+        return;
+      }
+      expect(again).toMatchObject({ ok: true, value: { said: `task #${job.value} is already starting as it was filed` } });
+      expect([told.length, taskIn(b.store, job.value)?.state]).toEqual([1, 'queued']);
+      diff.resolve(ok([{ file: 'README.md', added: 1, removed: 0 }]));
+      await vi.waitFor(() => { expect(run.mock.calls.map((call) => call[0])).toEqual([job.value]); });
+    } finally { read.mockRestore(); run.mockRestore(); await b.stop(); }
   });
 
   it('is not raised while its run still goes, and the resume says so', async () => {

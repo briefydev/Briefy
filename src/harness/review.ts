@@ -29,7 +29,7 @@ import { touchedFiles } from './review-files.js';
 import { reviewInOneCall, type CallInput } from './review-call.js';
 import { reviewMissing } from './reviewed.js';
 import { blockingIn, firstNamed, mustFixLine, reviewFact, reviewFailed, standingRow } from './severity.js';
-import { depthOf, landedAlready, reviewWork, startWithChanges, resumeFiledReview, endUnreviewed, readsAgain, unreadOn, type Unread, shownSince, standsUnchanged, waivedTrivial } from './review-size.js';
+import { depthOf, landedAlready, reviewWork, startWithChanges, resumeFiledReview, filedStarting, endUnreviewed, readsAgain, unreadOn, type Unread, shownSince, standsUnchanged, waivedTrivial } from './review-size.js';
 import { atOnce, roundLine, roundNotes, sentTo, takeFix, unstartedNotes, whyDown } from './round-check.js';
 import { createFlight } from './review-flight.js';
 import { findingsOf as storedFindings, reviewOnRecord, reviewStands, runningReview, supersededKept, besideStanding } from './findings.js';
@@ -75,7 +75,9 @@ export type Review = {
   /** A goal's review, or the fix one asked for, paused before it ever ran, started again as it was filed (S262): its
    *  goal never starts it (`goal-waits.ts goalStarts`), so on its `/resume` nothing else would. What it says, or null
    *  for any other row. */
-  readonly resumeFiled: (taskId: string, cleared?: number) => string | null;
+  readonly resumeFiled: (taskId: string, cleared?: number) => Result<string, string> | null;
+  /** Why such a row's `/resume` is refused now, before anything of it is kept: its start is under way. Null otherwise. */
+  readonly filedStarting: (taskId: string) => string | null;
   /** A finished task whose review a restart cut off before its verdict: taken up again. */
   readonly recover: (taskId: string) => void;
   readonly stop: () => void; readonly drain: () => Promise<void>;
@@ -157,7 +159,8 @@ export const createReview = (o: ReviewOptions): Review => {
 
   /** The same start `file` made, on the row it filed (`fix-line.ts filedFrom`), queued again first so the row no
    *  longer says it is paused. */
-  const resumeFiled = (taskId: string, cleared?: number): string | null => stopped ? null : resumeFiledReview(o, taskId, { fly, reviewing }, cleared);
+  const resumeFiled = (taskId: string, cleared?: number): Result<string, string> | null => stopped ? null : resumeFiledReview(o, taskId, { fly, reviewing }, cleared);
+  const starting = (taskId: string): string | null => (stopped ? null : filedStarting(o, taskId, { reviewing }));
 
   /** Whether the writer's own session takes the round: never on work a cut-off phone started. */
   const sessionFor = (row: TaskRow, blockers: readonly Finding[]): ReturnType<typeof backInSession> => (unaskedHolds(o.store, row.id) === null ? backInSession(o, row, { blockers }) : {});
@@ -417,7 +420,7 @@ export const createReview = (o: ReviewOptions): Review => {
       fly([target.id], () => work.then(() => undefined));
       return work;
     },
-    reviewMode: () => { const now = config().review; if (now !== seen) { seen = now; mode = asReviewMode(now) ?? mode; } return mode; }, reviewing, resumeFiled,
+    reviewMode: () => { const now = config().review; if (now !== seen) { seen = now; mode = asReviewMode(now) ?? mode; } return mode; }, reviewing, resumeFiled, filedStarting: starting,
     setReviewMode: async (next) => { if (stopped) return; mode = next; await o.save(next); },
     stop, drain: () => { stop(); return drain(); },
   };

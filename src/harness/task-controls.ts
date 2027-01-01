@@ -3,8 +3,9 @@
 // (`attach-body.ts`).
 import { err, ok, type Result } from '../core/result.js';
 import { isGoalId } from '../core/goal.js';
+import { asMode } from '../core/intent.js';
 import { toldWords, type EventBus, type TellBy } from '../core/events.js';
-import { taskIn, type Store } from '../memory/store.js'; import { pausedByUser, refusedResume, stopToClear } from '../memory/held.js';
+import { taskIn, type Store, type TaskRow } from '../memory/store.js'; import { pausedByUser, refusedResume, stopToClear } from '../memory/held.js';
 import { movedSince } from './lands-on.js';
 import { BY_YOU, type TaskControls } from '../tools/types.js'; import { pausedOnRow } from './legs.js';
 import type { WorkerAdapter } from '../workers/adapter.js';
@@ -15,7 +16,8 @@ import { tellGoal } from './tell-anywhere.js';
 import { greyedClis, roomControls } from './room-controls.js';
 import { roomAdapters } from '../workers/index.js';
 import { switchDoor } from './switch-door.js';
-import { resumableRow, resumeOn } from './goal-waits.js';
+import { notResumed, resumableRow, resumeOn } from './goal-waits.js';
+import { BY_A_RESTART } from '../core/words.js';
 import { resumeWithWords } from './task-stop.js';
 import { reviewRead } from './findings.js';
 import { KEYS } from '../providers/keys.js';
@@ -36,6 +38,8 @@ export type Dial = { profile: Profile; /** Whether the user set it at this machi
 
 type TaskDeps = { readonly store: Store; readonly bus: EventBus; readonly dial: Dial; readonly noPool: string; readonly folder: string; /** '' on a bare folder: nothing can be planned there, whichever door the line came through. */ readonly repo: string; readonly roles: RoleDeps; /** What this machine has signed in, pool or no pool: what the no-pool role table is answered from. */ readonly installed: () => readonly WorkerAdapter[]; readonly onNoPool: (taskId: string) => void; readonly setProfile: TaskControls['setProfile']; readonly setEffort: TaskControls['setEffort']; readonly setFast: (word: string) => Promise<string>; /** The `/suggest` word (task row 96). */ readonly suggestMode: () => SuggestMode; readonly setSuggestMode: (m: SuggestMode) => Promise<void>; readonly shadow: () => ShadowStatus; readonly confirmFullAuto: TaskControls['confirmFullAuto']; /** A tell this repo's runner refused, given to the project the task is in. */ readonly tellAnywhere: (taskId: string, text: string, said: Result<string, string>, by?: TellBy) => Result<string, string> };
 
+/** A resume asked while Briefy stops: its run would be refused, so nothing of it is kept. */
+const STOPPING = 'Briefy is stopping; /resume it again once Briefy is back';
 /** What the plan dial does to a resumed task, said in the resume's own answer, so the chat promises nothing the dial
  *  forbids (`modes.ts underPlan`). */
 export const UNDER_PLAN = 'the dial is on plan, so it runs read only: its edits are refused until the dial moves off plan';
@@ -47,6 +51,18 @@ const keyStart = (first: Placement | undefined): boolean => first?.billed === tr
 export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   const { store, bus, dial, noPool } = d;
   // Without a pool the table still answers from the adapters the machine has: the one fact missing is the pool.
+  // Whether the run could start at all is known now, and asked before any word is kept or stop cleared; nobody waits for
+  // the run itself. The words go to the task as a tell does, above the line its brief resumes on (`answers.ts ownersWord`).
+  const refusedNow = (w: NonNullable<Workers>, taskId: string, row: TaskRow): string | null => {
+    const stopping = w.runner.admits(taskId, asMode(row.mode));
+    return stopping !== null ? notResumed(taskId, stopping === BY_A_RESTART ? STOPPING : stopping) : dial.review?.filedStarting(taskId) ?? null;
+  };
+  const resumeNow: TaskControls['resumeNow'] = (taskId, settled = '', by, ownerResume) => {
+    if (!workers) return err(noPool);
+    const found = workers.runner.resumable(taskId), refused = found.ok ? refusedNow(workers, taskId, found.value) : null;
+    const allowed = resumeWithWords({ store, bus }, refused === null ? found : err(refused), { text: settled, by, ownerResume });
+    return allowed.ok ? resumeOn({ runner: workers.runner, relaunch: dial.goals?.relaunch, refile: (id, cleared) => dial.review?.resumeFiled(id, cleared) ?? null }, taskId, settled, stopToClear(allowed.value)) : allowed;
+  };
   const bare = (against?: string): readonly RoleRow[] => tableRows(assignmentInput({ ...d.roles, adapters: d.installed, outcomes: () => new Map() }), against);
   return {
   roles: (against) => workers?.assign.roles(against) ?? bare(against),
@@ -90,14 +106,11 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   },
   adapters: () => (workers?.ids() ?? []), notHere: () => (workers ? null : { why: noPool, installed: d.installed().map((a) => a.capability.id) }),
   ...switchDoor(workers, noPool),
-  refusedResume: (taskId, ownerResume) => { const found = workers && !isGoalId(taskId) ? resumableRow({ store }, taskId, taskIn(store, taskId)) : err(''), refused = found.ok && (found.value.state === 'paused' || !workers?.runner.running(taskId)) ? refusedResume(store, found.value, ownerResume) : null; return typeof refused === 'string' ? null : refused; }, resume: async (taskId, settled = '', by, ownerResume) => {
-    if (isGoalId(taskId)) return dial.goals?.unpause(taskId, ownerResume) ?? err('no goal runner yet'); if (!workers) return err(noPool);
-    // Whether the run could start at all is known now; nobody waits for the run itself.
-    const allowed = resumeWithWords({ store, bus }, workers.runner.resumable(taskId), { text: settled, by, ownerResume });
-    if (!allowed.ok) return err(allowed.error);
-    // Said to the task as a tell is, so the brief it resumes on carries them above its line (`answers.ts ownersWord`).
-    const resumed = resumeOn({ runner: workers.runner, relaunch: dial.goals?.relaunch, refile: (id, cleared) => dial.review?.resumeFiled(id, cleared) ?? null }, taskId, settled, stopToClear(allowed.value));
-    const said = `${resumed.said}${await movedSince(d.repo, taskIn(store, taskId), { from: resumed.from, by })}`;
+  refusedResume: (taskId, ownerResume) => { const found = workers && !isGoalId(taskId) ? resumableRow({ store }, taskId, taskIn(store, taskId)) : err(''), refused = found.ok && (found.value.state === 'paused' || !workers?.runner.running(taskId)) ? refusedResume(store, found.value, ownerResume) : null; return typeof refused === 'string' ? null : refused; }, resumeNow, resume: async (taskId, settled = '', by, ownerResume) => {
+    if (isGoalId(taskId)) return dial.goals?.unpause(taskId, ownerResume) ?? err('no goal runner yet');
+    const resumed = resumeNow(taskId, settled, by, ownerResume);
+    if (!resumed.ok) return resumed;
+    const said = `${resumed.value.said}${await movedSince(d.repo, taskIn(store, taskId), { from: resumed.value.from, by })}`;
     return ok(dial.profile === 'plan' ? `${said} · ${UNDER_PLAN}` : said);
   },
   };

@@ -229,7 +229,7 @@ const conflictedGoal = async (answer: Awaited<ReturnType<WorkerAnswer>>, o: { re
     answer: null,
     profile: 'full-auto',
     worker,
-    tasks: { kill: () => ok('stopped'), pause: () => ok('pauses'), resume, hold: () => false },
+    tasks: { kill: () => ok('stopped'), pause: () => ok('pauses'), resume, resumeNow: () => ok({ said: 'resumes', from: 'checkpoint' }), hold: () => false },
   });
   s.goals.plan(goal);
   await vi.waitFor(() => { expect(s.started.map((task) => task.taskId)).toEqual(['1']); }, WAIT);

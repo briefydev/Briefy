@@ -3,7 +3,7 @@
 // lifted by the user and nobody else.
 import { describe, expect, it, vi } from 'vitest';
 import { heldLine } from '../core/limits.js';
-import { ok } from '../core/result.js';
+import { err, ok } from '../core/result.js';
 import { STARTING_ROW } from '../core/words.js';
 import { parsePlan } from '../core/goal.js';
 import { taskRows, type GoalRow } from '../memory/store.js';
@@ -14,7 +14,7 @@ import { pausedOnRow, pausedOutcome } from './legs.js';
 import { pausedByUser } from '../memory/held.js';
 import { BY_YOU } from '../tools/types.js';
 import { ownerPaused } from './park.js';
-import { cancellationIO, cancellationSignal } from '../core/abort.js';
+import { cancellationSignal } from '../core/abort.js';
 
 type Goal = { readonly h: TestHarness; readonly s: GoalSession; readonly gid: string; readonly running: string; readonly queued: string; readonly other: string; readonly calls: string[]; readonly tasks: GoalsOptions['tasks'] };
 
@@ -28,6 +28,10 @@ const recordingTasks = (calls: string[]): GoalsOptions['tasks'] => ({
   resume: (id) => {
     calls.push(`resume ${id}`);
     return Promise.resolve(ok(`task #${id} resumes`));
+  },
+  resumeNow: (id) => {
+    calls.push(`resume ${id}`);
+    return ok({ said: `task #${id} resumes`, from: 'checkpoint' });
   },
   hold: (id, why) => {
     calls.push(`hold ${id} ${why}`);
@@ -167,20 +171,13 @@ describe('/resume gN (S197)', () => {
 
   const independentResume = async (lands: 'before' | 'after'): Promise<void> => {
     const { h, s, gid, running, queued, calls, tasks } = goalOf();
-    const release = Promise.withResolvers<undefined>();
+    // The resume is decided when it is asked; the run it starts is the runner's, which a stopped goal's cancellation
+    // never reaches (`restart.test.ts` "keeps one independent primary runner…", its `goalScope`).
     const signals: (AbortSignal | undefined)[] = [];
-    const resumed: ReturnType<GoalsOptions['tasks']['resume']>[] = [];
-    let completed = 0;
-    vi.spyOn(tasks, 'resume').mockImplementation((id) => {
+    vi.spyOn(tasks, 'resumeNow').mockImplementation((id) => {
       calls.push(`resume ${id}`);
-      const pending = (async () => {
-        signals.push(cancellationSignal());
-        await release.promise;
-        return await cancellationIO(() => { completed += 1; return Promise.resolve(ok('checkpoint kept')); });
-      })();
-      resumed.push(pending);
-      void pending.catch(() => undefined);
-      return pending;
+      signals.push(cancellationSignal());
+      return ok({ said: 'checkpoint kept', from: 'checkpoint' });
     });
     const mine = fileIn(h, 'add the logout route', gid, 'paused');
     h.store.updateTask(mine, { summary: pausedOutcome('by you'), heldBy: 'user' });
@@ -198,17 +195,48 @@ describe('/resume gN (S197)', () => {
       s.goals.stop();
       await s.goals.whenIdle?.();
       expect(signals).toEqual([undefined]);
-      expect(completed).toBe(0);
-      release.resolve(undefined);
-      await Promise.all(resumed);
-      expect(completed).toBe(1);
       expect(h.store.task(mine)).toMatchObject({ ok: true, value: { state: 'paused', summary: pausedOutcome('by you') } });
-    } finally {
-      release.resolve(undefined); s.goals.stop();
-      await Promise.allSettled(resumed);
-      await s.goals.whenIdle?.(); h.store.close();
-    }
+    } finally { s.goals.stop(); h.store.close(); }
   };
+
+  // The count is what really resumed: each refused task is named in its own words, and none resumed never reads as going
+  // on. The refusals are ones a paused task's resume can meet: Briefy stopping, a goal branch that cannot be read.
+  it('counts what its resume really resumed, naming each refusal', () => {
+    const { h, s, gid, running, tasks } = goalOf();
+    const second = fileIn(h, 'add the logout route', gid, 'running');
+    const refusals = new Map<string, string>();
+    vi.spyOn(tasks, 'resumeNow').mockImplementation((id) => { const why = refusals.get(id); return why === undefined ? ok({ said: 'resumes', from: 'checkpoint' }) : err(why); });
+    const unpaused = (): ReturnType<typeof s.goals.unpause> => {
+      s.goals.pause(gid);
+      for (const id of [running, second]) h.store.updateTask(id, { state: 'paused', summary: pausedOutcome(`with goal ${gid}`) });
+      return s.goals.unpause(gid, true);
+    };
+    const stopping = `task #${second} is not resumed: Briefy is stopping; /resume it again once Briefy is back`;
+    const unread = `task #${running} cannot resume: goal ${gid}'s branch could not be read (database is locked), and cut from main it would not see the goal's earlier work`;
+    try {
+      const tail = 'its queued tasks wait for a slot again';
+      expect(unpaused()).toEqual(ok(`“ship the login” carries on: 2 paused with it resume, ${tail}`));
+      refusals.set(second, stopping);
+      expect(unpaused()).toEqual(ok(`“ship the login” carries on: 1 of 2 paused with it resume, ${tail} · ${stopping}`));
+      refusals.set(running, unread);
+      expect(unpaused()).toEqual(ok(`“ship the login” is running again, but none of the 2 paused with it resumed; ${tail} · ${unread} · ${stopping}`));
+    } finally { s.goals.stop(); h.store.close(); }
+  });
+
+  // A pause that lands after the goal was resumed is resumed at once, and nobody reads that answer: a refusal is said
+  // on the task's own row.
+  it('says on the task’s row that a pause landing after its goal resumed could not be resumed', () => {
+    const { h, s, gid, running, tasks } = goalOf();
+    const why = `task #${running} is not resumed: Briefy is stopping; /resume it again once Briefy is back`;
+    vi.spyOn(tasks, 'resumeNow').mockReturnValue(err(why));
+    try {
+      s.goals.pause(gid);
+      expect(s.goals.unpause(gid, true).ok).toBe(true);
+      h.store.updateTask(running, { state: 'paused', summary: pausedOutcome(`with goal ${gid}`) });
+      h.bus.emit({ type: 'task.paused', taskId: running, why: `with goal ${gid}`, lift: `/resume ${running}` });
+      expect(h.seen.filter((e) => e.type === 'task.alert' && e.taskId === running).map((e) => (e.type === 'task.alert' ? e.detail : ''))).toEqual([`not resumed with ${gid}: ${why}`]);
+    } finally { s.goals.stop(); h.store.close(); }
+  });
 
   it('lifts the holds and resumes what its pause stopped, never a task you paused yourself', () => independentResume('before'));
 

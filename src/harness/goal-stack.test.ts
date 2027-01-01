@@ -241,6 +241,16 @@ describe('a goal awaiting a task whose checks refused it', () => {
     }
   });
 
+  // A never-ran task handed back to its goal whose row refuses the move is not back in its goal, and the answer says so.
+  it('answers a never-ran task’s hand-back its row refused with the refusal, never that it is back in its goal', async () => {
+    const { h, s } = await waitingGoal();
+    const parked = filedTask(h, 'write the coupon docs', { goalId: 'g1', state: 'paused' });
+    h.store.updateTask(parked, { heldBy: 'user' });
+    expect(s.goals.relaunch(parked)).toEqual(err(`task #${parked} is not resumed: task #${parked} is paused by you; only your /resume ${parked} carries it on`));
+    expect(taskIn(h.store, parked)).toMatchObject({ state: 'paused' });
+    s.goals.stop();
+  });
+
   it.each(['awaiting', 'dropped'] as const)('does not revive a goal explicitly %s by the user when a task resumes', async (state) => {
     const { h, s, refused } = await waitingGoal();
     const summary = state === 'awaiting' ? ownerPaused('g1') : 'stopped by you';
@@ -265,7 +275,7 @@ describe('a goal awaiting a task whose checks refused it', () => {
       // The rest of the doors say the same: a never-ran task's `/resume` handed back to its goal stays where it stands,
       // and a plan for it — approved, or a capped task's rest — files nothing.
       const parked = filedTask(h, 'write the coupon docs', { goalId: 'g1', state: 'paused' });
-      expect(s.goals.relaunch(parked)).toBe(`task #${parked} is not resumed: ${why}`);
+      expect(s.goals.relaunch(parked)).toEqual(err(`task #${parked} is not resumed: ${why}`));
       const planned = filePlanTasks({ store: h.store, bus: h.bus, pin: () => ok('') }, 'g1', { tasks: [{ line: 'plan more for it', mode: 'implement', depends_on: [] }] });
       expect(planned).toEqual(err(why));
       await settled();
