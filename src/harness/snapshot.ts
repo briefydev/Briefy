@@ -159,7 +159,7 @@ const madeOf = (was: ReadonlyMap<string, string>, now: ReadonlyMap<string, strin
 /** **After the line ran**: what it changed, deleted or made, compared with the project kept. The copies of what it
  *  left alone go; a line that changed nothing keeps nothing. Said as `chat.ran`, so `^Z` reaches it. The count of
  *  entries changed, or 0. */
-export const settleSnap = async (snap: Snap, command: string, { bus, turnId, asYou }: { readonly bus: EventBus; readonly turnId: string; /** The person's own session ran it. */ readonly asYou?: true | undefined }): Promise<number> => {
+export const settleSnap = async (snap: Snap, command: string, { bus, turnId, asYou, cliOwn }: { readonly bus: EventBus; readonly turnId: string; /** The person's own session ran it. */ readonly asYou?: true | undefined; /** A command the CLI began on its own ran it. */ readonly cliOwn?: boolean }): Promise<number> => {
   // A folder git came to ignore whole while the line ran (an install's, a build's) is no change of the person's.
   const now = (await listed(snap.root, '', null, new Set([...snap.skip, ...(await ignoredDirs(snap.root))]))) ?? new Map<string, string>();
   const entries: Entry[] = [];
@@ -174,7 +174,7 @@ export const settleSnap = async (snap: Snap, command: string, { bus, turnId, asY
     return 0;
   }
   await writeOwnerOnly(manifestOf(snap.id), JSON.stringify({ root: snap.root, command, entries }));
-  bus.emit({ type: 'chat.ran', turnId, id: snap.id, command, root: snap.root, changed: entries.length, code: entries.some((e) => isCode(e.path)), ...(asYou === true ? { own: true } : {}) });
+  bus.emit({ type: 'chat.ran', turnId, id: snap.id, command, root: snap.root, changed: entries.length, code: entries.some((e) => isCode(e.path)), ...(asYou === true ? { own: true } : {}), ...(cliOwn === true ? { cliOwn: true } : {}) });
   return entries.length;
 };
 

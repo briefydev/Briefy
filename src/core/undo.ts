@@ -7,6 +7,7 @@
 import { basename } from 'node:path';
 import { MENTIONED, unquoted } from './mention.js';
 import type { Stamped } from './events.js';
+import { CLI_OWN_WORK } from './words.js';
 import { err, ok, type Result } from './result.js';
 
 export type Undo =
@@ -97,14 +98,17 @@ const taskInverse = (e: Stamped, lines: Lines): Undo | null => {
 
 type Edited = Extract<Stamped, { type: 'chat.edited' }>;
 
+/** Who made a chat edit, as `^Z` names it: a command the CLI began on its own is not the line the user typed. */
+const whoEdited = (e: Pick<Edited, 'cliOwn'>): string => (e.cliOwn === true ? CLI_OWN_WORK : 'the chat');
+
 /** What an undo says it will do, as the question its confirm opens with. */
 const asked = (says: string): string => `${says[0]?.toUpperCase() ?? ''}${says.slice(1)}?`;
 
 /** **A file the chat changed itself** (task row 99): put back as the turn found it, or removed where the turn made it.
  *  Anything changed in it since goes too, so it is said and asked first. */
 const editInverse = (e: Edited): Extract<Undo, { kind: 'call' }> => {
-  const name = basename(e.path);
-  const says = e.kept === null ? `remove ${name}, which the chat made` : `put ${name} back as it was before the chat changed it`;
+  const name = basename(e.path), who = whoEdited(e);
+  const says = e.kept === null ? `remove ${name}, which ${who} made` : `put ${name} back as it was before ${who} changed it`;
   return { kind: 'call', method: 'chat.unedit', params: { path: e.path, id: e.id, kept: e.kept }, says, confirm: `${asked(says)} Anything changed in it since is lost too.` };
 };
 
@@ -116,10 +120,10 @@ const turnSays = (files: readonly Edited[]): string => {
   const names = files.map((e) => basename(e.path));
   const listed = names.length > NAMED ? `${names.slice(0, NAMED).join(', ')} and ${String(names.length - NAMED)} more` : names.join(', ');
   const made = files.filter((e) => e.kept === null).length;
-  const back = files.length - made;
-  if (made === 0) return `put ${String(back)} files back as they were before the chat changed them (${listed})`;
-  if (back === 0) return `remove ${String(made)} files the chat made (${listed})`;
-  return `take back the chat's changes to ${String(files.length)} files: ${String(back)} ${back === 1 ? 'goes back as it was' : 'go back as they were'} and ${String(made)} it made ${made === 1 ? 'is' : 'are'} removed (${listed})`;
+  const back = files.length - made, who = whoEdited(files[0] ?? {});
+  if (made === 0) return `put ${String(back)} files back as they were before ${who} changed them (${listed})`;
+  if (back === 0) return `remove ${String(made)} files ${who} made (${listed})`;
+  return `take back ${who === CLI_OWN_WORK ? `the changes ${who} made` : "the chat's changes"} to ${String(files.length)} files: ${String(back)} ${back === 1 ? 'goes back as it was' : 'go back as they were'} and ${String(made)} it made ${made === 1 ? 'is' : 'are'} removed (${listed})`;
 };
 
 /** **A turn's files, taken back in one step** (walk 8, 2026-12-08: one "rename it everywhere" line took eight `^Z` and
@@ -159,7 +163,7 @@ const backSays = (e: Extract<Stamped, { type: 'repo.left' }>): string => {
  *  was before the line ran. Anything changed in those files since goes too, so it is said and asked first. */
 const ranInverse = (e: Extract<Stamped, { type: 'chat.ran' }>): Undo => {
   const n = e.changed === 1 ? '1 file goes' : `${String(e.changed)} files go`;
-  const says = `take back ${quoted(e.command)}: ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran`;
+  const says = `take back ${quoted(e.command)}${e.cliOwn === true ? `, which ${CLI_OWN_WORK} ran` : ''}: ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran`;
   return { kind: 'call', method: 'chat.unrun', params: { id: e.id }, says, ...(e.own === true ? {} : { unquoted: `take back a command not known to be the user’s own: ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran` }), confirm: `Take back ${quoted(e.command)}? ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran; anything changed in ${e.changed === 1 ? 'it' : 'them'} since is lost too.` };
 };
 

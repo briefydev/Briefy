@@ -22,7 +22,7 @@ import { ownCommands } from '../tools/own-shell.js';
 import { asksFirst, skippedRead } from '../tools/weighed.js';
 import { sessionSandbox } from '../tools/sandbox.js';
 import { harnessCards } from '../tools/site-cards.js';
-import type { ToolContext } from '../tools/types.js';
+import { keptUnder, type ToolContext } from '../tools/types.js';
 import { carded, forCall, personTyped, PLANNED, type Permits } from './dispatch.js';
 import { editMeasured } from './made-here.js';
 import { editsDir } from './snapshot.js';
@@ -32,7 +32,7 @@ const KEEP_BYTES = 5_000_000;
 
 export type Copy = { readonly path: string; readonly id: string; readonly kept: string | null };
 /** A call between `seen` and `said`: when it started, its name as shown, and the copy an edit made. */
-type Open = { readonly at: number; readonly name: string; readonly turnId: string; readonly copy: Copy | null; readonly asYou: true | undefined };
+type Open = { readonly at: number; readonly name: string; readonly turnId: string; /** The turn its copy is kept under (`keptUnder`). */ readonly kept: string; readonly copy: Copy | null; readonly asYou: true | undefined };
 
 /** The file as it is now, kept under a fresh name — `kept` null where there is no file yet, which `^Z` undoes by
  *  removing what the edit made. Undefined where it cannot be kept (too large, unreadable): no `^Z` for that one. */
@@ -123,8 +123,8 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       commands.began(ctx.turnId);
       cards.started(id, call);
       if (call.kind === 'shell') saidAsYou(ctx, { jailed: call.jailed === true, checked: call.asYou === true });
-      const copy = copyFor(ctx.turnId, call, ctx.cwd);
-      open.set(id, { at: performance.now(), name: shown.name, turnId: ctx.turnId, copy, asYou: ctx.asYou });
+      const kept = keptUnder(ctx), copy = copyFor(kept, call, ctx.cwd);
+      open.set(id, { at: performance.now(), name: shown.name, turnId: ctx.turnId, kept, copy, asYou: ctx.asYou });
       if (call.kind === 'edit') edits.set(id, { path: resolve(ctx.cwd, call.path), made: copy?.kept === null, turnId: ctx.turnId });
       ctx.bus.emit({ type: 'tool.called', turnId: ctx.turnId, callId: id, name: shown.name, input: shown.input });
     },
@@ -134,16 +134,16 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       cards.ended(id, failed);
       const ctx = o.context(), output = picturesApart({ bus: ctx.bus, turnId: call.turnId, callId: id }, answer);
       const line = taken(lines, id);
-      commands.settle(id, { bus: ctx.bus, turnId: call.turnId, asYou: call.asYou });
+      commands.settle(id, { bus: ctx.bus, turnId: call.turnId, asYou: call.asYou, cliOwn: call.kept !== call.turnId });
       ctx.bus.emit({ type: 'tool.result', turnId: call.turnId, callId: id, name: call.name, output: failed ? { error: output, ...(refused ? { refused } : {}) } : withMade(output, line), ms: performance.now() - call.at });
       const { copy } = call;
       if (copy === null) return;
       if (failed) {
-        keptIn.get(call.turnId)?.delete(copy.path);
+        keptIn.get(call.kept)?.delete(copy.path);
         if (copy.kept !== null) rmSync(copy.kept, { force: true });
         return;
       }
-      ctx.bus.emit({ type: 'chat.edited', turnId: call.turnId, run: ctx.run, path: copy.path, id: copy.id, kept: copy.kept });
+      ctx.bus.emit({ type: 'chat.edited', turnId: call.kept, run: ctx.run, path: copy.path, id: copy.id, kept: copy.kept, ...(call.kept === call.turnId ? {} : { cliOwn: true }) });
     },
   };
 };
