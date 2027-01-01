@@ -142,6 +142,9 @@ export const onlyWork = (store: Store, of: (id: string) => boolean): Store => {
     goalDone: (goalId) => (of(goalId) ? store.goalDone(goalId) : ok(null)),
     events: (id, ...how) => (of(id) ? store.events(id, ...how) : ok([])),
     recent,
+    // No limit can cut a count: it reads every task with a decision once, and the parks still waiting, never every row.
+    decidedCount: (repo) => store.decidedCount(repo, askedOnce(of)),
+    parksWaiting: (repo, now) => { const mine = askedOnce(of); return mapOk(store.parksWaiting(repo, now), (rows) => rows.filter((e) => { const id = namedBy(e); return typeof id === 'string' && mine(id); })); },
   };
 };
 
