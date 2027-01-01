@@ -127,10 +127,10 @@ const mayCount = (row: Outside, onto: string, home: string): boolean =>
   (finishedForMerge(row) || row.vouched === true) && (row.base ?? '') !== '' && onto !== '' && onto === home;
 
 /** No check ran on work landed outside Briefy: where its newest verdict holds it, the merge says so in that verdict's words.
- *  A task with a pull request is left out: GitHub's own checks decided that merge. A squash says it was one. */
+ *  A task with a pull request is left out: GitHub's own checks decided that merge. Work there by content alone says so. */
 const heldNote = (store: Store, row: Landable, how: Landed): { readonly note?: string } => {
   const gate = row.kind === 'task' && valueOr(store.prOf(row.id), null) === null ? verdictGate(newestVerdict(store, row.id), onBaseOf(store, row.id)) : null;
-  const note = [how === 'squashed' ? how : '', gate === null || saysUngated(gate) ? '' : gate].filter((n) => n !== '').join(' · ');
+  const note = [how === 'merged' ? '' : how, gate === null || saysUngated(gate) ? '' : gate].filter((n) => n !== '').join(' · ');
   return note === '' ? {} : { note };
 };
 /** **Work already in your landing branch landed outside Briefy**, and is merged now. Said so where it was: true. */

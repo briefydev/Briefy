@@ -79,18 +79,19 @@ const differ = async (repo: string, from: string, to: string): Promise<ReadonlyS
   return said.ok ? new Set(said.value.split('\0').filter((p) => p !== '')) : null;
 };
 
-/** **Work squashed onto `onto` by hand**: every path `base..tip` changed reads in `onto`'s tip as at `tip`, a file it
- *  deleted absent there too. Work whose net change is nothing never counts, and git failing is not known, so no. */
+/** **Work whose content is on `onto` without its commits**: every path `base..tip` changed reads in `onto`'s tip as at
+ *  `tip`, a file it deleted absent there too — a squash by hand, or a merge undone and then put back. Work whose net change is nothing never counts, and git failing is not known, so no. */
 const contentIn = async (repo: string, { base, tip }: { readonly base: string; readonly tip: string }, onto: string): Promise<boolean> => {
   if (tip === '' || tip === base) return false;
   const work = await differ(repo, base, tip), apart = work === null || work.size === 0 ? null : await differ(repo, tip, onto);
   return work !== null && apart !== null && ![...work].some((p) => apart.has(p));
 };
 
-/** How the commits of `base..tip` reached `onto`: in its history or picked (`inHistory`), else squashed (`contentIn`); null
- *  where neither is known. */
-export type Landed = 'merged' | 'squashed';
+/** How the commits of `base..tip` reached `onto`: in its history or picked (`inHistory`), else by content (`contentIn`),
+ *  said in words true of every way content alone gets there; null where neither is known. */
+export const BY_CONTENT = 'squashed or put back by hand';
+export type Landed = 'merged' | typeof BY_CONTENT;
 export const landedIn = async (repo: string, range: { readonly base: string; readonly tip: string }, onto: string): Promise<Landed | null> => {
   if (await inHistory(repo, range, onto)) return 'merged';
-  return (await contentIn(repo, range, onto)) ? 'squashed' : null;
+  return (await contentIn(repo, range, onto)) ? BY_CONTENT : null;
 };

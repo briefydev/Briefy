@@ -16,6 +16,7 @@ import { board, branchOf, filedTask, git, readyTask, type Ready } from './task-f
 import { onHost } from '../workers/jail-fixture.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { sweptOnto, whileMerging, workOf } from './landed.js';
+import { BY_CONTENT } from '../workers/branch-history.js';
 import { freshStore, keepingIn, recording } from './fixture.js';
 import { fakeDone } from './completion-fixture.js';
 import { approvedGoalDone, existingGoalDone } from './accepted-goal-fixture.js';
@@ -444,7 +445,7 @@ describe('work already in your landing branch', () => {
     const r = await squashedOntoMain();
     const { bus, seen } = recording(r.store);
     await sweptMerged(r, bus);
-    expect(seen.flatMap((e) => (e.type === 'task.merged' ? [e.note] : []))).toEqual(['squashed']);
+    expect(seen.flatMap((e) => (e.type === 'task.merged' ? [e.note] : []))).toEqual([BY_CONTENT]);
   });
 
   it.each([

@@ -26,8 +26,9 @@ is named with why, and the rest still go back.
 
 Work you merge yourself, by hand or with the chat's own git, is marked merged after the next turn. No check runs on
 such a merge, so where the task's newest verdict holds it, the merged line carries that verdict's words as a note:
-`task #3 merged · note: accepted over red checks: test`. A squash counts once every file the work changed, deletions
-included, reads in its landing branch exactly as on the work's own branch; the note then says `squashed`. Briefy closes
+`task #3 merged · note: accepted over red checks: test`. Work whose commits are not there counts once every file it
+changed, deletions included, reads in its landing branch exactly as on its own branch: a squash by hand, or a merge you
+undid and then put back. The note then says `squashed or put back by hand`, and no second merge is made. Briefy closes
 a task when its work reaches the branch it lands on. If you merged it into another branch, `/into 3 release` makes that
 its landing branch and `/merge 3` then marks it merged, keeping its branch and giving back its checkout as after any
 merge.
