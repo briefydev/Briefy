@@ -6,12 +6,13 @@
 import { z } from 'zod';
 import { PROFILES } from '../harness/modes.js';
 import { notFromAPhone } from '../core/relay.js';
+import { chatHelp, commandNamed } from '../core/commands.js';
 import type { Result } from '../core/result.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from './types.js';
 
 /** The verbs, each the command it becomes. `merge`, `publish` and `race` keep the cards their commands raise — a dirty
  *  checkout, the repository made, the models a race spends on — and `pr` is outward, so it is a card on every dial (§13). */
-const VERBS = ['kill', 'pause', 'resume', 'drop', 'merge', 'pr', 'publish', 'tell', 'mode', 'review', 'report', 'diff', 'trace', 'race', 'every', 'audit', 'show', 'undo'] as const;
+const VERBS = ['kill', 'pause', 'resume', 'drop', 'merge', 'pr', 'publish', 'tell', 'mode', 'review', 'report', 'diff', 'trace', 'race', 'every', 'audit', 'show', 'undo', 'help'] as const;
 type Verb = (typeof VERBS)[number];
 
 /** What each verb changes: nothing (a read), the board or a worker or your checkout (an act you asked for in
@@ -23,7 +24,7 @@ type Verb = (typeof VERBS)[number];
  *  line you typed, and on a turn nobody typed they are nobody's (`harness/dispatch.ts`) — except where the user has
  *  taken the full-auto switch for this repo, which is the one dial on which Briefy acts unasked at all. */
 const PERMISSION: Readonly<Record<Verb, Permission>> = {
-  report: 'read', diff: 'read', trace: 'read', audit: 'read',
+  report: 'read', diff: 'read', trace: 'read', audit: 'read', help: 'read',
   kill: 'yours', pause: 'yours', resume: 'yours', tell: 'yours', mode: 'yours', review: 'yours', merge: 'yours',
   // `/drop` throws work away: it deletes the branch on origin and closes the PR, so it asks first, as `pr` does.
   drop: 'outward',
@@ -42,7 +43,7 @@ const PERMISSION: Readonly<Record<Verb, Permission>> = {
 };
 
 /** Verbs whose words are the whole command, with no task id before them. */
-const WHOLE_TEXT: ReadonlySet<Verb> = new Set(['mode', 'publish', 'race', 'every', 'show']);
+const WHOLE_TEXT: ReadonlySet<Verb> = new Set(['mode', 'publish', 'race', 'every', 'show', 'help']);
 
 /** The verbs that change files, or set a worker on to change them. */
 const CHANGES: ReadonlySet<Verb> = new Set(['merge', 'resume', 'undo', 'race']);
@@ -55,18 +56,19 @@ const TAKES_ID: ReadonlySet<Verb> = new Set(['kill', 'pause', 'resume', 'drop', 
 // go through where the chat passes them as typed (`tell-card.ts ownWords`).
 const HELP = [
   'kill/pause/resume a task (id, or all; resume text: what holds now, when its brief was wrong; for a task that waits for the user’s word, each line of theirs whole, exactly as they typed them, never yours) · drop a task (branch, PR, checkout) · merge a done task',
-  '· pr pushes a done task or goal, opens its pull request, and on full-auto merges it once its checks are green',
-  '· publish creates this folder’s GitHub repository (text: the name the user gave or the folder’s, and public if asked; private otherwise) and pushes the branch — when the user asks for a repo on GitHub',
+  '· pr pushes a done task or goal and opens its pull request',
+  '· publish creates this folder’s GitHub repository (text: the user’s name for it or the folder’s; public only if asked) and pushes the branch — when the user asks for a repo on GitHub ·',
   'tell says words to a running worker (id + text), or keeps them on a running goal (g3) as the owner\'s word for its later tasks · mode moves the dial (' + PROFILES.join('/') + '); to full-auto it only puts it there: the user switches it on · review reviews a task now',
-  '· race (text: the work) runs it on every worker model here at once and ships the best by evidence — when the user asks for the best attempt, a race, or several models on one task',
-  '· every (text: "<when> <the work>", when = night, hour, week, day 06:30 or a weekday with a time; text "" lists them) files the work at that time as if typed — when the user asks for something regularly or on a schedule',
+  '· race (text: the work) runs it on every worker model at once and ships the best by evidence — when the user asks for the best attempt, a race or several models on one task',
+  '· every (text: "<when> <the work>", when = night, hour, week, day 06:30 or a weekday with a time; "" lists them) files the work at that time — when the user asks for something on a schedule',
   '· publish, race and a new every each run once the user says yes on their card.',
-  'report/diff/trace read one task: its full report (changes, decisions, findings, lessons); its diff; its last events.',
-  '· audit runs this repo’s own dependency audit (no id) and lists its known vulnerabilities — when the user asks about vulnerable, outdated or insecure dependencies.',
+  'report/diff/trace read one task’s report, diff or last events.',
+  '· audit (no id) lists this repo’s known vulnerable dependencies — when the user asks about insecure or outdated ones.',
   // `open -R` in the chat's jailed shell exits 0 and opens nothing. That nothing sees the window is said by the act's
   // own answer, when it runs (`show-file.ts SEEN`).
-  '· show (text: a path inside this project folder, or "" for the folder itself) shows it in the user’s file manager — with no card, the way to put a file on their screen.',
-  '· undo (no id or text) takes back the newest step, as ^Z does, not /undo — only when the user asks to take something back; say what its answer says.',
+  '· show (text: a path in this project, or "" for the folder) shows it in the user’s file manager — with no card, the way to put a file on their screen.',
+  '· undo (no id or text) takes back the newest step, as ^Z does (not /undo) — only when the user asks to take something back; say what its answer says.',
+  '· help (text: a command name, or "" for all) reads what a command does and whether you may run it — when unsure what one does, or before saying none exists.',
 ].join(' ');
 
 /** The card's words for the verbs that raise one: what leaves the machine, and a checkout going for good. */
@@ -104,7 +106,7 @@ const undone = async (input: { readonly id: string; readonly text: string }, ctx
 export const act = defineTool({
   name: 'act',
   description: `Do one of your own acts, exactly as the slash command would: ${HELP} Use it the moment the user asks for any of these. Several acts in one reply are several calls. NOT for: drop, kill or resume on tasks the line did not name — "clean this up" is not "drop the failed tasks"; ask_user names the choice, and dropped work is gone for good.`,
-  schema: z.object({ verb: z.enum(VERBS), id: z.string().default('').describe('the task or goal id (77, g3) or all — required for every verb but mode, audit, show and undo'), text: z.string().default('').describe('the words for tell, the dial for mode, the path for show') }),
+  schema: z.object({ verb: z.enum(VERBS), id: z.string().default('').describe('the task or goal id (77, g3) or all — not taken by mode, publish, race, every, audit, show, undo or help'), text: z.string().default('').describe('the words for tell, race and every, the dial for mode, the path for show, a command name for help') }),
   permission: 'read',
   cost: 'free',
   // Its answer to the question this turn was given is the turn's own words, no act: a card would ask the person what the chat was asked first.
@@ -114,6 +116,9 @@ export const act = defineTool({
   recovers: (input) => (input.verb === 'resume' ? input.id.trim().replace(/^#/u, '') : null),
   handler: async (input, ctx) => {
     if (input.verb === 'undo') return undone(input, ctx);
+    if (input.verb === 'help') return toolOk(chatHelp(input.text));
+    // The table's row opens a command to the chat (`core/commands.ts chat`): a verb whose row does not is the user's to type.
+    if (commandNamed(`/${input.verb}`)?.chat !== 'runs') return toolOk(`/${input.verb} is not open to you: the user types it`);
     const id = input.id.trim().replace(/^#/u, '');
     if (TAKES_ID.has(input.verb) && !ID.test(id)) return toolOk(`${input.verb} needs a task or goal id — the board lists them`);
     const line = WHOLE_TEXT.has(input.verb) ? `/${input.verb} ${input.text.trim()}` : `/${input.verb} ${id}${input.text.trim() === '' ? '' : ` ${input.text.trim()}`}`;
