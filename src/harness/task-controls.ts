@@ -12,11 +12,13 @@ import type { WorkerAdapter } from '../workers/adapter.js';
 import { NOT_A_PROJECT } from '../workers/worktree.js';
 import { screenControls } from './screen.js';
 import { moveTask, rowSaved } from './task-row.js';
+import { QUEUED } from '../core/limits.js';
 import { tellGoal } from './tell-anywhere.js';
 import { greyedClis, roomControls } from './room-controls.js';
 import { roomAdapters } from '../workers/index.js';
 import { switchDoor } from './switch-door.js';
-import { notResumed, resumableRow, resumeOn } from './goal-waits.js';
+import { slotWaiter } from './restart.js';
+import { keepStart, lostStart, notResumed, resumableRow, resumeOn } from './goal-waits.js';
 import { BY_A_RESTART } from '../core/words.js';
 import { resumeWithWords } from './task-stop.js';
 import { reviewRead } from './findings.js';
@@ -40,6 +42,17 @@ type TaskDeps = { readonly store: Store; readonly bus: EventBus; readonly dial: 
 
 /** A resume asked while Briefy stops: its run would be refused, so nothing of it is kept. */
 const STOPPING = 'Briefy is stopping; /resume it again once Briefy is back';
+/** A start Briefy's own stop refused, said on its row. `queued · ` and no `/resume`, so neither line names a way back
+ *  (`core/board.ts namesWayBack`). It promises a start when Briefy is back only where the boot's own test carries the
+ *  row back (`restart.ts slotWaiter`); any other row is its owner's at the boot, or waits there with its reason. */
+const STOPPED_START = `${QUEUED}Briefy was stopping; this task starts when Briefy is back`;
+const STOPPED_UNSTARTED = `${QUEUED}Briefy was stopping; this task did not start`;
+const stoppedStart = (o: { readonly store: Store; readonly bus: EventBus }, taskId: string): void => {
+  const row = taskIn(o.store, taskId);
+  if (row?.state !== 'queued' || row.workerId !== null) return;
+  const line = slotWaiter(o.store, { ...row, lastAction: STOPPED_START }) ? STOPPED_START : STOPPED_UNSTARTED;
+  rowSaved(o.bus, taskId, moveTask(o, taskId, { lastAction: line }, { type: 'task.alert', kind: 'no-start', detail: line, why: line }));
+};
 /** What the plan dial does to a resumed task, said in the resume's own answer, so the chat promises nothing the dial
  *  forbids (`modes.ts underPlan`). */
 export const UNDER_PLAN = 'the dial is on plan, so it runs read only: its edits are refused until the dial moves off plan';
@@ -55,7 +68,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   // the run itself. The words go to the task as a tell does, above the line its brief resumes on (`answers.ts ownersWord`).
   const refusedNow = (w: NonNullable<Workers>, taskId: string, row: TaskRow): string | null => {
     const stopping = w.runner.admits(taskId, asMode(row.mode));
-    return stopping === null ? null : notResumed(taskId, stopping === BY_A_RESTART ? STOPPING : stopping);
+    return stopping === null ? lostStart(store, row) : notResumed(taskId, stopping === BY_A_RESTART ? STOPPING : stopping);
   };
   const resumeNow: TaskControls['resumeNow'] = (taskId, settled = '', by, ownerResume) => {
     if (!workers) return err(noPool);
@@ -95,7 +108,10 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   },
   start: (taskId, line, mode, opts) => {
     if (workers) {
-      void workers.runner.run(taskId, line, mode, opts ?? {});
+      // Where it starts is kept before anything can refuse it, so a start refused as Briefy stops is taken up from there.
+      void keepStart({ store, repo: d.repo }, taskIn(store, taskId), opts?.from);
+      if (workers.runner.admits(taskId, mode) === BY_A_RESTART) { stoppedStart({ store, bus }, taskId); return; }
+      void workers.runner.run(taskId, line, mode, opts ?? {}).then((ran) => { if (!ran.ok && ran.error === BY_A_RESTART) stoppedStart({ store, bus }, taskId); });
       return;
     }
     // The row is written before the event, or the task reads as waiting instead of failed.

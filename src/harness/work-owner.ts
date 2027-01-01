@@ -58,7 +58,7 @@ export const taskOwnership = (store: Store, row: TaskRow, o: TaskOwnerContext = 
 const taskBlocker = (store: Store, row: TaskRow, o: TaskOwnerContext): string | null => {
   if ((row.state === 'paused' || row.state === 'blocked') && row.summary.trim() !== '') return row.summary;
   if (namesWayBack(row)) return row.lastAction;
-  if (filedReview(store, row, o.onPerson ?? new Set()) && !untaken(row)) return `waiting for the review loop to restart filed review #${row.id}`;
+  if (filedReview(store, row, o.onPerson ?? new Set()) && !untaken(row)) return `waiting for the review loop to restart #${row.id} as it was filed`;
   return parentBlocker(store, row);
 };
 

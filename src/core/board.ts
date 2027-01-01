@@ -29,7 +29,11 @@ export const columnOf = (state: string, { waiting, review }: { readonly waiting:
  *  stranded — whatever would have started them died with the daemon that filed them — and tells each how it starts
  *  (`harness/restart.ts aged`); a wait on one (`clients/wait.ts`) ends with those words rather than waiting on a row
  *  that will not move. One reading for the daemon and the clients (R7). */
-export const stranded = (r: { readonly state: string; readonly workerId: string | null; readonly goalId: string | null; readonly reviewOf: string | null }): boolean => r.state === 'queued' && r.workerId === null && r.goalId === null && r.reviewOf === null;
+export const stranded = (r: { readonly state: string; readonly workerId: string | null; readonly goalId: string | null; readonly reviewOf: string | null }): boolean => r.state === 'queued' && r.workerId === null && !startedByGoal(r);
+
+/** Whether a task's goal starts it: a goal's own work does, while a review and the fix it asks for are started by what
+ *  filed them. What the boot carries back (`harness/restart.ts standalone`) reads the same. */
+export const startedByGoal = (r: { readonly goalId: string | null; readonly reviewOf: string | null }): boolean => r.goalId !== null && r.reviewOf === null;
 
 /** How a task parked before any worker opens its row's words: they name their own way back. */
 export const NOT_STARTED = 'not started — ';

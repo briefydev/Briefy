@@ -28,6 +28,8 @@ import { pausedOutcome } from './legs.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
 import { UNDER_PLAN } from './task-controls.js';
+import { keepStart } from './goal-waits.js';
+import * as daemonGitModule from '../workers/daemon-git.js';
 
 /** The subscription session adapter, by its place in the list: its name is not written outside `src/workers` (R18). */
 const [SESSION = 'codex'] = ADAPTER_IDS;
@@ -588,6 +590,62 @@ describe('the chat’s card on a task the user stopped', () => {
       expect(await b.tasks.resume('1', 'also fix the import test', undefined, true)).toEqual(err('task #1 is not resumed: Briefy is stopping; /resume it again once Briefy is back'));
       expect(seen.filter((e) => (e.type === 'task.told' || e.type === 'task.resumed') && e.taskId === '1')).toEqual([]);
       expect(taskIn(b.store, '1')).toMatchObject({ state: 'failed', ...BOARD });
+    } finally { await b.stop(); }
+  });
+
+  // A start Briefy's own stop refuses keeps where it was to start and says so on its row, at either silent exit: the
+  // runner halted before the start was asked, or halted while the start waited for the task's earlier checkout. It
+  // promises a start when Briefy is back only to a row the boot carries back: a review is its loop's, never carried.
+  const STOPPED = 'queued · Briefy was stopping; this task ';
+  const SHA = 'c0ffee'.padEnd(40, '0');
+  const commentFix = (b: Booted): string => {
+    const fix = b.store.addTask('fix what the comment asks', 'implement');
+    if (!fix.ok) throw fix.error;
+    return fix.value;
+  };
+  it.each([
+    { when: 'before it is asked', mode: 'implement', said: 'starts when Briefy is back' },
+    { when: 'while it waits to enter', mode: 'implement', said: 'starts when Briefy is back' },
+    { when: 'before it is asked', mode: 'review', said: 'did not start' },
+  ] as const)('refused as Briefy stops $when, a $mode row keeps its start and says it $said', async ({ when, mode, said }) => {
+    const { b } = await observe(quietWorker());
+    try {
+      if (!b.runner) throw new Error('no runner');
+      const row = b.store.addTask('work on what the comment asks', mode);
+      if (!row.ok) throw row.error;
+      expect(b.store.updateTask(row.value, { reviewOf: 'pr:12' }).ok).toBe(true);
+      if (when === 'before it is asked') b.runner.stop();
+      b.tasks.start(row.value, 'work on what the comment asks', mode, { from: SHA });
+      if (when !== 'before it is asked') b.runner.stop();
+      // Kept before anything awaits: a store closed right after still holds it.
+      expect(taskIn(b.store, row.value)?.base).toBe(SHA);
+      await vi.waitFor(() => { expect(taskIn(b.store, row.value)).toMatchObject({ state: 'queued', lastAction: `${STOPPED}${said}` }); });
+    } finally { await b.stop(); }
+  });
+
+  // A branch name's commit can come back after the row has cut its own branch: that row's base is its own by then.
+  it('keeps a start read late only on a row that has not cut its branch since', async () => {
+    const { b } = await observe(quietWorker());
+    const read = Promise.withResolvers<Result<string, Error>>();
+    const real = daemonGitModule.daemonGit, asked = 'feature/comment^{commit}';
+    const git = vi.spyOn(daemonGitModule, 'daemonGit').mockImplementation((at, args, io) => (args.includes(asked) ? read.promise : real(at, args, io)));
+    try {
+      const fix = commentFix(b);
+      const kept = keepStart({ store: b.store, repo: '' }, taskIn(b.store, fix), 'feature/comment');
+      expect(b.store.updateTask(fix, { branch: 'briefy/task-fix', base: 'own-base' }).ok).toBe(true);
+      read.resolve(ok(SHA));
+      await kept;
+      expect([git.mock.calls.filter(([, args]) => args.includes(asked)).length, taskIn(b.store, fix)?.base]).toEqual([1, 'own-base']);
+    } finally { vi.restoreAllMocks(); await b.stop(); }
+  });
+
+  it('of a fix whose start was never kept is refused, keeping no words, and never cut from main', async () => {
+    const { b, seen } = await observe(quietWorker());
+    try {
+      const fix = commentFix(b);
+      expect(b.store.updateTask(fix, { reviewOf: 'pr:12', base: '' }).ok).toBe(true);
+      expect(await b.tasks.resume(fix, 'also read the tests', undefined, true)).toEqual(err(`task #${fix} cannot start: where it was to start from was not kept, and cut from main it would not hold what it fixes`));
+      expect(seen.filter((e) => (e.type === 'task.told' || e.type === 'task.resumed') && e.taskId === fix)).toEqual([]);
     } finally { await b.stop(); }
   });
 
