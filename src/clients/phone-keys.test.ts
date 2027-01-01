@@ -184,7 +184,9 @@ describe('a card as a registered phone reads it', () => {
     const cardWords = { plain: 'Send commits to origin', said: { by: 'Kestrel CLI', text: 'Publish the branch' } };
     const lines = (await s.whole(p, s.raise({ ...PUSH, cardWords }).id)).text.split('\n');
     expect(lines.slice(0, 2)).toEqual(['Runs as you, with no sandbox', 'Send commits to origin · irreversible']);
-    expect(lines.slice(-3)).toEqual([`command: ${COMMAND}`, 'Kestrel CLI says: “Publish the branch”', 'Reaches: shell on this machine']);
+    // The command keeps its own line breaks, so it takes as many lines as it has.
+    const command = `command: ${COMMAND}`.split('\n');
+    expect(lines.slice(-command.length - 2)).toEqual([...command, 'Kestrel CLI says: “Publish the branch”', 'Reaches: shell on this machine']);
     expect((await s.whole(p, s.raise().id)).text.split('\n').slice(0, 2)).toEqual(['Runs as you, with no sandbox', expect.stringMatching(/^In /u)]);
     // A plain line made for a call run as you says so itself: the card says it once.
     const asYou = { ...PUSH, detail: { ...PUSH.detail, reach: 'runs as you, outside the sandbox: shell in the worktree' }, cardWords: { plain: 'Send commits to origin, as you, with no sandbox' } };
