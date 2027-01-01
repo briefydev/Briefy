@@ -14,11 +14,11 @@ export const heldIn = (row: Record<string, unknown>): Holds => {
 
 /** v77: the column on both rows. Rows from before it are read once, by the exact words the pause wrote then, frozen
  *  here so that no later change to those words changes what a migration marked. A retired token pause is the user's:
- *  it was about spending, and it promised to wait on their word. */
+ *  it was about spending, and it promised to wait on their word. An agent's terminal is never held (`pausedByUser`). */
 export const HELD_V77: readonly string[] = [
   "ALTER TABLE tasks ADD COLUMN held_by TEXT NOT NULL DEFAULT ''",
   "ALTER TABLE goals ADD COLUMN held_by TEXT NOT NULL DEFAULT ''",
-  "UPDATE tasks SET held_by = 'user' WHERE state = 'paused' AND summary IN ('paused by you; /resume to continue', 'paused by you; ask for the work again: it is filed as a new task', 'paused by you; only your own new request continues it')",
+  "UPDATE tasks SET held_by = 'user' WHERE state = 'paused' AND room = '' AND summary IN ('paused by you; /resume to continue', 'paused by you; ask for the work again: it is filed as a new task', 'paused by you; only your own new request continues it')",
   "UPDATE goals SET held_by = 'user' WHERE state = 'awaiting' AND (summary GLOB 'paused by you*' OR summary GLOB 'paused at its token pause: *')",
 ];
 
@@ -40,7 +40,7 @@ export const heldRefusal = (id: string, before: (Holds & { readonly state: strin
   if (before.state === (isGoalId(id) ? 'awaiting' : 'paused')) throw new HeldRefused(`${isGoalId(id) ? id : `task #${id}`} is paused by you; only your /resume ${id} carries it on`);
 };
 
-type Row = Holds & { readonly state: string; readonly goalId?: string | null; readonly stopReason?: string; readonly stopRevision?: number };
+type Row = Holds & { readonly state: string; readonly room?: string; readonly goalId?: string | null; readonly stopReason?: string; readonly stopRevision?: number };
 type Rows = { readonly task: (id: string) => Result<Row | null, Error>; readonly goal: (id: string) => Result<Row | null, Error> };
 const found = (read: Result<Row | null, Error>): Row | null => (read.ok ? read.value : null);
 
@@ -62,13 +62,17 @@ export const heldSaid = (held: Held, id: string): string =>
 
 const UNFINISHED = new Set(['queued', 'running', 'verifying', 'paused', 'blocked']);
 type Pauses = { readonly task: (id: string) => Result<Row | null, Error>; readonly updateTask: (id: string, patch: { readonly heldBy: HeldBy }) => Result<void, Error> };
+const onRowSaid = (id: string, moved: Result<unknown, Error>): Result<string, string> => (moved.ok ? ok(`task #${id} stays paused until you /resume ${id}`) : err(moved.error.message));
 /** The user's pause is theirs from the moment they ask it, not when it lands. A row no worker is on (one Briefy paused,
- *  one waiting behind another) is said, told and held in one move, `onRow`: its words and its wait are the user's. */
+ *  one waiting behind another) is said, told and held in one move, `onRow`: its words and its wait are the user's.
+ *  An agent's terminal keeps the pause it has: the user takes it up by opening, telling or switching it, never by a
+ *  /resume, so a hold on it would outlive the pause. */
 export const pausedByUser = (store: Pauses, id: string, doors: { readonly pause: () => Result<string, string>; readonly onRow: () => Result<unknown, Error> }): Result<string, string> => {
   const row = found(store.task(id));
-  if (row?.state === 'paused' || row?.state === 'blocked') { const moved = doors.onRow(); return moved.ok ? ok(`task #${id} stays paused until you /resume ${id}`) : err(moved.error.message); }
+  if (row === null || (row.room ?? '') !== '') return doors.pause();
+  if (row.state === 'paused' || row.state === 'blocked') return onRowSaid(id, doors.onRow());
   const paused = doors.pause();
-  if (!paused.ok || row === null || !UNFINISHED.has(row.state)) return paused;
+  if (!paused.ok || !UNFINISHED.has(row.state)) return paused;
   const kept = store.updateTask(id, { heldBy: 'user' });
   return kept.ok ? paused : err(`${paused.value}, but Briefy could not keep it as your pause: ${kept.error.message}`);
 };

@@ -36,6 +36,7 @@ describe('whose pause holds work', () => {
     task(made, '2', { state: 'paused', summary: 'paused by you; only your own new request continues it' });
     task(made, '3', { state: 'paused', summary: 'paused — the selected route refused more usage; /resume to continue' });
     task(made, '4', { state: 'paused', summary: 'paused with goal g1; /resume to continue' });
+    task(made, '12', { state: 'paused', summary: 'paused by you; /resume to continue', room: 'session-1' });
     const yours = goal(made, { state: 'awaiting', summary: 'paused by you — /resume g1 to carry on' });
     const tokens = goal(made, { state: 'awaiting', summary: 'paused at its token pause: 351.0M tokens of its 350.0M pause — /resume g2 to carry on' });
     const parks = goal(made, { state: 'awaiting', summary: 'paused this goal: the day’s ceiling' });
@@ -45,7 +46,7 @@ describe('whose pause holds work', () => {
     old.close();
     const upgraded = opened(path);
     try {
-      expect(['1', '2', '3', '4', yours, tokens, parks].map((id) => heldOf(upgraded, id))).toEqual(['user', 'user', undefined, undefined, 'user', 'user', undefined]);
+      expect(['1', '2', '3', '4', '12', yours, tokens, parks].map((id) => heldOf(upgraded, id))).toEqual(['user', 'user', undefined, undefined, undefined, 'user', 'user', undefined]);
     } finally { upgraded.close(); }
   });
 
@@ -80,6 +81,13 @@ describe('whose pause holds work', () => {
     let asked = false;
     expect(pausedByUser(store, '8', { pause: () => { asked = true; return ok(''); }, onRow: () => store.updateTask('8', { summary: 'paused by you', heldBy: 'user' }) })).toEqual(ok('task #8 stays paused until you /resume 8'));
     expect([asked, heldByUser(store, '8'), store.task('8')]).toMatchObject([false, { what: 'paused' }, { value: { summary: 'paused by you' } }]);
+    // An agent's terminal: its pause closes the CLI and holds nothing, running or paused for an update.
+    for (const [id, state, summary] of [['13', 'running', ''], ['14', 'paused', 'paused for an update; /resume to continue']] as const) {
+      task(store, id, { state, summary, room: `session-${id}` });
+      const closed: string[] = [];
+      expect(pausedByUser(store, id, { pause: () => { closed.push(id); return ok(`#${id}'s CLI is closing`); }, onRow: () => err(new Error('not a row to hold')) })).toEqual(ok(`#${id}'s CLI is closing`));
+      expect([closed, heldOf(store, id), heldByUser(store, id)]).toEqual([[id], undefined, null]);
+    }
     task(store, '9', { state: 'running' });
     expect(pausedByUser(store, '9', { pause: () => err('task #9 is not running'), onRow: () => ok(undefined) })).toEqual(err('task #9 is not running'));
     expect(heldOf(store, '9')).toBeUndefined();

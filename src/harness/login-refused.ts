@@ -3,7 +3,7 @@
 // paste a working key, or sign in again — and `/resume` takes it up. Nothing moves it to another way of paying by
 // itself: plan or key is the user's choice.
 import { createHash } from 'node:crypto';
-import { attempt, err, orThrow, tryCatch, type Result } from '../core/result.js';
+import { attempt, err, ok, orThrow, tryCatch, type Result } from '../core/result.js'; import { pausedByUser } from '../memory/held.js';
 import type { Report } from '../workers/report.js';
 import { NO_WORKER, type Placement } from './assign.js';
 import type { Failed, Quota } from './quota.js';
@@ -231,7 +231,7 @@ export const createRouteRefusals = (o: HoldOptions): RouteRefusals => {
   const answered = (e: Extract<Stamped, { type: 'question.answered' }>): void => {
     if (![...held.values()].some((r) => r.card === e.questionId)) return;
     if (e.answer === 'Check again') recheck(e.questionId);
-    else if (e.answer === 'Keep paused') forgetCard(held, e.questionId, (id) => rowSaved(o.bus, id, pausedOnRow(o, id, BY_YOU)));
+    else if (e.answer === 'Keep paused') forgetCard(held, e.questionId, (id) => pausedByUser(o.store, id, { pause: () => ok(''), onRow: () => { const moved = pausedOnRow(o, id, BY_YOU); rowSaved(o.bus, id, moved); return moved; } }));
   };
   const off = (o.loginEvents ?? o.bus).subscribe((e) => {
     if (e.type === 'goal.resumed') { recheck(); return; }
