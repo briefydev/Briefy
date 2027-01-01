@@ -2,7 +2,7 @@
 // first where the line may hand git a program (`git.ts programIn`): the words of the line that do it, since such a line
 // can otherwise look like a local change. Values are left to the line itself, shown beside.
 import { SHUT } from '../harness/git-shut.js';
-import { GIT_VALUES } from '../harness/shell-line.js';
+import { GIT_VALUES } from '../core/shell-line.js';
 
 /** git's own options that only change how it looks. Any other before the verb, but one that gives a plain setting
  *  (`git-config-line.ts PLAIN_KEY`), may hand git a program or a place to find one. */

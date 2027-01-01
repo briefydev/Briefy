@@ -16,7 +16,7 @@ import { wholeWritten } from '../workers/jail-written.js';
 import { CLOSED } from '../workers/daemon-git.js';
 import { gitIn } from '../workers/worktree.js';
 import { programsOf, realOf, within, writableRemote, writablePlaces } from './git-programs.js';
-import { spells } from './shell-line.js';
+import { spells } from '../core/shell-line.js';
 
 /** git's own options before every verb the git tool runs. `diff.ignoreSubmodules=dirty` keeps a submodule's moved commit
  *  in view and never looks into its work tree, which is what ran git there (measured: `status`, `status --porcelain=v2`

@@ -13,7 +13,7 @@ import type { EventBus, Stamped } from '../core/events.js';
 import { notTypedHere, typedHere, type Door } from '../core/relay.js';
 import type { Store } from '../memory/store.js';
 import { workerEnv } from '../workers/env.js';
-import { gitVerbAt } from '../core/shell-line.js'; import { headOf, segmentsOf, wordsOf } from './shell-line.js';
+import { gitVerbAt } from '../core/shell-line.js'; import { headOf, segmentsOf, wordsOf } from '../core/shell-line.js';
 import { detectJailBackend, jailFor, unjailed, type Jail } from '../workers/jail.js';
 import { agentReads } from '../workers/agent-homes.js';
 import { asLaunched } from '../workers/owner-mark.js';

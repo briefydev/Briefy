@@ -1,5 +1,5 @@
 // What a test run's failures say: the files and cases it names, and the command that runs only those files or one case.
-import { testRunOf } from './check-words.js';
+import { testRunOf } from '../core/check-words.js';
 import { withoutAnsi } from '../workers/filter.js';
 
 /** A package script hands on what follows `--`; a runner named directly takes the files as they are. */

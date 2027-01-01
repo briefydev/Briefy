@@ -6,7 +6,7 @@ export { DIAL_MARK, type Profile } from '../core/profile.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { startsSubagent } from '../workers/subagents.js';
 import { changesTheWorldOn, isUnjailed, OUTSIDE_TOOL_WIRE, sessionReachOf } from '../workers/describe.js';
-import { gitVerbAt, headOf, masked, oneSpaced, segmentsOf, wordsOf } from './shell-line.js';
+import { gitVerbAt, headOf, masked, oneSpaced, segmentsOf, wordsOf } from '../core/shell-line.js';
 import { readOnlyShell, REDIRECT } from '../core/shell-reads.js';
 
 export type Verdict = 'allow' | 'ask' | 'deny';

@@ -1,6 +1,6 @@
 import { leftOut } from '../core/left-out.js';
 import { trustedBasis, inputResponded, type RequestBasis } from './task-completion.js';
-import { taskStopRevision } from './task-stop.js';
+import { resumeTaskRow, taskStopRevision } from './task-stop.js';
 // **A resumed task reopens its own session**: a cold one reads its way back into the code from a written checkpoint, at
 // about twice the tokens of a turn, and every update pauses and resumes the running tasks (`safe-update.ts`).
 //
@@ -26,7 +26,7 @@ import type { Leased } from '../workers/pool.js';
 import { detectJailBackend } from '../workers/jail-backend.js';
 import { unfaithfulNotice } from '../workers/unfaithful.js'; import { lackedNotice } from '../workers/lacked-below.js'; import { unopenedSaid } from '../workers/unreached.js';
 import type { Checkpoint } from '../workers/report.js';
-import { announce, parseCheckpoint, pausedBy, pausedOutcome, requeue, waiting, type TaskRunnerOptions } from './legs.js';
+import { announce, parseCheckpoint, pausedBy, pausedOutcome, waiting, type TaskRunnerOptions } from './legs.js';
 import { unstartedFiled } from './fix-line.js';
 import { resumableRow, startsFrom } from './goal-waits.js';
 import { takeBackClaim } from '../memory/task-owner.js';
@@ -167,7 +167,7 @@ export const resumeControls = (o: TaskRunnerOptions, state: ResumeState): Pick<T
   };
   return {
     resumable: (taskId) => mapOk(startOf(taskId, { rotating: false }), (start) => start.row),
-    resume: resumeTask({ ...state, bus: o.bus, startOf, requeue: (taskId, permittedStopRevision, expectedRevision) => { const row = state.rowOf(taskId), taken = ownsWork(o.store, 'task', taskId) ? ok(undefined) : takeBackClaim(o, row); return taken.ok ? requeue(o, taskId, permittedStopRevision, expectedRevision) : err(new Error(taken.error)); } }),
+    resume: resumeTask({ ...state, bus: o.bus, startOf, requeue: (taskId, permittedStopRevision, expectedRevision) => { const row = state.rowOf(taskId), taken = ownsWork(o.store, 'task', taskId) ? ok(undefined) : takeBackClaim(o, row); return taken.ok ? resumeTaskRow(o, taskId, permittedStopRevision, expectedRevision) : err(new Error(taken.error)); } }),
     reopens: (taskId) => { const row = state.rowOf(taskId); return row === undefined ? `no task #${taskId}` : reopensNow(o, row); },
   };
 };

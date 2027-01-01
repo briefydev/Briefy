@@ -2,7 +2,7 @@
 // the shell's lines do; the chat's own small change, a new branch, staged and committed, and pushed with a PR when the
 // model says `pr` and the push's card is answered yes.
 import { z } from 'zod';
-import { gitReadActs, grepPager, spells } from '../harness/shell-line.js';
+import { gitReadActs, grepPager, spells } from '../core/shell-line.js';
 import { err, ok, type Result } from '../core/result.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';

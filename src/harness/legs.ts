@@ -12,7 +12,7 @@ import { parseBriefLine, type Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { faulted, faultIn, tryAgain, withCause, withFault, type Cause, type Fault } from '../core/fault.js';
 import { board, moveTask, rowSaved, type TaskMoves } from './task-row.js'; import { sayLeftOut, waiting } from './row-news.js';
-export { board } from './task-row.js'; export { waiting, requeue } from './row-news.js';
+export { board } from './task-row.js'; export { waiting } from './row-news.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { wayFor } from './merge-way.js';
 import type { Semaphore } from '../core/semaphore.js';

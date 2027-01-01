@@ -11,7 +11,7 @@ import { UNANSWERED_CALL, type Decision, type PermissionRequest, type WorkerRef 
 import { GRANT, WORKER } from '../core/budgets.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, ownAnswer, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import { browserChangesTheWorld, commandOf, isShell, rulingUnder, shellGrantTarget, type Profile, type Ruling } from './modes.js';
-import { oneSpaced } from './shell-line.js';
+import { oneSpaced } from '../core/shell-line.js';
 import { openSite, PARK_MS } from './floors.js';
 import { dialSettles, nobodyAskedFor } from './never.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';

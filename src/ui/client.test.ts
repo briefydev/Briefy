@@ -14,7 +14,8 @@ import { CLIENT, HOST } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import { clientLogFrom } from '../engine/loop-fixture.js';
 import { onHost, onSocket } from '../workers/jail-fixture.js';
-import { createFrontTools, frontToolsHandler } from '../harness/front-tools.js';
+import { frontToolsHandler } from '../harness/front-tools.js';
+import { createFrontTools } from '../providers/mcp-rpc.js';
 import { ok } from '../core/result.js';
 
 const CLOCKS = { deadAfterMs: 60, probeMs: 40, busyMs: 300, lifeMs: 20 } as const;

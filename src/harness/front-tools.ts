@@ -5,8 +5,6 @@ import type { FrontTools, ToolBridge } from '../providers/mcp-rpc.js';
 import type { ToolAnswer } from '../providers/types.js';
 import type { Handler } from './taking.js';
 
-export { createFrontTools, type FrontTools } from '../providers/mcp-rpc.js';
-
 type Doors = { readonly front: FrontTools; readonly workerTools?: ToolBridge | undefined };
 
 /** A worker's task-owned registry answers first; the chat's own door otherwise. */

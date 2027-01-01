@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { listFiles } from '../core/files.js';
 import { hunksOf, takeBack, type WantedHunk } from '../core/hunks.js';
 import { toError } from '../core/result.js';
-import { within } from '../harness/changes.js';
+import { within } from '../core/changes.js';
 import { weighed } from '../harness/speed-fixture.js';
 import { repoState } from '../core/repo-state.js';
 import { filesOff, forgetRepo, hunksOff, stateOff, takeOff } from './diff-hub.js';

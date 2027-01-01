@@ -8,7 +8,8 @@ import * as os from 'node:os';
 import { join } from 'node:path';
 import { bootHarness, filedTask, goalRunnerOn, reportDone, workerStarted, type GoalSession, type TestHarness } from './fixture.js';
 import { heldByTheDay } from './park.js';
-import { pausedOutcome, requeue } from './legs.js';
+import { pausedOutcome } from './legs.js';
+import { resumeTaskRow } from './task-stop.js';
 import { KILL } from '../core/budgets.js';
 import type { Stamped } from '../core/events.js';
 import type { Profile } from './modes.js';
@@ -445,7 +446,7 @@ describe('a goal task stopped by a conflict', () => {
   });
 
   const invalidations: readonly { readonly name: string; readonly change: (s: ConflictSession) => void }[] = [
-    { name: 'task resumed', change: (s) => { expect(requeue(s.h, '1').ok).toBe(true); expect(s.h.store.updateTask('1', { state: 'running' }).ok).toBe(true); } },
+    { name: 'task resumed', change: (s) => { expect(resumeTaskRow(s.h, '1').ok).toBe(true); expect(s.h.store.updateTask('1', { state: 'running' }).ok).toBe(true); } },
     { name: 'conflict changed', change: (s) => { s.h.store.updateTask('1', { summary: 'conflict: a different question' }); } },
     { name: 'task killed', change: (s) => { s.h.store.updateTask('1', { summary: 'killed by you' }); } },
     { name: 'task dismissed', change: (s) => { s.h.store.updateTask('1', { dismissedAt: 1 }); } },

@@ -14,7 +14,8 @@ import { tempDir } from '../workers/fixture.js';
 import type { Result } from './result.js';
 import { err, ok } from './result.js';
 import { createCurator } from '../memory/curator.js';
-import { announce, pausedOutcome, requeue } from '../harness/legs.js';
+import { announce, pausedOutcome } from '../harness/legs.js';
+import { resumeTaskRow } from '../harness/task-stop.js';
 import { queuedAgain } from '../harness/goal-waits.js';
 import { failedAnswer } from '../harness/worker-answer.js';
 import { goalTasksMerged } from '../harness/goal-tasks.js';
@@ -273,7 +274,7 @@ describe('the authoritative persisted lifecycles', () => {
       }, from: active, to: 'done' },
       pause: { run: (id) => { announce(context, id, err(pausedOutcome('by you')), 'fake'); }, from: active, to: 'paused' },
       answerFailure: { run: (id) => failedAnswer(context, id, 'fake failure'), from: active, to: 'failed' },
-      explicitResume: { run: (id) => requeue(context, id), from: taskStates, to: 'queued' },
+      explicitResume: { run: (id) => resumeTaskRow(context, id), from: taskStates, to: 'queued' },
       filedResume: { run: (id) => { queuedAgain(context, id); }, from: ['queued', 'paused'], to: 'queued' },
       goalMember: { run: (id) => goalTasksMerged({ ...store, tasks: () => ok([current(id)]) }, () => Promise.resolve(ok('')), '/isolated', { id: 'g1', branch: 'goal' }), from: ['done'], to: 'merged' },
       dependency: { run: (id) => { blockBehind(context, current(id), [], 'wait'); }, from: ['queued', 'blocked'], to: 'blocked' },

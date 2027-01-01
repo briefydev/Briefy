@@ -6,7 +6,7 @@
 // run named runs alone first (`Runs.alone`): a timeout green alone was the load, not the change, and the check holds as a
 // warning that counts the red runs against the runs. An assertion or a file still red alone goes back to the worker, with
 // the lone run's words.
-import { ALONE_RUN, ranNoTest, ranPastTime } from './check-words.js';
+import { ALONE_RUN, ranNoTest, ranPastTime } from '../core/check-words.js';
 import { redCasesOf } from './red-alone.js';
 import type { Check } from './verify.js';
 

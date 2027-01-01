@@ -21,7 +21,7 @@ import type { Once } from './answerer.js';
 import { markedTells, ownedPlans } from './tell-card.js';
 import { heldOffer } from './offer-init.js';
 import type { FleetStatus } from './limits.js';
-import { createFrontTools, type FrontTools } from './front-tools.js';
+import { createFrontTools, type FrontTools } from '../providers/mcp-rpc.js';
 import { asItIs, byPhone, type Origin, type OriginKind, type OwnWork, type Speaker } from '../memory/work-origin.js'; import { forOwner } from '../memory/curator.js'; import { openings } from './prefix-segments.js'; import { aboutOnly, commandDoors, undoFor } from './front-doors.js'; import { ownWorkIn } from '../memory/store-goals.js'; import type { TerminalEnvironment } from '../workers/terminal-env.js'; import { keptHere } from '../memory/store-repo.js'; import { satOn } from '../providers/two-sessions.js'; import { ownWorkOpens, type OwnWorkSet } from '../core/setting.js'; import { SET_TO_SANDBOX, setOwnWork } from '../core/own-work.js'; import { delegated, type Said } from './delegated.js'; import { createBoxStops, growingDoor, grownFirst } from './front-grow.js';
 import { askingPermits, createDispatcher } from './dispatch.js';
 import { fullAutoOn } from './shadow.js';

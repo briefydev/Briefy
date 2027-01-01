@@ -18,7 +18,8 @@ import type { Pool } from '../workers/pool.js';
 import { fenceIn, THIS_FENCE, type Fence } from '../workers/owned.js';
 import { everyEvent } from '../memory/every-event.js';
 import { goalRows, taskIn, taskRows, type Store, type TaskPatch, type TaskRow } from '../memory/store.js'; import { BY_YOU } from '../tools/types.js';
-import { pausedOutcome, requeue } from './legs.js';
+import { pausedOutcome } from './legs.js';
+import { resumeTaskRow } from './task-stop.js';
 import { notResumed, shutFor } from './goal-waits.js';
 import type { Pause } from './park.js';
 import { quotaWaiting, windowUntil } from './quota.js';
@@ -329,7 +330,7 @@ const startKept = (o: Kept, row: TaskRow, rank: Rank | undefined): Promise<unkno
   // A dropped goal's job is not carried on (`goal-waits.ts goalShut`): it ends, saying why.
   const shut = shutFor(o.store, row.goalId);
   if (shut !== null) return Promise.resolve(failedAnswer(o, row.id, shut));
-  const queued = requeue(o, row.id); if (!queued.ok) return Promise.resolve(err(queued.error.message));
+  const queued = resumeTaskRow(o, row.id); if (!queued.ok) return Promise.resolve(err(queued.error.message));
   if (row.operation === 'answer') return answerAgain(o, row, rank);
   const start = attempt(() => reviewSource(o.store, row.id));
   if (!start.ok) return Promise.resolve(failedAnswer(o, row.id, start.error.message));

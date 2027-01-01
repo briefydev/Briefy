@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
 import { paths } from '../core/paths.js';
 import { existing, real } from '../workers/jail-paths.js';
-import { headOf } from './shell-line.js';
+import { headOf } from '../core/shell-line.js';
 
 /** **A line that publishes asks, on every dial** (the review of #572): a package pushed to a registry, a crate yanked, a
  *  release made: what is sent there cannot be taken back. */

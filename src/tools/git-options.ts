@@ -1,6 +1,6 @@
 // **git's long options as git takes them** (`git help cli`): whole, or any shorter form that names one of them alone. A form
 // that could name two is refused by git, so matching it here costs nothing.
-import { spells } from '../harness/shell-line.js';
+import { spells } from '../core/shell-line.js';
 
 /** `--` and one letter. */
 const SHORTEST = 3;

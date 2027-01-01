@@ -5,7 +5,7 @@
 import { gitCallCommands } from '../core/git-calls.js';
 import { remembered } from '../core/remembered.js';
 import { isObject } from '../core/schema.js';
-import { bodiless, inlineProgramOf, outerStagesOf, outerWordsOf, runsWithin, stagesOf, writesAFile, writtenBy } from '../harness/shell-line.js';
+import { bodiless, inlineProgramOf, outerStagesOf, outerWordsOf, runsWithin, stagesOf, writesAFile, writtenBy } from '../core/shell-line.js';
 import type { CommandAction } from '../providers/command-actions.js';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');

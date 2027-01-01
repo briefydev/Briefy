@@ -6,10 +6,10 @@
 import { BUDGET, WORKER } from '../core/budgets.js';
 import { namedIn } from '../workers/describe.js';
 import { hostsIn, isLoopback } from '../core/hosts.js';
-import { spliced } from './shell-scan.js';
+import { spliced } from '../core/shell-scan.js';
 import { OPENS, optionsOf, piecesOf, type Piece } from '../core/shell-pieces.js';
 import { asRun, saysOnly } from '../core/shell-as-run.js';
-import { ENV_ASSIGN, gitVerbAt, masked, pathWordsOf, stagesOf } from './shell-line.js';
+import { ENV_ASSIGN, gitVerbAt, masked, pathWordsOf, stagesOf } from '../core/shell-line.js';
 import { keyVariables, secretsKnown } from '../providers/keys.js';
 import { digestedIn } from '../core/known-digests.js';
 import { knownIn, riskOf } from '../core/secrets.js';

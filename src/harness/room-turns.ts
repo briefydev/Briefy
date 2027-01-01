@@ -9,7 +9,7 @@ import type { TaskControls } from '../tools/types.js';
 import { roomAdapterOf } from '../workers/adapter.js';
 import type { AsPerson } from '../memory/work-origin.js';
 import { ownPaths } from '../workers/worktree.js';
-import { changedIn, pathsOf, within } from './changes.js';
+import { changedIn, pathsOf, within } from '../core/changes.js';
 import { lineOf } from './landing.js';
 import { againBase, fromTheCli, type Room, type Turn } from './room-ledger.js';
 import { DIFF_MAX_CHARS, git } from './results.js';

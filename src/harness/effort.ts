@@ -18,7 +18,6 @@ export const asEffort = (word: string): Effort | null => EFFORTS.find((e) => e =
  *  (`levelFor`). */
 export type ModelEffort = Effort;
 
-const ORDER: readonly ModelEffort[] = EFFORTS;
 /** The highest level every model that takes an effort takes; `xhigh` and `max` are some models' only. */
 const EVERY = 'high';
 
@@ -28,11 +27,11 @@ const EVERY = 'high';
  *  provider has not described yet is asked at the wanted level up to `high`: the vendor's own default is the only
  *  other choice, and `xhigh` or `max` is sent only where the provider listed it. */
 export const levelFor = (wanted: ModelEffort, offered: readonly string[] | null): ModelEffort | null => {
-  if (offered === null) return ORDER.indexOf(wanted) > ORDER.indexOf(EVERY) ? EVERY : wanted;
-  const takes = ORDER.filter((l) => offered.includes(l));
+  if (offered === null) return EFFORTS.indexOf(wanted) > EFFORTS.indexOf(EVERY) ? EVERY : wanted;
+  const takes = EFFORTS.filter((l) => offered.includes(l));
   if (takes.length === 0) return null;
-  const at = ORDER.indexOf(wanted);
-  return takes.filter((l) => ORDER.indexOf(l) <= at).at(-1) ?? takes[0] ?? null;
+  const at = EFFORTS.indexOf(wanted);
+  return takes.filter((l) => EFFORTS.indexOf(l) <= at).at(-1) ?? takes[0] ?? null;
 };
 
 /** The word you chose, as one leg's model is asked it. */

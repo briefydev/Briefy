@@ -7,10 +7,9 @@
 // writes settle, and how far its worker's plan has got. Both are written on the row, so no listing parses a body or asks git.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { resumeTaskRow } from './task-stop.js';
 import type { RowPlan } from '../core/board-row.js';
 import type { EventBus, Stamped } from '../core/events.js';
-import { ok, tryCatch, type Result } from '../core/result.js';
+import { ok, tryCatch } from '../core/result.js';
 import { characters } from '../core/retained.js'; import { plural } from '../core/words.js';
 import { oneAtATime } from '../core/serialize.js';
 import { handedPlan, planCounts, planned, type Plans } from '../core/worker-plan.js';
@@ -31,10 +30,6 @@ export const waiting = (o: { readonly store: Pick<Store, 'updateTask'>; readonly
   o.store.updateTask(taskId, { lastAction: line });
   o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: line, ...(more.wait === undefined ? {} : { wait: more.wait }), ...(more.why === undefined ? {} : { why: more.why }), ...(more.dropped === undefined ? {} : { dropped: more.dropped }), ...(more.routeHold === undefined ? {} : { routeHold: more.routeHold }) });
 };
-
-/** **A resume taken is work about to start again, from that moment**: `queued` on the row and on the bus, or the board and
- *  every client that waits on it read it as paused until a worker takes it. */
-export const requeue = (o: Pick<TaskRunnerOptions, 'store' | 'bus'>, taskId: string, permittedStopRevision?: number, expectedRevision?: number): Result<void, Error> => resumeTaskRow(o, taskId, permittedStopRevision, expectedRevision);
 
 const bridgeEnd = (exit: ExecutorExit): string =>
   exit.bridge === undefined ? '' : ` · bridge closed by ${exit.bridge.by === 'server' ? 'Briefy' : 'the owner'} (${exit.bridge.code === null ? 'no code' : `code ${String(exit.bridge.code)}`})`;

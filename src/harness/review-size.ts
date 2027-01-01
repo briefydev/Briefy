@@ -22,7 +22,7 @@ import { filedEvent } from '../memory/task-filing.js';
 import { diffBase } from './diff-base.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { JobInput } from '../memory/short-jobs.js';
-import { changedIn, type Changed } from './changes.js';
+import { changedIn, type Changed } from '../core/changes.js';
 import { parseSpec } from './spec.js';
 import { failedAnswer } from './worker-answer.js';
 import { goalStarts, neverRan, queuedAgain, shutFor } from './goal-waits.js';
