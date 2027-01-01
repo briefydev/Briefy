@@ -7,7 +7,7 @@ import type { BoardRow } from './core/rpc.js';
 import type { Result } from './core/result.js';
 import type { Env } from './ui/caps.js';
 import { buildStamp, newerDaemon } from './harness/install.js';
-import { askToStop, heldTasks, holdsWork, socketGone } from './stop.js';
+import { askToStop, heldTasks, holdsWork, socketGone, timersDueSoon } from './stop.js';
 import type { Client } from './ui/client.js';
 
 /** The development loop restarts the client on every save (plan.md §23.3), and a save under `src/ui` changes
@@ -31,6 +31,9 @@ const kept = (o: { readonly client: Client; readonly build: string | undefined; 
 export const freshen = async (o: { readonly client: Client; readonly build: string | undefined; readonly board: readonly BoardRow[]; readonly env: Env; readonly start: () => Promise<Result<Client, string>> }): Promise<Freshened> => {
   const stays = kept(o);
   if (stays !== null) return stays;
+  // A restart now would close the chat a reminder runs in: the old daemon stays until it has run.
+  const soon = await timersDueSoon(o.client);
+  if (soon.length > 0) return { client: o.client, restarted: false, note: `a newer briefy is installed, but a chat reminder is due at ${soon.map((t) => t.when).join(', ')}: run briefy again after it` };
   // Busy in any repo the daemon serves, not only the one this client attached: on 2026-10-15 a client opened in
   // `dev/ao`, whose board had nothing running, judged daemon 51483 idle and stopped it while it ran 3 workers for
   // another repo, and the daemon it started swept them (S127). Only the daemon's answer of no held task proves it

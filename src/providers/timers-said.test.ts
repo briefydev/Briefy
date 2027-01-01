@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChatTimer } from '../core/chat-timers.js';
 import { asStamped, type Event, type Stamped } from '../core/events.js';
 import { ok } from '../core/result.js';
-import { pendingTimers, timersOn, type TimersFolder } from './timers-said.js';
+import { pendingTimers, timersHolding, timersOn, type TimersFolder } from './timers-said.js';
 
 const FOLDER = '/w/app';
 const HOUR = 3_600_000;
@@ -81,5 +81,15 @@ describe('the chat reminders said at an opening', () => {
   it('names for a stop what is still to come in every folder', () => {
     const at = folderWith([{ session: 's1', timers: [once('a', 2), once('b', 5), every] }], SEEN);
     expect(pendingTimers(at.o.store, SEEN + 3 * HOUR).map((t) => [t.prompt, t.repo])).toEqual([['reminder b', 'app'], ['stand-up notes', 'app']]);
+    expect(pendingTimers(at.o.store, SEEN + 2 * HOUR + 2 * 60_000).map((t) => t.prompt)).toEqual(['reminder a', 'reminder b', 'stand-up notes']);
+  });
+
+  it('holds for one-shots due within the hour or a few minutes late, never for a recurring one or a left list', () => {
+    const at = folderWith([{ session: 's1', timers: [once('a', 0.5), once('b', 2), once('c', -2), every] }], SEEN);
+    expect(timersHolding(at.o.store, { folder: FOLDER, now: SEEN })).toBe(1);
+    expect(timersHolding(at.o.store, { now: SEEN + 0.5 * HOUR + 3 * 60_000 })).toBe(1);
+    expect(timersHolding(at.o.store, { now: SEEN + HOUR })).toBe(1);
+    timersOn(at.o, { resume: null }, 'a new conversation');
+    expect(timersHolding(at.o.store, { now: SEEN })).toBe(0);
   });
 });

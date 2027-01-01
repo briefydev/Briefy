@@ -771,8 +771,8 @@ describe('an attachment nobody uses', () => {
     const kept = await writeConfig(paths.config, { schedules });
     if (!kept.ok) throw new Error(kept.error);
   };
-  type Held = Pick<RepoHolds, 'clients' | 'working'>;
-  const LET_GO: Held = { clients: 0, working: false };
+  type Held = Pick<RepoHolds, 'clients' | 'working' | 'timers'>;
+  const LET_GO: Held = { clients: 0, working: false, timers: 0 };
   type Idling = { readonly stood: Stood; readonly other: string; readonly before: Booted; readonly runOut: () => void; /** The clock run out, and one started over it. */ readonly again: () => Promise<void>; readonly looks: { on: number; off: number } };
 
   /** A daemon whose attachments idle on a clock the test runs out, the second repo attached, and the bus listeners

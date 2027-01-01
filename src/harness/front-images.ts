@@ -1,7 +1,7 @@
 // Pictures in a line: a file dropped on the composer lands as `@<path>`, and the front sends the picture itself with the
 // turn, on every family. A mention is read quoted, as a drop writes a path with spaces, or bare with its spaces, as a
 // line typed before that holds it: every macOS screenshot has spaces in its name. The model reads `[image: <name>]` in its place.
-import { stat } from 'node:fs/promises';
+import { isFile } from '../core/files.js';
 import { basename, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 import { FRONT } from '../core/budgets.js';
@@ -20,14 +20,6 @@ const lookups = (n: number): (() => boolean) => {
 };
 
 export type Pictured = { readonly text: string; readonly images: readonly Image[] };
-
-const isFile = async (path: string): Promise<boolean> => {
-  try {
-    return (await stat(path)).isFile();
-  } catch {
-    return false;
-  }
-};
 
 /** The file a mention at `at` names, spaces and all: its quoted path, or the shortest run after the `@` ending in an
  *  image's extension that is a file — `cwd`-relative where it is not absolute — and where the run ends; null for none, or

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { idleExit, idleRepos, idleServer, stayingFor, type Holds, type IdleExit, type IdleOptions, type IdleRepos, type RepoHolds, type Wake } from './idle.js';
 
 const WAIT_MS = 1000;
-const FREE: Omit<Holds, 'clients'> = { working: false, waiting: 0, schedules: 0, phone: false, browser: false, learning: false };
+const FREE: Omit<Holds, 'clients'> = { working: false, waiting: 0, schedules: 0, phone: false, browser: false, learning: false, timers: 0 };
 const NOTHING: Holds = { clients: 0, ...FREE };
 
 /** A clock that runs only when the test says: each timer is kept with its ms, and whether it was cancelled. */
@@ -146,7 +146,7 @@ describe('idleServer', () => {
 // A repo with nothing running must not go on using memory or disk.
 describe('idleRepos', () => {
   const REPO = '/repos/a';
-  const LET_GO: RepoHolds = { clients: 0, working: false, waiting: 0, schedules: 0 };
+  const LET_GO: RepoHolds = { clients: 0, working: false, waiting: 0, schedules: 0, timers: 0 };
   type Watch = { readonly idle: IdleRepos; readonly released: string[]; readonly lines: string[]; readonly timers: ReturnType<typeof clock>['timers'] };
   const watching = (holds: RepoHolds, release: (folder: string) => Promise<void> = () => Promise.resolve(), wake?: Wake): Watch => {
     const c = clock();
@@ -170,7 +170,7 @@ describe('idleRepos', () => {
     expect(w.timers).toHaveLength(1);
   });
 
-  it.each([{ clients: 1 }, { working: true }, { waiting: 1 }, { schedules: 1 }] as const)('%o keeps the repo, and starts its clock again', async (hold) => {
+  it.each([{ clients: 1 }, { working: true }, { waiting: 1 }, { schedules: 1 }, { timers: 1 }] as const)('%o keeps the repo, and starts its clock again', async (hold) => {
     const w = await ranOut(watching({ ...LET_GO, ...hold }));
     expect(w.released).toEqual([]);
     // The re-arm disarms the clock that fired first, so only the new one is live.
@@ -236,6 +236,7 @@ describe('stayingFor', () => {
     [{ working: true }, 'planned work, a task or a room is at work'],
     [{ waiting: 2 }, 'a task waits for a slot'],
     [{ schedules: 1 }, 'a schedule is due'],
+    [{ timers: 1 }, 'a chat reminder is due within the hour'],
     [{ phone: true }, 'a phone is watching'],
     [{ browser: true }, 'a browser is connected'],
     [{ learning: true }, 'a learning pass is running'],
