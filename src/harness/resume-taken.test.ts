@@ -610,8 +610,9 @@ describe('the chat’s card on a task the user stopped', () => {
       if (of === undefined) throw new Error('no reviewed task');
       const job = fileReviewTask({ store: b.store, bus: b.bus, start: () => undefined }, 'Review the handoff', 'review', { of, from: 'handoff', inputState: { head: 'empty-head' }, persist: true });
       if (!job.ok) throw new Error(job.error);
-      expect(b.store.updateTask(job.value, { state: 'paused', summary: pausedOutcome(FOR_AN_UPDATE) }).ok).toBe(true);
-      expect(await b.tasks.resume(job.value, '', undefined, true)).toMatchObject({ ok: true });
+      // Queued as it was filed, with no goal: `/resume` takes it to the review loop, whose preflight then holds the diff.
+      const first = await b.tasks.resume(job.value, '', undefined, true);
+      expect(first.ok && first.value.startsWith(`task #${job.value} is checking changes before restarting from handoff`)).toBe(true);
       if (pausedMeanwhile) expect(b.runner.pause(job.value)).toMatchObject({ ok: true });
       const again = await b.tasks.resume(job.value, 'also read the tests', undefined, true);
       const told = seen.filter((e) => e.type === 'task.told' && e.taskId === job.value);
@@ -619,7 +620,7 @@ describe('the chat’s card on a task the user stopped', () => {
         expect([again, told]).toEqual([err(`task #${job.value} is already starting as it was filed`), []]);
         return;
       }
-      expect(again).toMatchObject({ ok: true, value: { said: `task #${job.value} is already starting as it was filed` } });
+      expect(again.ok && again.value.startsWith(`task #${job.value} is already starting as it was filed`)).toBe(true);
       expect([told.length, taskIn(b.store, job.value)?.state]).toEqual([1, 'queued']);
       diff.resolve(ok([{ file: 'README.md', added: 1, removed: 0 }]));
       await vi.waitFor(() => { expect(run.mock.calls.map((call) => call[0])).toEqual([job.value]); });
