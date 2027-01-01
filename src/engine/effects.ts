@@ -4,7 +4,7 @@
 // task's stored events when you replay it, the whole transcript when `^O` opens. Pure bookkeeping around calls.
 import { menuCommands } from './menu-commands.js';
 import { z } from 'zod';
-import { type Stamped, readStamped } from '../core/events.js';
+import { readStamped, type Stamped } from '../core/read-stamped.js';
 import { foldersResult, keysCall, previewResult, reposResult } from '../core/rpc.js';
 import { screenFetch } from './screen-fetch.js';
 import { focusReports } from './pty-input.js';

@@ -3,7 +3,7 @@ import { keptCommandReads } from './command-read.js';
 // same session (M17 17.1 "spaces"). One place, so the launcher and the switch cannot restore different things.
 import type { Client } from '../ui/client.js';
 import { attachedResult, frontListResult, reposResult, statusResult, tourOffered, type BoardRow, type FrontListResult, type RepoSummaryWire, type StatusResult } from '../core/rpc.js';
-import { type Stamped, readStamped } from '../core/events.js';
+import { readStamped, type Stamped } from '../core/read-stamped.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Profile } from '../harness/modes.js';
 import type { Question, Screen } from '../ui/state.js';

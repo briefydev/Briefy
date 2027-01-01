@@ -3,9 +3,8 @@ import type { Stamped } from '../core/events.js';
 import { attempt, orThrow, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
-import { diagnosticKind, diagnosticParent, diagnosticSource, diagnosticWork, DIAGNOSTIC_SOURCES } from './request-diagnostics.js';
+import { diagnosticKind, diagnosticParent, diagnosticSource, diagnosticWork, DIAGNOSTIC_SOURCES, type Diagnostic } from './request-diagnostics.js';
 
-type Diagnostic = Extract<Stamped, { readonly type: 'request.diagnostic' }>;
 const PAGE = 1000, PAGES = 20, PERCENT = 100;
 const keyOf = (request: RequestIdentity): string => JSON.stringify([request.repo, request.ref, request.at]);
 type Cohort = { readonly roots: ReadonlySet<string>; readonly work: ReadonlyMap<string, { readonly at: number; readonly root: string }>; readonly tasks: ReadonlyMap<string, { readonly row: TaskRow; readonly root: string }>; readonly excluded: number };

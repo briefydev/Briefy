@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { asStamped, createBus, type Stamped } from '../core/events.js';
+import type { ChatTimer } from '../core/chat-timers.js';
 import { faulted } from '../core/fault.js';
 import { err, ok } from '../core/result.js';
 import { cancellationSignal, createCancellation } from '../core/abort.js';
@@ -118,6 +119,7 @@ const memory = (): Session['o']['store'] => {
 };
 
 /** A session on `first`, with a bus to read what it says. */
+const HOUR = 3_600_000;
 const session = (first: Candidate, tasks: Session['o']['tasks'] = noTasks): { readonly s: Session; readonly seen: Stamped[] } => {
   const seen: Stamped[] = [];
   const bus = createBus();
@@ -668,6 +670,32 @@ describe('a chat whose CLI saves its own conversation', () => {
     heard.by?.('c1', totals);
     chatOn(at.s.o, row);
     expect(opened).toEqual([{ resume: null }, { resume: 'c1', totals: undefined }, { resume: 'c1', totals }]);
+  });
+
+  /** A chat booted on its saved conversation `c1`, whose CLI had listed `timers` two hours before. */
+  const bootedWith = (timers: readonly ChatTimer[]) => {
+    const heard: Parameters<NonNullable<Provider['timers']>>[0][] = [];
+    const row: Candidate = { ...cli().row('small'), open: () => ({ ...answering('ok'), saved: { named: () => undefined }, timers: (listener) => { heard.push(listener); } }) };
+    const store = memory(), at = Date.now() - 2 * HOUR;
+    store.appendEvent(asStamped({ type: 'front.saved', by: 'plan-a', id: 'c1' }, { seq: 1, at }));
+    store.appendEvent(asStamped({ type: 'chat.timers', session: 'c1', timers }, { seq: 2, at, repo: '' }));
+    const chat = booted(row, store, 2);
+    return { ...chat, heard, said: (): string[] => chat.seen.flatMap((e) => (e.type === 'chat.timer' ? [`${e.said} ${e.prompt}`] : [])) };
+  };
+  const every: ChatTimer = { id: 'r', schedule: '0 9 * * 1-5', recurring: true, prompt: 'stand-up notes' };
+  it('says, as it boots on its saved conversation, a reminder that came due while it was closed', () => {
+    const then = new Date(Date.now() - HOUR);
+    const once: ChatTimer = { id: 'a', schedule: `${String(then.getMinutes())} ${String(then.getHours())} ${String(then.getDate())} ${String(then.getMonth() + 1)} *`, recurring: false, prompt: 'look at the deploy' };
+    const at = bootedWith([once, every]);
+    expect(at.said()).toEqual(['missed look at the deploy']);
+    expect(at.heard).toHaveLength(1);
+  });
+  it('says, after /clear, a reminder that will not run while the chat that set it is closed', async () => {
+    const at = bootedWith([every]);
+    expect(at.said()).toEqual([]);
+    await reopen(at.s, 'a new conversation', { blank: true });
+    expect(at.said()).toEqual(['left stand-up notes']);
+    expect(at.heard).toHaveLength(2);
   });
 
   const TEN = Array.from({ length: 10 }, (_, i) => `line ${String(i + 1)}`);

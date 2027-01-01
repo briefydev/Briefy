@@ -10,7 +10,7 @@ import type { RetryState } from '../memory/task-retries.js';
 
 export const DIAGNOSTIC_SOURCES = ['task.failed', 'task.correction', 'task.review-decision', 'goal.done', 'goal.dropped'] as const;
 type Source = Extract<Stamped, { readonly type: (typeof DIAGNOSTIC_SOURCES)[number] }>;
-type Diagnostic = Extract<Stamped, { readonly type: 'request.diagnostic' }>;
+export type Diagnostic = Extract<Stamped, { readonly type: 'request.diagnostic' }>;
 export const diagnosticKind = (event: Source): Diagnostic['kind'] | null => {
   if (event.type === 'task.failed') return 'failure';
   if (event.type === 'task.correction') return 'correction';

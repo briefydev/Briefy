@@ -394,6 +394,14 @@ describe('a store that stopped taking writes', () => {
   });
 });
 
+describe('a reminder the chat had set', () => {
+  it('says what became of it in one row of its own', () => {
+    expect(pairOf(ev({ type: 'chat.timer', said: 'missed', prompt: 'check the deploy', when: '1 Jan 15:00' })).subject).toBe('the reminder “check the deploy” was due at 1 Jan 15:00 while the chat was closed');
+    expect(pairOf(ev({ type: 'chat.timer', said: 'unset', prompt: 'check the deploy', when: '1 Jan 17:00' })).subject).toBe('the reminder “check the deploy” (1 Jan 17:00) is no longer set in this chat');
+    expect(pairOf(ev({ type: 'chat.timer', said: 'left', prompt: 'stand-up', when: '0 9 * * 1-5', why: 'a new conversation' })).subject).toBe('the reminder “stand-up” (0 9 * * 1-5) will not run while the chat that set it is closed: a new conversation');
+  });
+});
+
 describe('repositories a line made below the project', () => {
   it('says where they went, and in the fail ink where one is still there, whatever the chat passed on', () => {
     const said = 'Briefy moved aside the git repositories this line made below the project’s root, never deleting them, to /h/set-aside/p: sub/.git.';

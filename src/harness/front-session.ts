@@ -14,7 +14,7 @@ import { err, tryCatch, type Result } from '../core/result.js';
 import { folderKey } from '../core/same-path.js';
 import { factsOf } from '../providers/catalog.js';
 import { ownWorkOpens } from '../core/setting.js';
-import { openedOn, satOn } from '../providers/two-sessions.js'; import { walledChat } from '../providers/walled-chat.js';
+import { openedOn, satOn } from '../providers/two-sessions.js'; import { timersOn } from '../providers/timers-said.js'; import { walledChat } from '../providers/walled-chat.js';
 import { calledOf, rankCandidates } from '../providers/front.js';
 import { spentOn, type Candidate } from '../providers/index.js';
 import { causeIn } from '../core/fault.js';
@@ -100,15 +100,20 @@ const guessed = (s: Session, line: string): void => {
 };
 
 /** The chat on `c`, on the conversation its CLI last saved for this folder since it started, whatever another CLI saved after it, or a new one. */
-export const chatOn = (o: SessionDeps, c: Candidate, blank = false): Provider => {
-  const row = blank || c.saves === undefined ? undefined : lastSaved(o.store, c.saves, { start: sinceStart(o.store, folderKey(o.cwd, o.repo)) });
-  return walledChat(c.open(openedOn(row, c.saves)), o.cwd);
+export const chatOn = (o: SessionDeps, c: Candidate, { blank = false, why = '' }: { readonly blank?: boolean | undefined; readonly why?: string } = {}): Provider => {
+  const folder = folderKey(o.cwd, o.repo);
+  const row = blank || c.saves === undefined ? undefined : lastSaved(o.store, c.saves, { start: sinceStart(o.store, folder) });
+  const on = openedOn(row, c.saves);
+  const provider = walledChat(c.open(on), o.cwd);
+  // What becomes of the reminders it had set is said from the lists kept, before any line (`timers-said.ts`).
+  provider.timers?.(timersOn({ bus: o.bus, store: o.store, folder }, on, why));
+  return provider;
 };
 
 export const open = (s: Session, candidate: Candidate, reason: string, blank = false): void => {
   s.o.bus.emit({ type: 'front.selected', candidate: candidate.id, reason });
   s.candidate = candidate;
-  s.provider = chatOn(s.o, candidate, blank);
+  s.provider = chatOn(s.o, candidate, { blank, why: reason });
   readied(s);
   [s.history, s.starts, s.recent] = [[], [], s.recent.map((turn) => ({ ...turn, at: undefined }))];
   s.hidden = { count: 0 };

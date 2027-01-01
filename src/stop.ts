@@ -8,6 +8,7 @@ import { homeUnusable, paths, socketAnswers } from './core/paths.js';
 import { err, ok, type Result } from './core/result.js';
 import { markStopped } from './core/stop-mark.js';
 import { heldResult, reposResult, UNKNOWN_METHOD, type HeldTask } from './core/rpc.js';
+import { timersResult } from './core/chat-timers.js';
 import { sleep } from './core/time.js';
 import { isOurDaemon } from './pid.js';
 import { HELD_FOR_CARD } from './harness/safe-update.js';
@@ -82,8 +83,18 @@ const busyNow = async (): Promise<boolean> => {
 };
 
 /** Where the daemon stands after a stop, and what it said of the open windows as it went. */
-type Stopped = { readonly how: 'stopped' | 'not running'; readonly windows: string };
+type Stopped = { readonly how: 'stopped' | 'not running'; readonly windows: string; readonly timers?: string };
 const NOT_RUNNING: Stopped = { how: 'not running', windows: '' };
+
+/** **The chats' reminders still to come**, named as the daemon stops and never a reason not to: '' where none is, or a
+ *  daemon too old to say. */
+const timersSaid = async (client: Client): Promise<string> => {
+  const answer = await client.call('daemon.timers');
+  const read = timersResult.safeParse(answer.ok ? answer.value : null);
+  if (!read.success || read.data.length === 0) return '';
+  const named = read.data.map((t) => `the reminder “${t.prompt}” (${t.when}, ${t.repo})`).join('; ');
+  return `set in the chat: ${named} — they go on when the chat runs again, if its CLI keeps them`;
+};
 
 /** Idempotent: no daemon on this home's socket is already the state asked for. */
 const stopDaemon = async (o: { readonly force: boolean; readonly again: boolean }): Promise<Result<Stopped, string>> => {
@@ -92,10 +103,11 @@ const stopDaemon = async (o: { readonly force: boolean; readonly again: boolean 
   const client = await connect(paths.socket);
   if (!client.ok) return ok(NOT_RUNNING);
   const held = o.force ? null : await heldTasks(client.value);
+  const timers = await timersSaid(client.value);
   const asked = !o.force && holdsWork(held) ? err(busyNote(held, Date.now())) : await askToStop(client.value, o);
   client.value.close();
   if (!asked.ok) return asked;
-  return (await socketGone()) ? ok({ how: 'stopped', windows: asked.value }) : err(`asked the daemon to stop, and ${paths.socket} still answers ${String((POLLS * POLL_MS) / MS_PER_S)} s later — its pid is in ${paths.pid}`);
+  return (await socketGone()) ? ok({ how: 'stopped', windows: asked.value, timers }) : err(`asked the daemon to stop, and ${paths.socket} still answers ${String((POLLS * POLL_MS) / MS_PER_S)} s later — its pid is in ${paths.pid}`);
 };
 
 /** How long `briefy restart` waits for the agents to reach a safe point: a worker's turn can be long. */
@@ -124,7 +136,7 @@ const stopRooms = async (o: { readonly force: boolean; readonly stopped: Stopped
   if (!held.ok) return held;
   const daemon = o.stopped.how === 'stopped' ? `stopped the daemon on ${paths.socket}` : `no daemon is running on ${paths.socket}`;
   const rooms = `${daemon}${held.value.ended ? ' · closed its resident rooms' : ''}${held.value.left === null ? '' : ` · ${leftNote(held.value.left)}`}`;
-  return ok(o.stopped.windows === '' ? rooms : `${rooms} — ${o.stopped.windows}`);
+  return ok([rooms, o.stopped.windows, o.stopped.timers ?? ''].filter((part) => part !== '').join(' — '));
 };
 
 /** `briefy stop` and `briefy restart`, with what each prints; the start is the client's own (`cli.ts`). */

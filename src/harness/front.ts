@@ -187,7 +187,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   // conversation — tasks, the board, memory, every command — works exactly as it does with one (R22, §13).
   const choice = startingFront(available(), exact() ? (o.roles().front ?? null) : preferred(), { keepChat: keepChat(), planLogin: o.auth.sessionLogin, planChat: planChatChoice(o.chat, o.preferred) });
   if (!choice) return err('no front available: no API key, no plan login (R22)');
-  const session: Session = { o, candidate: choice.candidate, provider: chatOn(o, choice.candidate), prefix: opened.of('sandbox').text, specs: [], dispatcher, history: [], hidden: { count: 0 }, recent: [], carry: null, inbox: [],
+  const session: Session = { o, candidate: choice.candidate, provider: chatOn(o, choice.candidate, { why: choice.reason }), prefix: opened.of('sandbox').text, specs: [], dispatcher, history: [], hidden: { count: 0 }, recent: [], carry: null, inbox: [],
     own: { spoke: cliTurn(o, () => `t${String(n += 1)}`, cliTurns), owns: (id, launch) => { asker.withdraw(ownAt.get(launch) ?? ''); if (id === null) ownAt.delete(launch); else ownAt.set(launch, id); } } };
   readied(session);
   // What this folder's front said before this boot: its first turn opens on the newest of it (task row 52).

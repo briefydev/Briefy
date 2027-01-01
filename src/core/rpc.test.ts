@@ -4,7 +4,8 @@
 // other client on the machine (measured 2026-09-04, R27).
 import { describe, expect, it, vi } from 'vitest';
 import { encode, frontListResult, frontToolsParams, lineSplitter, statusResult } from './rpc.js';
-import { readStamped, stampedSchema } from './events.js';
+import { stampedSchema } from './events.js';
+import { readStamped } from './read-stamped.js';
 import { onUnread, unreadTotal } from './schema.js';
 import { pillWords } from './update-check.js';
 
