@@ -214,23 +214,33 @@ describe('a worker row, as drawn (S166)', () => {
   });
 });
 
-describe('the chat CLI’s background work in the crew’s place', () => {
+describe('the chat CLI’s background work in the workers panel', () => {
   const SHELL: CliTask = { id: 'a', kind: 'local_bash', line: 'npm run build -- --watch --preserveWatchOutput', since: Date.UTC(2027, 0, 1, 9, 5) };
   const OTHER: CliTask = { id: 'b', kind: 'dream', line: 'tidy', since: SHELL.since };
 
-  it('stands in for All’s blank and for none working, never over a worker, the fold or another filter', () => {
-    const cli = [SHELL];
+  it('comes after every active worker and before the fold under All and working, and takes none working’s place', () => {
+    const cli = [SHELL], kinds = (v: Parameters<typeof allEntries>[0]): readonly string[] => allEntries(v).map((e) => e.kind);
     expect(allEntries({ workers: [], cli })).toEqual([{ kind: 'cli', tasks: cli }]);
     expect(allEntries({ workers: [], cli, filter: 'working' })).toEqual([{ kind: 'cli', tasks: cli }]);
-    expect(allEntries({ workers: [], cli, filter: 'failed' })).toEqual([{ kind: 'empty', filter: 'failed' }]);
+    expect(kinds({ workers: [], cli, fold: { open: false, states: ['merged'] } })).toEqual(['cli', 'fold']);
+    expect(kinds({ workers: [worker('1', 'working')], cli })).toEqual(['worker', 'cli']);
+    expect(kinds({ workers: [worker('1', 'working')], cli, filter: 'working' })).toEqual(['worker', 'cli']);
+    const open = allEntries({ workers: [worker('1', 'working'), worker('2', 'merged')], cli, fold: { open: true, states: ['merged'] } });
+    expect(open.map((e) => (e.kind === 'worker' ? e.worker.taskId : e.kind))).toEqual(['1', 'cli', 'fold', '2']);
+  });
+
+  it('stays out of every other filter, and out of sight once the list is empty', () => {
+    expect(allEntries({ workers: [], cli: [SHELL], filter: 'failed' })).toEqual([{ kind: 'empty', filter: 'failed' }]);
+    expect(allEntries({ workers: [worker('1', 'failed')], cli: [SHELL], filter: 'failed' }).map((e) => e.kind)).toEqual(['worker']);
     expect(allEntries({ workers: [], cli: [], filter: 'working' })).toEqual([{ kind: 'empty', filter: 'working' }]);
-    expect(allEntries({ workers: [], cli, fold: { open: false, states: ['merged'] } }).map((e) => e.kind)).toEqual(['fold']);
-    expect(allEntries({ workers: [worker('1', 'working')], cli }).map((e) => e.kind)).toEqual(['worker']);
+    expect(allEntries({ workers: [worker('1', 'working')], cli: [] }).map((e) => e.kind)).toEqual(['worker']);
   });
 
   it('names the first task’s kind and start, how many more, and its own words cut with the cut shown', () => {
     const rows = (tasks: readonly CliTask[], w: number): readonly string[] => cliRows(tasks, w).map((r) => textOf(r).trimEnd());
     expect(rows([SHELL, OTHER], 48)).toEqual([`   chat · shell since ${localTime(SHELL.since)} · +1 more`, '   npm run build -- --watch…']);
+    expect(rows([SHELL, OTHER], 30)[0]).toBe('   chat · shell · +1 more');
+    expect(rows([SHELL, OTHER], 18)[0]).toBe('   chat · shell');
     expect(rows([OTHER], 48)).toEqual([`   chat · dream since ${localTime(SHELL.since)}`, '   tidy']);
     for (const row of cliRows([SHELL, OTHER], MIN_WIDTH - 1)) expect(textOf(row).at(-1)).toBe(' ');
   });

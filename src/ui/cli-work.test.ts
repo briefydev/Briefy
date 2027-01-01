@@ -1,4 +1,4 @@
-// The crew shows the chat CLI's background work as it stood when a turn opened, and the newest list once none is open.
+// The workers panel shows the chat CLI's background work as it stood when a turn opened, and the newest list once none is open.
 import { describe, expect, it } from 'vitest';
 import type { CliTask } from '../core/chat-work.js';
 import { asStamped } from '../core/events.js';

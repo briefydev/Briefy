@@ -135,7 +135,7 @@ export type Sidebar = {
   readonly counts?: CrewCounts;
   /** The count this client picked, whose rows alone the crew shows. Absent or null: every row. */
   readonly filter?: CrewFilter | null;
-  /** The chat CLI's background work, drawn in the crew's place while no worker is shown (`sidebar-cli.ts`). */
+  /** The chat CLI's background work, drawn after the active workers (`sidebar-cli.ts`). */
   readonly cli?: readonly CliTask[];
   /** Frames left of each half's scroll mark's light (`scroll.ts GLOW`): the half was just scrolled. */
   readonly glow?: Readonly<Record<string, number>>;

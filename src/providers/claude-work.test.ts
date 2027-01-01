@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { CliTask } from '../core/chat-work.js';
 import { asStamped, type Stamped } from '../core/events.js';
 import { ok } from '../core/result.js';
-import { workNow } from './chat-heard.js';
+import { chatHeard, workNow } from './chat-heard.js';
+import type { Provider } from './types.js';
 import { workHeard } from './claude-work.js';
 
 const listed = (tasks: readonly Record<string, unknown>[]): Record<string, unknown> => ({ type: 'system', subtype: 'background_tasks_changed', tasks, uuid: 'u', session_id: 's' });
@@ -41,6 +42,27 @@ describe('the chat CLI’s background work', () => {
     heard.over();
     heard.over();
     expect(said).toEqual([[saidA(100)], [], [saidA(110)], []]);
+  });
+
+  it('masks a credential in a task’s words as stored words are', () => {
+    const { heard, said } = hearing();
+    heard.heard(listed([task('a', { description: `npm publish --token npm_${'a'.repeat(36)}` })]));
+    expect(said).toEqual([[{ ...saidA(100), line: 'npm publish --token [secret hidden]' }]]);
+  });
+
+  it('lets only the chat open now speak, and clears what the one before ran as the next opens', () => {
+    const said: Stamped[] = [];
+    const store = { recent: (types: readonly string[]) => ok(said.filter((e) => types.includes(e.type)).slice(-1)) };
+    const bus = { emit: (e: Record<string, unknown>) => { said.push(asStamped(e, { seq: said.length + 1, repo: 'f' })); return null; } };
+    const seat = () => { let say: (tasks: readonly CliTask[]) => void = () => undefined; return { provider: { work: (l: typeof say) => { say = l; } } as unknown as Provider, say: (tasks: readonly CliTask[]) => { say(tasks); } }; };
+    const [old, next] = [seat(), seat()];
+    const o = { bus, store, folder: 'f' };
+    chatHeard(old.provider, o, { resume: null }, '');
+    old.say([saidA(1)]);
+    chatHeard(next.provider, o, { resume: null }, '');
+    next.say([{ ...saidA(2), id: 'b' }]);
+    old.say([]);
+    expect(said.map((e) => (e.type === 'chat.work' ? e.tasks.map((t) => t.id) : []))).toEqual([['a'], [], ['b']]);
   });
 
   it('answers a window that opens later with the newest list this daemon said, and none said before it started', () => {

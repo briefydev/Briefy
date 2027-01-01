@@ -2,7 +2,7 @@
 import type { CliTask } from '../core/chat-work.js';
 import type { Stamped } from '../core/events.js';
 
-/** As the daemon last said it, and as the crew shows it: that stands still while a turn is open, whose own rows say
+/** As the daemon last said it, and as the workers panel shows it: that stands still while a turn is open, whose own rows say
  *  what runs, and takes the newest list once none is. */
 export type CliWork = { readonly heard: readonly CliTask[]; readonly shown: readonly CliTask[] };
 
