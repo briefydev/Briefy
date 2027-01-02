@@ -328,12 +328,13 @@ describe('a branch that does not take the checkout’s last commit', () => {
 
   it('keeps the checkout it would remove, unless its removal was asked for, and names the commit either way', async () => {
     const { repo, w } = await freed();
-    const work = commitIn(w, 'a.txt', 'work\n'), lock = lockedBranch(w.path, w.branch), name = `refs/briefy/left/${w.branch}/${work.slice(0, 12)}`;
+    // The lock is in the checkout's own git folder, so the removal asked for takes it with the checkout.
+    const work = commitIn(w, 'a.txt', 'work\n'), name = `refs/briefy/left/${w.branch}/${work.slice(0, 12)}`;
+    lockedBranch(w.path, w.branch);
     const kept = await removeWorktree(w, { uncommitted: 'keep' });
     expect([kept.ok ? '' : kept.error.message, existsSync(w.path), git(repo, ['rev-parse', name])]).toEqual([expect.stringMatching(unfollowed), true, work]);
     expect((await removeWorktree(w, { uncommitted: 'discard' })).ok).toBe(true);
     expect([existsSync(w.path), git(repo, ['rev-parse', name])]).toEqual([false, work]);
-    rmSync(lock);
   });
 
   it('makes no warm slot of the checkout, which a slot would reset off its commit', async () => {
