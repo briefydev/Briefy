@@ -52,25 +52,34 @@ vi.mock('../core/git-output.js', async (load) => {
 
 /** A file of the developer's own, committed before the task was cut. */
 const mine = (repo: string): void => {
-  writeFileSync(join(repo, 'MINE.md'), 'a thought I committed\n');
+  writeFileSync(join(repo, 'MINE.md'), 'a thought I committed\none\ntwo\nthree\nthe end\n');
   git(repo, ['add', 'MINE.md']);
   git(repo, ['commit', '-q', '-m', 'mine']);
 };
 
-const HALF = 'half a thought I have not committed\n';
+const HALF = 'half a thought I have not committed\none\ntwo\nthree\nthe end\n';
+/** MINE.md once your edit and the branch's are both in: yours on its first line, the worker's on its last. */
+const BOTH = 'half a thought I have not committed\none\ntwo\nthree\nthe worker’s end\n';
 
-/** A change of the developer's own, uncommitted, standing between them and the merge: an edit to a tracked file,
- *  which an untracked file the merge never touches is not (S20). */
+/** A change of the developer's own, uncommitted, standing between them and the merge: an edit to a tracked file the
+ *  merge writes too (`workerEditsMine`), on another line, which an untracked file the merge never touches is not (S20). */
 const dirty = (repo: string): void => {
   writeFileSync(join(repo, 'MINE.md'), HALF);
 };
 
 /** `/merge` answered with `answer`: `before` works on the fixture first, `dirt` is what is left uncommitted (`dirty`
  *  unless said), and `auto` is the unattended merge. */
-type Merging = { readonly before?: (r: Ready) => void; readonly dirt?: (repo: string) => void; readonly auto?: boolean };
+type Merging = { readonly before?: (r: Ready) => void; readonly dirt?: (repo: string) => void; readonly auto?: boolean; /** The branch leaves MINE.md alone. */ readonly mineUntouched?: true };
+
+/** The branch's own edit of MINE.md, on its last line. */
+const workerEditsMine = (r: Ready): void => {
+  writeFileSync(join(r.path, 'MINE.md'), 'a thought I committed\none\ntwo\nthree\nthe worker’s end\n');
+  git(r.path, ['commit', '-q', '-am', 'the worker ends MINE.md']);
+};
 
 const merging = async (answer: string, o: Merging = {}): Promise<Ready & { readonly cards: readonly Card[]; readonly said: string; readonly ok: boolean }> => {
   const r = await readyTask({ before: mine });
+  if (o.mineUntouched !== true) workerEditsMine(r);
   o.before?.(r);
   (o.dirt ?? dirty)(r.repo);
   const { asker, cards } = answering(answer);
@@ -144,19 +153,19 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
       writeFileSync(join(t.repo, 'notes', 'a.md'), 'a note\n');
     } });
     landed(r);
-    expect(r.cards[0]?.costs['commit']).toMatch(/^commits 1 path on \S+ as .*, leaves notes\/.*scratch\.txt untracked as they are, then merges$/u);
+    expect(r.cards[0]?.costs['commit']).toMatch(/^commits 1 path on \S+ as .*, leaves notes\/, scratch\.txt as they are, then merges$/u);
     expect(git(r.repo, ['status', '--porcelain']).trim().split('\n')).toEqual(['?? notes/', '?? scratch.txt']);
     expect(git(r.repo, ['log', '--name-only', '--format=', '-n', '5'])).not.toMatch(/scratch\.txt|notes\//u);
-    expect(readFileSync(join(r.repo, 'MINE.md'), 'utf8')).toBe(HALF);
+    expect(readFileSync(join(r.repo, 'MINE.md'), 'utf8')).toBe(BOTH);
   });
 
-  it('sets your changes aside, merges, and puts them back — your untracked files with them (S20)', async () => {
+  it('sets the paths in the way aside, merges, and puts them back — an untracked file it does not write never moves (S20)', async () => {
     const r = await merging('stash', { before: (t) => {
       writeFileSync(join(t.repo, 'NOTES.md'), 'my own notes\n');
     } });
     landed(r);
-    // Back where they were: the edit, and the untracked file that went into the stash beside it.
-    expect(readFileSync(join(r.repo, 'MINE.md'), 'utf8')).toBe(HALF);
+    // Your edit back on top of the branch's, and the untracked file where it always was.
+    expect(readFileSync(join(r.repo, 'MINE.md'), 'utf8')).toBe(BOTH);
     expect(readFileSync(join(r.repo, 'NOTES.md'), 'utf8')).toBe('my own notes\n');
     expect(git(r.repo, ['stash', 'list']).trim()).toBe('');
     expect(r.said).toContain('put back');
@@ -192,10 +201,30 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
   // Live drive, 2026-12-11: on full-auto any edit of yours refused every merge, though git's own fast-forward keeps an
   // edit the merge does not write (and refuses one it would). Unattended, that edit is no reason to hold the work.
   it('merges unattended past your edit where the merge writes nothing of it, and leaves the edit as it was', async () => {
-    const r = await merging('commit', { auto: true });
+    const r = await merging('commit', { auto: true, mineUntouched: true });
     expect([r.cards, r.ok, board(r.store, r.id)?.state], r.said).toEqual([[], true, 'merged']);
     expect(readFileSync(join(r.repo, 'MINE.md'), 'utf8')).toBe(HALF);
     expect(r.said).toContain('MINE.md is uncommitted and the merge writes nothing there');
+  });
+
+  // Git's fast-forward keeps an edit it does not write, so a card about it would ask a question with no reason behind it.
+  it('asks nothing of your edit where the merge writes nothing of it, with you there too, and leaves it as it was', async () => {
+    const r = await merging('commit', { mineUntouched: true });
+    expect([r.cards, r.ok, board(r.store, r.id)?.state], r.said).toEqual([[], true, 'merged']);
+    expect([readFileSync(join(r.repo, 'MINE.md'), 'utf8'), git(r.repo, ['log', '--format=%s', '-n', '5']).includes(commitMessage(`task #${r.id}`))]).toEqual([HALF, false]);
+    expect(r.said).toContain('MINE.md is uncommitted and the merge writes nothing there');
+  });
+
+  it('asks only about what the merge writes, and commits only that, leaving your other edit as it was', async () => {
+    const r = await merging('commit', { before: (t) => {
+      writeFileSync(join(t.repo, 'OTHER.md'), 'mine alone\n');
+      git(t.repo, ['add', 'OTHER.md']);
+    } });
+    landed(r);
+    expect(r.cards[0]?.text).toContain('MINE.md is uncommitted');
+    expect(r.cards[0]?.text).not.toContain('OTHER.md');
+    expect(r.cards[0]?.costs['commit']).toMatch(/^commits 1 path on \S+ as .*, leaves OTHER\.md as it is, then merges$/u);
+    expect([git(r.repo, ['status', '--porcelain']).trim(), git(r.repo, ['log', '--name-only', '--format=', '-n', '5']).includes('OTHER.md')]).toEqual(['A  OTHER.md', false]);
   });
 });
 
@@ -374,7 +403,7 @@ it('withdraws an unanswered checkout card on the clock, so the merge lock goes a
   vi.useFakeTimers();
   const asker = createAsker(createBus());
   const commits: string[] = [];
-  const pending = clearForMerge({ asker, label: 'task #4', onto: 'main', status: () => Promise.resolve(ok([' M MINE.md'])), touched: () => Promise.resolve(ok(['MINE.md'])), commit: (message) => { commits.push(message); return Promise.resolve(ok('')); }, stash: () => Promise.resolve(ok('')) });
+  const pending = clearForMerge({ asker, label: 'task #4', onto: 'main', status: () => Promise.resolve(ok([' M MINE.md'])), touched: () => Promise.resolve(ok(['MINE.md'])), moved: () => Promise.resolve(null), commit: (message) => { commits.push(message); return Promise.resolve(ok('')); }, stash: () => Promise.resolve(ok('')) });
   try {
     await vi.waitFor(() => { expect(asker.pending()).toHaveLength(1); });
     await vi.runAllTimersAsync();
@@ -398,8 +427,10 @@ it('lets an automatic merge through what its take weighed, refuses an unweighed 
 // An interrupted merge must not make a clean checkout out of the user's hidden changes.
 // Only the landing/check boundary is a stand-in: the card, stash, store and checkout are real.
 describe('interrupted merge stash recovery', () => {
-  const BEFORE = 'the owner committed this\n';
-  const EDIT = 'the owner was still writing this\n';
+  const BEFORE = 'the owner committed this\none\ntwo\nthree\nthe end\n';
+  const EDIT = 'the owner was still writing this\none\ntwo\nthree\nthe end\n';
+  /** The owner's edit on top of the branch's, once the branch landed: theirs on the first line, the worker's on the last. */
+  const LANDED_EDIT = 'the owner was still writing this\none\ntwo\nthree\nthe worker’s end\n';
   const SCRATCH = 'an untracked thought\n';
   const stores = new Set<Ready['store']>();
 
@@ -417,13 +448,16 @@ describe('interrupted merge stash recovery', () => {
     stores.clear();
   });
 
-  /** The task was cut before the user's edit, as it is in the interrupted /merge incident. */
+  /** The task was cut before the user's edit, as it is in the interrupted /merge incident, and its branch writes MINE.md
+   *  too, on its last line, so the owner's edit of it is in the merge's way; their untracked scratch file is not. */
   const editable = async (): Promise<Ready> => {
     const r = await readyTask({ before: (repo) => {
       writeFileSync(join(repo, 'MINE.md'), BEFORE);
       git(repo, ['add', 'MINE.md']);
       git(repo, ['commit', '-qm', 'the owner’s committed thought']);
     } });
+    writeFileSync(join(r.path, 'MINE.md'), 'the owner committed this\none\ntwo\nthree\nthe worker’s end\n');
+    git(r.path, ['commit', '-q', '-am', 'the worker ends MINE.md']);
     stores.add(r.store);
     return r;
   };
@@ -444,7 +478,8 @@ describe('interrupted merge stash recovery', () => {
     const merge = await rebooted();
     await expect(merge({ store: r.store, bus, asker }, r.repo, r.id)).rejects.toThrow(reason);
     expect(cards).toHaveLength(1);
-    expect(git(r.repo, ['status', '--porcelain']).trim()).toBe('');
+    // Only what the merge writes is set aside: the scratch file was never in its way.
+    expect(git(r.repo, ['status', '--porcelain']).trim()).toBe('?? SCRATCH.md');
     expect(board(r.store, r.id)?.state).toBe('done');
     return git(r.repo, ['rev-parse', 'refs/stash']).trim();
   };
@@ -454,8 +489,8 @@ describe('interrupted merge stash recovery', () => {
     return { ...r, stash: await cutMerge(r, reason) };
   };
 
-  const expectOwnerChanges = (repo: string, context?: string): void => {
-    expect(readFileSync(join(repo, 'MINE.md'), 'utf8'), context).toBe(EDIT);
+  const expectOwnerChanges = (repo: string, context?: string, mine = EDIT): void => {
+    expect(readFileSync(join(repo, 'MINE.md'), 'utf8'), context).toBe(mine);
     expect(readFileSync(join(repo, 'SCRATCH.md'), 'utf8'), context).toBe(SCRATCH);
   };
 
@@ -467,7 +502,7 @@ describe('interrupted merge stash recovery', () => {
   /** The real `stashCheckout` for `work`, as the card's "stash" answer takes it; its git runs Briefy's own way. */
   const setAside = async (repo: string, work: string): Promise<{ readonly run: Git<string>; readonly stash: string }> => {
     const run: Git<string> = (await import('../core/git-output.js')).git;
-    const stash = await (await import('./merge-stash.js')).stashCheckout(run, repo, work);
+    const stash = await (await import('./merge-stash.js')).stashCheckout(run, repo, work, ['.']);
     if (!stash.ok) throw new Error(stash.error);
     return { run, stash: stash.value };
   };
@@ -544,9 +579,9 @@ describe('interrupted merge stash recovery', () => {
     const { reply, cards } = await replay(r, { auto });
     expect(reply.ok).toBe(false);
     expect(cards).toHaveLength(auto ? 0 : 1);
-    // Unattended, your restored edits are no reason to hold (the merge writes none of them): it goes on to the check,
-    // which refuses here, and your edits stay as they were. Asked, the card is up and nothing lands.
-    expect(io.land).toHaveBeenCalledTimes(auto ? 1 : 0);
+    // Your restored edit is in the merge's way: unattended, the merge refuses before any check, and asked, the card is
+    // up. Either way nothing lands, and your edits stay as they were.
+    expect(io.land).not.toHaveBeenCalled();
     expectOwnerChanges(r.repo);
   });
 
@@ -577,7 +612,7 @@ describe('interrupted merge stash recovery', () => {
     expect(asideRefs(r.repo)).toBe(`${ref} ${stash}`);
     const merge = vi.fn(() => Promise.resolve<Result<string, string>>({ ok: true, value: 'merged' }));
     const { stashCheckout, withRecoveredCheckout } = await import('./merge-stash.js');
-    expect(await stashCheckout(run, r.repo, `task #${id}`)).toEqual({
+    expect(await stashCheckout(run, r.repo, `task #${id}`, ['.'])).toEqual({
       ok: false,
       error: `restore the changes already set aside for this merge at ${ref} before stashing again`,
     });
@@ -729,7 +764,7 @@ describe('interrupted merge stash recovery', () => {
     const { reply } = await replay(r);
     expect(words(reply)).toMatch(/already|nothing to merge/iu);
     expect(words(reply)).toMatch(/are back|put back|restored|recovered/iu);
-    expectOwnerChanges(r.repo);
+    expectOwnerChanges(r.repo, 'landed meanwhile', LANDED_EDIT);
     expect(stashHashes(r.repo)).toEqual([]);
   });
 
@@ -769,11 +804,13 @@ const cut = async (): Promise<Ready> => {
   return r;
 };
 
-/** A task merged into a clean checkout, then `file` half written in it. */
-const mergedThen = async (file: string): Promise<Ready> => {
+/** A task merged into a clean checkout, then `file` half written in it, and staged where `staged` says: a revert commits
+ *  on top of the index, so a staged change is in its way whatever it is. */
+const mergedThen = async (file: string, o: { readonly staged?: true } = {}): Promise<Ready> => {
   const r = await cut(), { asker, bus } = answering('cancel');
   expect(orError(await mergeTask({ store: r.store, bus, asker }, r.repo, r.id))).toContain('merged task #1');
   writeFileSync(join(r.repo, file), HALF);
+  if (o.staged === true) git(r.repo, ['add', file]);
   return r;
 };
 
@@ -804,44 +841,52 @@ describe('^Z over a checkout with changes of yours', () => {
     expect([headOf(r), readFileSync(join(r.repo, 'WORK.md'), 'utf8'), git(r.repo, ['stash', 'list']).trim(), board(r.store, r.id)?.state]).toEqual([before, HALF, '', 'merged']);
   });
 
-  it('sets your edit aside on stash, undoes, and puts it back', async () => {
+  it('asks nothing of an edit it does not write, and leaves it as it was', async () => {
     const r = await mergedThen('MINE.md'), done = await undone(r, 'stash');
+    expect([done.ok, done.cards, existsSync(join(r.repo, 'WORK.md')), readFileSync(join(r.repo, 'MINE.md'), 'utf8')]).toEqual([true, [], false, HALF]);
+    expect(done.said).toContain('MINE.md is uncommitted and the undo writes nothing there');
+  });
+
+  it('asks about a staged edit, sets it aside on stash, undoes, and puts it back', async () => {
+    const r = await mergedThen('MINE.md', { staged: true }), done = await undone(r, 'stash');
     expect(done.cards).toHaveLength(1);
     expect([done.ok, existsSync(join(r.repo, 'WORK.md')), readFileSync(join(r.repo, 'MINE.md'), 'utf8'), git(r.repo, ['stash', 'list']).trim(), board(r.store, r.id)?.state]).toEqual([true, false, HALF, '', 'done']);
     expect(done.said).toContain('put back');
   });
 
-  // The card waits for you: whatever happens meanwhile, what it set aside goes back, and nothing read before it is trusted.
-  /** ^Z on MINE.md half written, answered stash, `meanwhile` done while the card is open: refused in words that begin
-   *  with `says(on)`, the edit back, the stash list empty, and nothing reverted on the branch it landed on. */
-  const putBackUnreverted = async (meanwhile: (r: Ready) => void, says: (on: string) => string): Promise<void> => {
-    const r = await mergedThen('MINE.md'), on = git(r.repo, ['branch', '--show-current']).trim(), before = headOf(r);
-    const done = await undone(r, 'stash', () => { meanwhile(r); });
-    expect([done.ok, done.said.startsWith(says(on)), done.said.includes('put back')]).toEqual([false, true, true]);
+  // The card waits for you: whatever happens meanwhile, nothing read before it is trusted.
+  /** ^Z on MINE.md half written and staged, answered `word`, `meanwhile` done while the card is open: refused in words
+   *  that begin with `says(on)`, the edit as it was, the stash list empty, and nothing reverted on the branch it landed on. */
+  const unreverted = async (word: string, meanwhile: (r: Ready) => void, says: (on: string) => string): Promise<string> => {
+    const r = await mergedThen('MINE.md', { staged: true }), on = git(r.repo, ['branch', '--show-current']).trim(), before = headOf(r);
+    const done = await undone(r, word, () => { meanwhile(r); });
+    expect([done.ok, done.said.startsWith(says(on))], done.said).toEqual([false, true]);
     expect([git(r.repo, ['rev-parse', on]).trim(), existsSync(join(r.repo, 'WORK.md')), readFileSync(join(r.repo, 'MINE.md'), 'utf8'), git(r.repo, ['stash', 'list']).trim(), board(r.store, r.id)?.state]).toEqual([before, true, HALF, '', 'merged']);
+    return done.said;
   };
 
   it('puts your edit back where Briefy stops while the card is open, and reverts nothing', async () => {
-    await putBackUnreverted((r) => { void stepsOn(r.repo).close(); }, () => 'Briefy is stopping — nothing was changed');
+    expect(await unreverted('stash', (r) => { void stepsOn(r.repo).close(); }, () => 'Briefy is stopping — nothing was changed')).toContain('put back');
   });
 
-  // The answer was about the branch stood on then, whether or not the row names where it landed.
-  const switched = (on: string): string => `task #1 is not undone: the card was about ${on}, and your checkout is on elsewhere now — \`git switch ${on}\`, then undo it again`;
-  it('reads the undo again after the card: a branch switched meanwhile refuses it, your edit back, nothing reverted', async () => {
-    await putBackUnreverted((r) => { git(r.repo, ['switch', '-q', '-c', 'elsewhere']); }, switched);
+  // The answer was about the branch stood on then, whether or not the row names where it landed: it is read again
+  // between the answer and the act, so nothing is committed or stashed on a branch the card was not about.
+  const switched = (on: string): string => `task #1 was not undone, and nothing was committed or stashed: the card was about ${on}, and your checkout is on elsewhere now — \`git switch ${on}\`, then undo it again`;
+  it.each(['stash', 'commit'])('reads the branch again after the card: switched meanwhile, %s does nothing and nothing is reverted', async (word) => {
+    expect(await unreverted(word, (r) => { git(r.repo, ['switch', '-q', '-c', 'elsewhere']); }, switched)).not.toContain('put back');
   });
 
   it('refuses the same where the row names the branch it landed on', async () => {
-    await putBackUnreverted((r) => { r.store.updateTask(r.id, { landsOn: git(r.repo, ['branch', '--show-current']).trim() }); git(r.repo, ['switch', '-q', '-c', 'elsewhere']); }, switched);
+    await unreverted('stash', (r) => { r.store.updateTask(r.id, { landsOn: git(r.repo, ['branch', '--show-current']).trim() }); git(r.repo, ['switch', '-q', '-c', 'elsewhere']); }, switched);
   });
 
-  it('refuses /merge where the branch was switched while its card was open: your edit back, nothing landed on either', async () => {
-    const r = await cut(), on = git(r.repo, ['branch', '--show-current']).trim(), before = headOf(r), { asker, bus } = answering('stash');
-    writeFileSync(join(r.repo, 'MINE.md'), HALF);
+  it.each(['stash', 'commit'])('refuses /merge where the branch was switched while its card was open: %s does nothing, and nothing lands on either', async (word) => {
+    const r = await cut(), on = git(r.repo, ['branch', '--show-current']).trim(), before = headOf(r), { asker, bus } = answering(word);
+    writeFileSync(join(r.repo, 'WORK.md'), HALF);
     bus.subscribe((e) => { if (e.type === 'question.asked') git(r.repo, ['switch', '-q', '-c', 'elsewhere']); });
     const said = orError(await mergeTask({ store: r.store, bus, asker }, r.repo, r.id));
-    expect([said.startsWith(`task #1 did not merge: the card was about ${on}, and your checkout is on elsewhere now — \`git switch ${on}\`, then /merge 1`), said.includes('put back')]).toEqual([true, true]);
-    expect([git(r.repo, ['rev-parse', on]).trim(), headOf(r), readFileSync(join(r.repo, 'MINE.md'), 'utf8'), git(r.repo, ['stash', 'list']).trim(), board(r.store, r.id)?.state]).toEqual([before, before, HALF, '', 'done']);
+    expect(said).toBe(`task #1 was not merged, and nothing was committed or stashed: the card was about ${on}, and your checkout is on elsewhere now — \`git switch ${on}\`, then /merge 1`);
+    expect([git(r.repo, ['rev-parse', on]).trim(), headOf(r), readFileSync(join(r.repo, 'WORK.md'), 'utf8'), git(r.repo, ['status', '--porcelain']).trim(), git(r.repo, ['stash', 'list']).trim(), board(r.store, r.id)?.state]).toEqual([before, before, HALF, '?? WORK.md', '', 'done']);
   });
 
   it('refuses with nobody to ask where it would write your path, naming it, with nothing changed', async () => {
