@@ -573,7 +573,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** A task's merge held back by the project's own checks, run on the merged tree: the branch it was going into, and the
    *  checks that were red. */
   // A row stored with its task under `workId` is the same fact, so it is read as one.
-  z.looseObject({ type: z.literal('merge.red') }).transform((e) => ({ taskId: e['workId'], ...e })).pipe(z.object({ type: z.literal('merge.red'), taskId: z.string(), into: z.string(), checks: z.array(z.string()) })),
+  z.looseObject({ type: z.literal('merge.red') }).transform((e) => ({ taskId: e['workId'], ...e })).pipe(z.object({ type: z.literal('merge.red'), taskId: z.string(), into: z.string(), checks: z.array(z.string()), /** The tips of `into` and of the work it was red at; an event without them is at no tips that stand. */ tip: z.string().optional(), from: z.string().optional() })),
   /** The goal's work all landed and its own branch is being checked now (task row 102): what it waits on, said.
    *  Its stored line travels with it: the client may never have seen its planning. Empty on older events. */
   z.object({ type: z.literal('goal.checking'), goalId: z.string(), branch: z.string(), line: z.string().default('') }),

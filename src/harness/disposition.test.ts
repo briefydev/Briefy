@@ -11,7 +11,7 @@ import { goalIn, taskIn, taskRows, type Store } from '../memory/store.js';
 import type { TaskPatch } from '../memory/store-tasks.js';
 import { DECLARATION, declarationText } from './checks.js';
 import { createDisposition, disposeOf, type DispositionInput, type DispositionOptions } from './disposition.js';
-import { finishedBefore, finishedBeforeNews } from '../core/words.js';
+import { finishedBefore, finishedBeforeNews, redAgain } from '../core/words.js';
 import { valuesOf } from '../core/result.js';
 import { filedTask, freshStore, markCutOff, markRemoved, recordedHarness, recording, settled } from './fixture.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
@@ -488,9 +488,10 @@ describe('what a restart picks up again', () => {
     watched.stop();
     return id;
   };
-  /** `merges` made of `merge`, and `id` said once: quietly on its row, and in one line of news. */
-  const saidOnce = (store: Store, id: string, made: { readonly merge: { readonly mock: { readonly calls: readonly unknown[] } }; readonly merges: number }): void => {
-    expect([made.merge.mock.calls.length, ...saidOf(store, id)]).toEqual([made.merges, quietRow(id), [finishedBeforeNews([id])]]);
+  /** `merges` made of `merge`, and `id` said once: quietly on its row, and in one line of news — once the pass, which
+   *  asks git what `/merge` would meet, is over. */
+  const saidOnce = async (store: Store, id: string, made: { readonly merge: { readonly mock: { readonly calls: readonly unknown[] } }; readonly merges: number }): Promise<void> => {
+    await vi.waitFor(() => { expect([made.merge.mock.calls.length, ...saidOf(store, id)]).toEqual([made.merges, quietRow(id), [finishedBeforeNews([id])]]); });
   };
 
   // A start takes up what full-auto meant to take and had not, each decided as its live decision would be now.
@@ -512,7 +513,7 @@ describe('what a restart picks up again', () => {
     const { store, cwd, id } = await finishedAt(), never = unanswered<Result<string, string>>(), merge = vi.fn(() => never.promise);
     try {
       for (let boot = 0; boot < 3; boot += 1) await booted(store, cwd, { merge });
-      saidOnce(store, id, { merge, merges: 1 });
+      await saidOnce(store, id, { merge, merges: 1 });
     } finally { never.answer(ok('merged')); await settled(); vi.restoreAllMocks(); store.close(); }
   });
 
@@ -555,7 +556,7 @@ describe('what a restart picks up again', () => {
       if (order === 'full-auto, then watched') await booted(store, cwd, { merge, profile: 'auto-edits' });
       await booted(store, cwd, { merge });
       await booted(store, cwd, { merge });
-      saidOnce(store, id, { merge, merges: 0 });
+      await saidOnce(store, id, { merge, merges: 0 });
     } finally { cut.answer({ declared: 1, added: [] }); await settled(); vi.restoreAllMocks(); store.close(); }
   });
 
@@ -617,9 +618,23 @@ describe('what a restart picks up again', () => {
       bus.emit({ type: 'task.alert', taskId: held, kind: 'no-take', detail: hold });
       await booted(store, cwd, { merge });
       await booted(store, cwd, { merge });
-      expect([merge.mock.calls.length, saidOf(store, a), saidOf(store, b)[0], saidOf(store, held)[0], taskIn(store, held)?.lastAction]).toEqual([
-        0, [quietRow(a), [finishedBeforeNews([a, b])]], quietRow(b), [['no-take', hold]], hold,
-      ]);
+      await vi.waitFor(() => {
+        expect([merge.mock.calls.length, saidOf(store, a), saidOf(store, b)[0], saidOf(store, held)[0], taskIn(store, held)?.lastAction]).toEqual([
+          0, [quietRow(a), [finishedBeforeNews([a, b])]], quietRow(b), [['no-take', hold]], hold,
+        ]);
+      });
+    } finally { vi.restoreAllMocks(); store.close(); }
+  });
+
+  // A row whose last `/merge` was red on these same two commits is said with that red: `/merge N lands it` would be
+  // refused again by the same checks on the same tree.
+  it('says a finished row with the red its last merge met on the same two commits, in place of /merge N lands it', async () => {
+    const { store, cwd, bus, merge } = await freshRepo();
+    try {
+      const id = await finishedReviewed(store, cwd, { mark: false });
+      bus.emit({ type: 'merge.red', taskId: id, into: 'main', checks: ['test'], tip: gitSync(cwd, ['rev-parse', 'main']).trim(), from: gitSync(cwd, ['rev-parse', 'task/finished']).trim() });
+      await booted(store, cwd, { merge });
+      await vi.waitFor(() => { expect(saidOf(store, id)).toEqual([[['shadow-held', finishedBefore(id, redAgain(id, ['test']))]], [finishedBeforeNews([id], 1)]]); });
     } finally { vi.restoreAllMocks(); store.close(); }
   });
 
@@ -633,7 +648,7 @@ describe('what a restart picks up again', () => {
       await vi.waitFor(() => { expect(closed).toHaveBeenCalledWith(id); });
       for (const p of ['full-auto', 'auto-edits', 'full-auto'] as const) { dial = p; bus.emit({ type: 'profile.changed', profile: p }); }
       await settled();
-      saidOnce(store, id, { merge, merges: 0 });
+      await saidOnce(store, id, { merge, merges: 0 });
     } finally { d.stop(); vi.restoreAllMocks(); store.close(); }
   });
 

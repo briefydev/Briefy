@@ -69,7 +69,9 @@ const backAgainOn = async (m: Mounted, key: string): Promise<void> => {
 describe('a decision in a short dock', () => {
   it('keeps the question, each warning and every option at 60x20', async () => {
     await onMerge(60, 20, (m) => {
-      expect(allDrawn(m, ['Merge #1?', 'it conflicts with main', 'checks ✕ test, lint', 'changes behaviour nobody asked for', ...OPTIONS])).toEqual([]);
+      expect(allDrawn(m, ['Merge #1?', 'it conflicts with main', 'changes behaviour nobody asked for', ...OPTIONS])).toEqual([]);
+      // The daemon said what `/merge` would meet, so the client's own red, of commits that may no longer stand, is not.
+      expect(drawn(m, 'checks ✕')).toBe(false);
       // What a fact folds says how much is behind it and the key that opens it.
       expect(folds(m)).toBe(2);
     });
