@@ -177,7 +177,7 @@ const surprising = (profile: Profile, blocking: number): boolean => profile === 
  *  change to read, nor a merge where its files are the landing branch's: a squash, a task's own way, has nothing to commit. */
 const doorsLeft = (id: string, lands: string, unread: Unread | null): readonly string[] => {
   if (unread === 'unchanged') return [`/drop ${id} throws it away`];
-  const review = unread === null || unread === 'quiet' ? [] : [`/review ${id} buys one`];
+  const review = unread === null || unread === 'quiet' || unread === 'clean' ? [] : [`/review ${id} buys one`];
   return [...review, `/merge ${lands} lands the work`];
 };
 

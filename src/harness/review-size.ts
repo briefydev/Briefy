@@ -11,12 +11,12 @@
 // session whatever its lines (`depthOf`).
 import type { EventBus } from '../core/events.js';
 import type { Finding } from '../core/hunks.js';
-import { NO_CHANGES, NOTHING_TO_READ, type Unread } from '../core/words.js';
+import { NO_CHANGES, type Unread } from '../core/words.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import type { Arbiter } from './arbiter.js';
 import { diffRead, reviewChanges, type DiffRead } from './branch-diff.js';
 import { blockingIn, standingRow } from './severity.js';
-import { findingsOf, reviewOnRecord, runningReview } from './findings.js';
+import { findingsOf, reviewOnRecord, runningReview } from './findings.js'; import { reviewMissing } from './reviewed.js';
 import { madeDepthSaid } from '../core/made.js';
 import { madeOf } from '../memory/made-of.js';
 import { filedEvent } from '../memory/task-filing.js';
@@ -24,6 +24,8 @@ import { diffBase } from './diff-base.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { JobInput } from '../memory/short-jobs.js';
 import { changedIn, type Changed } from '../core/changes.js';
+import { resolvedOn } from '../workers/merge-preview.js';
+import { readsResolution } from '../memory/work-origin.js';
 import { parseSpec } from './spec.js';
 import { ANSWER_ENDS, failedAnswer } from './worker-answer.js';
 import { goalStarts, notResumed, queuedAgain, shutFor, unrun } from './goal-waits.js';
@@ -122,14 +124,15 @@ export const startFiledReview = async (d: WorkDeps, row: TaskRow, start: () => u
   await endNothingToReview(d, row, target);
 };
 /** Nothing to review ends the row, marked so the loop does not read it as a failed review (`refusedReview`), and the
- *  reviewed task ends as the live road ends it (`review.ts judged`): with a reason only where git gives one. That word
- *  comes first, in the same turn: the row's end can settle its goal, whose take reads it. */
+ *  reviewed task ends as the live road ends it (`review.ts judged`): with a reason only where git gives one, a hold in its
+ *  words, never asked again from here. That word comes first: the row's end can settle its goal, whose take reads it. */
 const endNothingToReview = async (d: WorkDeps, row: TaskRow, target: TaskRow): Promise<void> => {
   const why = await unreadOn(d, target);
   const written = d.store.updateTask(row.id, { lastAction: NO_CHANGES });
   if (!written.ok) { failedAnswer(d, row.id, written.error.message); return; }
   const state = taskIn(d.store, row.id)?.state;
-  if (why !== null && ANSWER_ENDS.some((s) => s === state)) endUnreviewed(d.bus, target, why);
+  if (typeof why === 'string' && ANSWER_ENDS.some((s) => s === state)) endUnreviewed(d.bus, target, why);
+  if (why !== null && typeof why === 'object') { const detail = reviewMissing({ taskId: target.id, reviewTaskId: row.id, why: why.held }); d.store.updateTask(target.id, { lastAction: detail }); d.bus.emit({ type: 'task.alert', taskId: target.id, kind: 'declared', detail }); }
   failedAnswer(d, row.id, NO_CHANGES, { noChanges: true });
 };
 
@@ -185,15 +188,20 @@ export const notReviewed = (brief: string): string =>
 /** **What a branch no review found a change on holds over the branch it lands on**, read where the verifier reads it
  *  (`diff-base.ts`). A review reads from the row's own base, so the rest of a task handed on near its cap that added
  *  nothing, or a room carrying on another's branch, reads empty over work that still lands: null, and nothing is said of
- *  it. Null too where git cannot tell. */
-export const unreadOn = async (d: Pick<WorkDeps, 'repo'>, row: TaskRow): Promise<keyof typeof NOTHING_TO_READ | null> => {
+ *  it. Null too where git cannot tell. A repair's read is its resolutions alone (`emptyOn`). */
+export const unreadOn = async (d: Pick<WorkDeps, 'repo'>, row: TaskRow): Promise<Unread | { readonly held: string } | null> => {
   const [head, base] = [row.branch ?? '', row.base ?? ''];
   const fork = await diffBase({ cwd: d.repo, head, landsOn: row.landsOn ?? '', rowBase: base, leaseBase: base });
   const trees = fork.ok ? await git(d.repo, ['rev-parse', `${fork.value}^{tree}`, `${head}^{tree}`]) : fork;
   if (!fork.ok || !trees.ok) return null;
   const [was, now] = trees.value.trim().split('\n');
-  if (was === now) return 'unchanged';
-  const changed = await changedIn(git, d.repo, `${fork.value}..${head}`);
+  return was === now ? 'unchanged' : emptyOn(d, row, `${fork.value}..${head}`);
+};
+/** Why a read showed none: files no review reads alone, or for a repair what its merges met (`merge-preview.ts resolvedOn`). */
+const emptyOn = async (d: Pick<WorkDeps, 'repo'>, row: TaskRow, range: string): Promise<Unread | { readonly held: string } | null> => {
+  const met = readsResolution(row) ? await resolvedOn(d.repo, `${row.base ?? ''}..${row.branch ?? ''}`) : 'unmerged';
+  if (met !== 'unmerged') return met === null || typeof met === 'string' ? met : { held: `not reviewed: its merge committed the conflict in ${met.kept.join(', ')} as git wrote it, so there is no resolution to read` };
+  const changed = await changedIn(git, d.repo, range);
   return changed.ok && changed.value.length === 0 ? 'quiet' : null;
 };
 

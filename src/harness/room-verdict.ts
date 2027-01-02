@@ -31,7 +31,7 @@ const unread = (why: Unread | Unknown, brief: string): string => {
   if (why === 'waived') return `${notReviewed(brief)} — /review <task> again buys one`;
   return why === 'off' ? 'the review dial is off — /review on turns it on' : NOTHING_TO_READ[why];
 };
-/** Whether a review was wanted and did not come whole, by why none came: the rest are decisions that none was needed. */ const WANTED: Readonly<Record<Unread, boolean>> = { waived: false, off: false, unchanged: false, quiet: false, kind: false, unread: true };
+/** Whether a review was wanted and did not come whole, by why none came: the rest are decisions that none was needed. */ const WANTED: Readonly<Record<Unread, boolean>> = { waived: false, off: false, unchanged: false, quiet: false, clean: false, kind: false, unread: true };
 const RETURN = '^A a';
 export type VerdictDeps = {
   readonly d: DoneDeps;

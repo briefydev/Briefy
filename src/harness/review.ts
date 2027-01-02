@@ -333,7 +333,7 @@ export const createReview = (o: ReviewOptions): Review => {
   /** The task a finished fix answers to, where its round's end is this loop's (`fix-line.ts owedBy`), and none is being
    *  made now. */
   const fixedBy = (fix: TaskRow): TaskRow | null => (reviewing(fix.id) ? null : owedBy(o.store, fix));
-  const wanted = (row: TaskRow): boolean => mode === 'on' && reviewable(o.store, row);
+  const wanted = (row: TaskRow): boolean => mode === 'on' && reviewable(row);
 
   /** **An ending that produces no review is still an ending**: a change waived or `/review off` closes the loop too
    *  (`disposition.ts nobodyRead`), and only this loop knows which a task had. Nothing on a branch closes nothing. */
@@ -365,7 +365,7 @@ export const createReview = (o: ReviewOptions): Review => {
     const changed = await reviewWork(o, row);
     if (!changed.ok) { sayNoReview(row.id, '', `cannot read the diff: ${changed.error}`); return; }
     // Nothing in its own range: git says why nothing is read, or git failed, which is no review, never silence.
-    if (!changed.value) { const why = await unreadOn(o, row); if (why === null) sayNoReview(row.id, '', UNREAD_BRANCH); else unreviewed(row, why); return; }
+    if (!changed.value) { const why = await unreadOn(o, row); if (typeof why === 'string') unreviewed(row, why); else sayNoReview(row.id, '', why?.held ?? UNREAD_BRANCH); return; }
     // Failed verdicts clear upTo: the record owes a read unless a replacement review is already running.
     // A leg that left the reviewed commit as it was — a worker's "no code change" — is never read again: there is nothing
     // to show, and its row says what still stands (`standsUnchanged`).

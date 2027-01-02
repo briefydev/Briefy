@@ -12,7 +12,7 @@ import { NO_RULES, commitAll, gitSync, tempDir, tempRepo } from '../workers/fixt
 import { createWorktree, type Worktree } from '../workers/worktree.js';
 import { bootHarness, filedTask, freshStore, goalRunnerOn, keepingIn, markRemoved, recordedHarness, recording, type GoalSession } from './fixture.js';
 import { isLanded, openGoal } from './integrate.js';
-import { isFrom, type Origin } from '../memory/work-origin.js';
+import { isFrom, readsResolution, type Origin } from '../memory/work-origin.js';
 import { createLanding } from './landing.js';
 import { pausedOutcome } from './legs.js';
 import { worded } from './merge-way.js';
@@ -298,12 +298,12 @@ describe('a goal’s conflicts on the same files', () => {
     await landing.land('g1', goal);
     const said = seen.flatMap((e) => (e.type === 'goal.landed' ? [`${e.taskId} ${e.outcome}: ${e.detail.split(' — ')[1] ?? ''}${e.fixTaskId === '' ? '' : ` fix ${e.fixTaskId}`}`] : []));
     expect(fixes).toHaveLength(1);
-    // What the review loop knows a repair by is this record, never the words: the same brief unrecorded is read.
+    // What the review loop knows a repair by is its origin, never the words: both are read, the repair its resolutions alone.
     for (const e of seen) store.appendEvent(e);
     const repair = { goalId: 'g1', dependsOn: '["2"]', branch: 'fix/soak' };
     const typed = filedTask({ store }, taskRows(store).find((r) => r.id === fixes[0])?.brief ?? '', repair);
     expect(store.updateTask(fixes[0] ?? '', { branch: repair.branch }).ok).toBe(true);
-    expect(taskRows(store).filter((r) => r.branch === repair.branch).map((r) => [r.id, reviewable(store, r)])).toEqual([[fixes[0], false], [typed, true]]);
+    expect(taskRows(store).filter((r) => r.branch === repair.branch).map((r) => [r.id, reviewable(r), readsResolution(r)])).toEqual([[fixes[0], true, true], [typed, true, false]]);
     expect(said).toEqual(['1 landed: ', `2 conflict:  fix ${fixes[0] ?? ''}`, `3 conflict: waits for fix #${fixes[0] ?? ''} on the same files, then lands on the tip it leaves`]);
   });
 

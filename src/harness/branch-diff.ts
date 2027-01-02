@@ -17,7 +17,7 @@ import { advanceBranch, awayOf } from '../workers/head.js';
 import { uncommittedWork } from '../workers/worktree.js';
 import { baseOf, DIFF_MAX_CHARS, git, inCheckout, label, rangeOf, STAT_LINES, uncommittedIn, withBranch, withWork, type Branched } from './results.js';
 import { liveTree } from './work-now.js';
-import { isFrom } from '../memory/work-origin.js';
+import { readsResolution } from '../memory/work-origin.js';
 
 /** A task's change as text, and how much of it the text holds: every file git changed, and how many of them the
  *  text carries whole. The one-call review hands a change it cannot hold to a reviewer that reads files itself. */
@@ -49,7 +49,7 @@ export type Read = 'shown' | 'branch' | 'review';
 /** A review with no patch still says what was read. */
 const emptyReview = (row: Branched, read: Read, files: readonly Changed[]): string => {
   if (read !== 'review' || files.length > 0) return '';
-  return isFrom(row, 'land') ? '(no conflict resolution changes)' : '(no changes to review)';
+  return readsResolution(row) ? '(no conflict resolution changes)' : '(no changes to review)';
 };
 
 /** Every file a merge-main task's resolutions changed, read off its remerge log. */
@@ -83,14 +83,14 @@ type Over = Ranged & Pin & { readonly command: readonly string[] };
 const askedRange = async (repo: string, row: Branched, ask: Ask): Promise<Ranged> => {
   if (ask.at !== undefined) return { range: `${ask.at.base}..${ask.at.head}`, live: false };
   if (ask.since !== undefined) return { range: `${ask.since}..${row.branch}`, live: false };
-  if (ask.read === 'review' && isFrom(row, 'land')) return { range: `${row.base ?? ''}..${row.branch}`, live: false };
+  if (ask.read === 'review' && readsResolution(row)) return { range: `${row.base ?? ''}..${row.branch}`, live: false };
   return ask.read === 'shown' ? shownRange(repo, row) : { range: await rangeOf(repo, row), live: false };
 };
 
 /** What a read is over: its range, pinned when asked, the git command that reads it, and whether it is a merge-main
  *  task's resolutions. */
 const overOf = async (repo: string, row: Branched, ask: Ask): Promise<Result<Over & { readonly resolution: boolean }, string>> => {
-  const resolution = ask.read === 'review' && isFrom(row, 'land');
+  const resolution = ask.read === 'review' && readsResolution(row);
   const log = resolution || ask.since !== undefined;
   const recorded = row.base ?? '';
   if (resolution && (recorded === '' || recorded.startsWith('-'))) return err(`${label(row)} has no usable base for its conflict resolution review`);

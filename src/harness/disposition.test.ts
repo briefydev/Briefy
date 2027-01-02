@@ -1305,6 +1305,7 @@ describe('where the work stands when nothing more will happen to it', () => {
   // leave the work unmerged. On full-auto, with nothing red and no must-fix, each merges with why as a note.
   it.each([
     { why: 'quiet', note: 'nothing read this: its branch changes no file a review reads' },
+    { why: 'clean', note: 'nothing read this: its merge met no conflict, so there was nothing to resolve' },
     { why: 'waived', note: 'not reviewed: the judge saw the task line and the report, not the diff, and asked for no review' },
     { why: 'unread', note: 'not reviewed: its review gave no verdict, and none when asked again' },
   ] as const)('takes a finished task nobody read on full-auto, with why as a note on its merge ($why)', async ({ why, note }) => {
@@ -1320,7 +1321,7 @@ describe('where the work stands when nothing more will happen to it', () => {
     expect([s.merged, s.said()[0]?.detail.startsWith('handed back')]).toEqual([[], true]);
   });
 
-  it.each(['waived', 'off', 'unchanged', 'quiet'] as const)('hands back no task of a goal, whose landing is the goal’s (%s)', async (why) => {
+  it.each(['waived', 'off', 'unchanged', 'quiet', 'clean'] as const)('hands back no task of a goal, whose landing is the goal’s (%s)', async (why) => {
     const s = await reviewedOn('full-auto');
     s.h.store.updateTask(s.of, { goalId: 'g1' });
     s.h.bus.emit({ type: 'task.unreviewed', taskId: s.of, why });

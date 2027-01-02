@@ -6,6 +6,7 @@ import { oneAtATime } from '../core/serialize.js';
 import type { Result } from '../core/result.js';
 import { seenText } from '../core/seen-text.js';
 import { daemonGit } from './daemon-git.js';
+import { isQuiet } from '../core/changes.js';
 
 export type Preview = { readonly kind: 'conflicts'; readonly files: readonly string[]; /** The landing's tip it was read on. */ readonly onto: string } | { readonly kind: 'clean' | 'unknown' };
 export type PreviewGit = (repo: string, args: readonly string[], io: { readonly raw: true; readonly timeout?: number }) => Promise<Result<string, Error>>;
@@ -29,6 +30,22 @@ const treeOf = async (git: PreviewGit, at: { readonly repo: string; readonly lim
   // `-z`: the tree, then each path, NUL-ended — a name with a space, a quote or a line's end comes whole.
   const files = [...new Set((typeof stdout === 'string' ? stdout : '').split('\0').slice(1).filter((f) => f !== ''))];
   return code === 1 && files.length > 0 ? { kind: 'conflicts', files, onto } : UNKNOWN;
+};
+
+/** A merge on a line of commits, and its two parents. */
+const MERGE = 3;
+/** **What the merges on `range`'s first-parent line met**, as git says each would have met it: no conflict (`clean`),
+ *  one only in files no diff reads (`quiet`), the paths of one in files it does (`kept`), or no merge on the line
+ *  (`unmerged`). Null where git cannot say, or a merge has more than two parents. */
+export const resolvedOn = async (repo: string, range: string, git: PreviewGit = daemonGit): Promise<'clean' | 'quiet' | 'unmerged' | { readonly kept: readonly string[] } | null> => {
+  const line = await git(repo, ['rev-list', '--first-parent', '--merges', '--parents', range], { raw: true });
+  const merges = line.ok ? line.value.trim().split('\n').filter((l) => l !== '').map((l) => l.split(' ')) : [];
+  if (!line.ok || merges.some((m) => m.length !== MERGE)) return null;
+  if (merges.length === 0) return 'unmerged';
+  const met = await Promise.all(merges.map(([, onto = '', from = '']) => treeOf(git, { repo }, onto, from)));
+  const files = met.flatMap((m) => (m.kind === 'conflicts' ? m.files : [])), kept = files.filter((f) => !isQuiet(f));
+  if (met.some((m) => m.kind === 'unknown')) return null;
+  return kept.length > 0 ? { kept } : files.length > 0 ? 'quiet' : 'clean';
 };
 
 /** **Every path `branch` conflicts in against `onto`**, as git names them: the refusal of a merge names them all, and a

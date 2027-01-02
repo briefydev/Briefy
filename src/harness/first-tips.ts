@@ -9,8 +9,8 @@ import { checksLine } from './merge-after.js';
 type Tip = { readonly name: string; readonly when: (e: Stamped, d: Pick<TipsDeps, 'own'>) => boolean; readonly text: (e: Stamped) => string; /** Said once its task's next step shows the verdict stood. */ readonly settles?: true; /** The task the tip is about, which its line goes with (`news-said.ts`). */ readonly task?: (e: Stamped) => string };
 
 /** The endings a review leaves a task's own merge offer at (`ui/offer.ts`): a verdict that blocks nothing and files no
- *  fix, or no review to come — waived, off, only files no review reads. */
-const UNREAD_OFFERED: ReadonlySet<string> = new Set(['waived', 'off', 'quiet']);
+ *  fix, or no review to come — waived, off, only files no review reads, a repair that resolved nothing. */
+const UNREAD_OFFERED: ReadonlySet<string> = new Set(['waived', 'off', 'quiet', 'clean']);
 const offered = (e: Stamped): string | null => {
   if (e.type === 'task.reviewed') return e.blocking === 0 && e.fixTaskId === '' ? e.taskId : null;
   return e.type === 'task.unreviewed' && UNREAD_OFFERED.has(e.why) ? e.taskId : null;

@@ -3,7 +3,7 @@
 import type { EventBus } from '../core/events.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import { err, type Result } from '../core/result.js';
-import type { Store, TaskRow } from '../memory/store.js';
+import type { TaskRow } from '../memory/store.js';
 import type { Worktree } from '../workers/worktree.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { fixBrief, isLanded, landBranch } from './integrate.js';
@@ -28,15 +28,6 @@ const askedOf = (row: TaskRow): string => {
   const { task, constraints } = parseBriefLine(row.brief);
   return constraints.length === 0 ? task : `${task} (${constraints.join(' · ')})`;
 };
-
-/** **Whether a task is the repair its goal filed for a conflict**: the landing's own record says so (`fixed`, below), kept
- *  under the work it lands, which the repair waits on. Never its words: a request that quotes them (#3545, #4102) is
- *  ordinary work, and so is one no record names. */
-export const recordedRepair = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id' | 'goalId' | 'dependsOn'>): boolean =>
-  row.goalId !== null && idsOf(row.dependsOn).some((work) => {
-    const said = store.events(work, Number.MAX_SAFE_INTEGER, ['goal.landed']);
-    return said.ok && said.value.some((e) => e.type === 'goal.landed' && e.goalId === row.goalId && e.fixTaskId === row.id);
-  });
 
 export type LandingOptions = {
   readonly bus: EventBus;

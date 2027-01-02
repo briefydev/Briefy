@@ -10,14 +10,13 @@ import type { StartTask } from '../tools/types.js';
 import { identityOf, sameModel, splitIdentity } from '../workers/adapter.js';
 import { REVIEW_HEAD, reviewedSpec, splitSpec } from './spec.js';
 import { settledScope } from './answers.js';
-import { recordedRepair } from './landing.js';
 import { shutFor } from './goal-waits.js';
 import { announceFiled, nameFiled } from './review-name.js';
 import { isShortReview, LEFT_BEHIND, pendingJob, SHORT_REVIEW, type JobInput, type ShortJobRequest } from '../memory/short-jobs.js';
 import { quickReview, requestIn, reviewRequest, runReturned, untaken } from './job-request.js';
 import { awaitReviewer, originalReviewer, reviewerRefusal } from './reviewer-answer.js';
 import { ASIDE, spentOnTask } from './spend.js';
-import { isFrom } from '../memory/work-origin.js';
+import { readsResolution } from '../memory/work-origin.js';
 import { writtenBy } from '../memory/origin-text.js';
 import { newestVerdict, onBaseOf } from './nothing-ran.js';
 import { testsSaid } from './test-files.js';
@@ -54,7 +53,7 @@ export const verifiedRed = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id
 };
 
 const reviewRange = (row: Pick<TaskRow, 'origin' | 'base'>, at: ReviewAt): string => {
-  const resolution = isFrom(row, 'land');
+  const resolution = readsResolution(row);
   const command = resolution || at.previous !== undefined ? 'git log --first-parent --remerge-diff --sparse --format= -p' : 'git diff';
   // A merge fix's resolutions are read from its row's base (`branch-diff.ts askedRange`); other work from where its size was read.
   const base = at.previous?.tip ?? (resolution ? row.base : at.start ?? row.base);
@@ -76,7 +75,7 @@ const verifierSaw = (at: ReviewAt): readonly string[] => [...(at.suite === undef
 export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base' | 'origin'>, diff: 'git' | 'attached' = 'git', at: ReviewAt = {}): string => {
   const { line, spec } = splitSpec(row.brief);
   const asked = parseBriefLine(line);
-  const resolution = isFrom(row, 'land');
+  const resolution = readsResolution(row);
   return [
     `Review the change task #${row.id} made on this branch: ${asked.task}`,
     ...settledScope(row.id, at.owner),
@@ -207,10 +206,10 @@ export const refusedReview = (store: Store, event: Stamped): { readonly of: stri
   return { of: row.reviewOf, id: row.id, why };
 };
 
-/** **The work a review reads** (`review.ts`): an implement task with a branch, asked for by the developer — never a
- *  review, never a fix a review asked for or a merge resolved between reviewed work (`recordedRepair`). A goal's take asks
- *  a verdict of these alone (`dispose-goal.ts`); the rest are vouched for by the goal's own checks. */
-export const reviewable = (store: Pick<Store, 'events'>, row: TaskRow): boolean => row.reviewOf === null && asMode(row.mode) === 'implement' && row.branch !== null && !recordedRepair(store, row);
+/** **The work a review reads** (`review.ts`): an implement task with a branch, never a review or a fix a review asked
+ *  for. A repair of a conflict is read too, its resolutions alone (`readsResolution`). A goal's take asks a verdict of
+ *  these alone (`dispose-goal.ts`). */
+export const reviewable = (row: TaskRow): boolean => row.reviewOf === null && asMode(row.mode) === 'implement' && row.branch !== null;
 
 /** **A short job never outlives the daemon that asked it**: one a worker had is ended, never resumed, and its review, plan
  *  or judgement is asked again at boot. A saved job no worker took (`untaken`) keeps its row and queue place, and the caller
