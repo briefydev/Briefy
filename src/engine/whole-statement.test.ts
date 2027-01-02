@@ -17,8 +17,7 @@ const TAIL = [
   at({ type: 'turn.delta', turnId: 'n1', text: '#1 trimmed the spaces in slugs and is ready to merge.' }, 5),
   at({ type: 'turn.done', turnId: 'n1', usage: USAGE, ttftMs: 1, totalMs: 1 }, 6),
 ];
-// As long as it is so that the card stays taller than the short dock.
-const SAID = 'it conflicts with main in src/slug.ts and src/url.ts · /merge files a task that brings main into it and keeps both sides · checks → test, lint';
+const SAID = 'it conflicts with main in src/slug.ts and src/url.ts · /merge files a task that brings main into it and keeps both sides';
 const answer = (method: string): unknown => method === 'task.hunks'
   ? { checkout: '/w', files: [{ file: 'src/slug.ts', added: 30, removed: 2 }, { file: 'src/url.ts', added: 8, removed: 0 }, { file: 'test/slug.test.ts', added: 2, removed: 0 }], hunks: [{ index: 0, file: 'src/slug.ts', added: 1, removed: 1, at: 1, lines: ['-old', '+new'] }], findings: [], reviewer: '' }
   : method === 'task.conflicts' ? { said: SAID } : null;
@@ -68,8 +67,8 @@ const backAgainOn = async (m: Mounted, key: string): Promise<void> => {
 };
 
 describe('a decision in a short dock', () => {
-  it('keeps the question, each warning and every option at 60x20', async () => {
-    await onMerge(60, 20, (m) => {
+  it('keeps the question, each warning and every option at 60x19', async () => {
+    await onMerge(60, 19, (m) => {
       expect(allDrawn(m, ['Merge #1?', 'it conflicts with main', 'changes behaviour nobody asked for', ...OPTIONS])).toEqual([]);
       // The daemon said what `/merge` would meet, so the client's own red, of commits that may no longer stand, is not.
       expect(drawn(m, 'checks ✕')).toBe(false);
@@ -86,7 +85,7 @@ describe('a decision in a short dock', () => {
   });
 
   it('opens with ctrl+o, says the question again over the options, and folds again', async () => {
-    await onMerge(60, 20, async (m) => {
+    await onMerge(60, 19, async (m) => {
       await press(m, CTRL_O);
       const frame = m.frame();
       const ask = frame.findLastIndex((r) => r.includes('Merge #1?'));
@@ -100,7 +99,7 @@ describe('a decision in a short dock', () => {
   it('folds again after a resize there and back', async () => {
     await onMerge(80, 24, async (m) => {
       const wide = m.frame();
-      m.term.resize({ cols: 60, rows: 20 });
+      m.term.resize({ cols: 60, rows: 19 });
       await press(m, '');
       expect(folds(m)).toBe(2);
       m.term.resize({ cols: 80, rows: 24 });
@@ -129,9 +128,9 @@ describe('an option key', () => {
   });
 
   it('acts at once while every option is on screen, scrolled back or not', async () => {
-    // At 100x32 the conversation is one row taller than the dock, so a page back is one row: the legend goes, the
+    // At 100x31 the conversation is one row taller than the dock, so a page back is one row: the legend goes, the
     // options stay.
-    await onMerge(100, 32, async (m) => {
+    await onMerge(100, 31, async (m) => {
       await press(m, PAGE_UP);
       expect(drawn(m, 'press a number to choose')).toBe(false);
       expect(drawn(m, NOT_NOW)).toBe(true);
