@@ -85,7 +85,7 @@ describe('a fast-forward cut half done in your checkout', () => {
   });
 
   it('proves a link by what git checks out, not by its bytes: a file holding the link’s text is not the link', async () => {
-    const { repo, f } = await landing();
+    const { repo, f } = await halfway();
     put(repo, 'l', 'f1');
     const out = await finishForward(repo, f);
     expect([out.kind, out.said.includes('l holds other text'), headSha(repo)]).toEqual(['left', true, f.from]);

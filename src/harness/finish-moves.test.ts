@@ -113,7 +113,9 @@ it('says a half-done fast-forward holding a file neither main’s nor the landin
   expect([board(r.store, r.id)?.state, at(r.repo, 'HEAD'), readFileSync(join(r.repo, 'OTHER.md'), 'utf8'), records(r).split('\n').length]).toEqual(['done', from, 'the worker wr', 3]);
   git(r.repo, ['--literal-pathspecs', 'stash', 'push', '-q', '--include-untracked', '--', 'OTHER.md']);
   expect(await merge(r)).toBe(FINISHED);
-  expect([board(r.store, r.id)?.state, landedOf(r), at(r.repo, 'HEAD'), records(r), git(r.repo, ['stash', 'list']).split('\n').length]).toEqual(['merged', sha, sha, '', 1]);
+  // One stash, holding the half-written text the user put aside.
+  const stashes = git(r.repo, ['stash', 'list', '--format=%H']).trim().split('\n');
+  expect([board(r.store, r.id)?.state, landedOf(r), at(r.repo, 'HEAD'), records(r), stashes.length, git(r.repo, ['show', 'stash@{0}^3:OTHER.md'])]).toEqual(['merged', sha, sha, '', 1, 'the worker wr']);
 });
 
 it('says once, and lets go, a cut landing of which nothing is proven in your checkout, leaving the file for /merge to ask about', async () => {
