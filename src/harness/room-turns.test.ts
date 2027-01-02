@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import * as roomFixture from '../workers/room-fixture.js';
 import { gitSync, headSha, screenText, until } from '../workers/fixture.js';
-import { ok } from '../core/result.js';
+import { ok, type Result } from '../core/result.js';
 import { reviewChanges } from './branch-diff.js';
 import { ownWorkIn } from '../memory/store-goals.js';
 import { asPersonFor } from '../memory/work-origin.js';
@@ -22,6 +22,8 @@ import { onHost } from '../workers/jail-fixture.js';
 const tipOf = (repo: string, name: string): string => {
   try { return gitSync(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]).trim(); } catch (e) { return `no tip: ${String(e)}`; }
 };
+/** A read of a change, as its files or the error's own words: an error shows itself as one, never as an empty list. */
+const filesOr = (read: Result<readonly { readonly file: string }[], string>): readonly string[] | string => (read.ok ? read.value.map((f) => f.file) : read.error);
 const descends = (repo: string, from: string, tip: string): boolean => {
   try { gitSync(repo, ['merge-base', '--is-ancestor', from, tip]); return true; } catch { return false; }
 };
@@ -210,7 +212,7 @@ describe('a room’s turns', () => {
     const other = /^agent #(\d+) runs/u.exec(again)?.[1] ?? '';
     // Read at once, while its CLI's first prompt may be naming the room; asserted last, after each step it rests on.
     const earlyName = h.row(other).branch ?? '', earlyRead = await reviewChanges(h.store, h.repo, other);
-    const early = { branch: earlyName, tip: tipOf(h.repo, earlyName), files: earlyRead.ok ? earlyRead.value.map((f) => f.file) : earlyRead.error };
+    const early = filesOr(earlyRead);
     expect(again).toBe(`agent #${other} runs #${id}'s turn 2 in ${CLI}, on its turns before it, which land with it — ^A a on its row takes you in · /turns ${id} 2 and /turns ${other} 1 compare the two`);
     // Turn 1 lands with it, so what it lands begins where the room it tries again began, and lands where that one does:
     // its review, /diff, its checks and its card's line count all read turn 1 as its change.
@@ -233,13 +235,15 @@ describe('a room’s turns', () => {
     // 4. Read where its review and its card read it, at its turn's end: turn 1 is its change. Its own b.txt is not committed,
     // and the read goes by the branch, so it is not in this list.
     const read = await reviewChanges(h.store, h.repo, other);
-    expect(read.ok && read.value.map((f) => f.file), 'step 4: its change at its turn’s end').toContain('a.txt');
+    expect(filesOr(read), 'step 4: its change at its turn’s end').toEqual(expect.arrayContaining(['a.txt']));
     expect(await until(() => existsSync(join(there, 'b.txt')), WAIT_MS)).toBe(true);
     expect(readFileSync(join(there, 'a.txt'), 'utf8')).toBe('one\n');
     expect(text(await c.turns(other, ''))).toMatch(/ 1 {2}write b\.txt two — \+1 −0 in 1 file/u);
     expect(text(await c.again('', id, ''))).toBe('refused: again in which CLI? /again <cli> [task] [n]');
     // 5. The read made as it opened, by the name its row had then.
-    expect({ ...early, a: Array.isArray(early.files) && early.files.includes('a.txt') }, 'step 5: the read as it opened').toEqual({ ...early, tip: from, a: true });
+    // Its first prompt may have renamed its branch meanwhile: the read went by the commit, and the name it read is not made again.
+    expect(early, 'step 5: the read as it opened').toEqual(expect.arrayContaining(['a.txt']));
+    expect([earlyName === h.row(other).branch || tipOf(h.repo, earlyName).startsWith('no tip')], 'step 5: no second branch').toEqual([true]);
     await h.close();
   });
 });
