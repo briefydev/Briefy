@@ -3,7 +3,7 @@
 // rewrite (§1.51).
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createBus } from '../core/events.js';
 import { mapErr, type Result } from '../core/result.js';
@@ -56,6 +56,21 @@ describe('a rebase landing replays in the task’s checkout', () => {
   // A repo that asks for `rebase` replays the branch in the task's own checkout — a tree the worker wrote. Under
   // Husky 9's `core.hooksPath=.husky/_` that folder is ignored, so a worker can fill it unseen, and the replay must not
   // run its pre-rebase, post-checkout and post-rewrite as the user, unjailed.
+  // A rebase left standing there, by a cut replay or by hand, is not one this landing began: it starts nothing over it,
+  // so its abort never throws away a resolution made there.
+  it('ends no rebase left standing in the task’s checkout: git’s refusal and that rebase said, and the rebase as it was', async () => {
+    const r = await readyTask({ before: landsByRebase() }), branch = board(r.store, r.id)?.branch ?? '';
+    writeFileSync(join(r.repo, 'WORK.md'), 'yours\n');
+    git(r.repo, ['add', 'WORK.md']);
+    git(r.repo, ['commit', '-q', '-m', 'yours']);
+    const head = git(r.repo, ['rev-parse', 'HEAD']).trim();
+    expect(() => git(r.path, ['rebase', head])).toThrow();
+    const standing = resolve(r.path, git(r.path, ['rev-parse', '--git-path', 'rebase-merge']).trim()), ran: string[] = [];
+    const out = await landWork({ repo: inRepo, checkout: async (cwd, args) => { ran.push(args.join(' ')); return checkoutGit(cwd, args); } }, r.repo, { branch, worktree: r.path, kind: 'task', label: '#1' }, { message: 'Add a file' });
+    expect(out.ok ? '' : out.error).toContain(` — a rebase is in progress in ${r.path}: \`git rebase --continue\` keeps what was resolved and goes on, and \`git rebase --abort\` throws that away and puts back what stood before it began; it stood before this step, so it was not aborted`);
+    expect([ran.includes('rebase --abort'), existsSync(standing), git(r.repo, ['rev-parse', 'HEAD']).trim()]).toEqual([false, true, head]);
+  });
+
   it('replays in the task’s checkout with none of that tree’s hooks run', async () => {
     const ran = join(tmpdir(), `rebase-hook-ran-${String(process.pid)}`);
     const r = await readyTask({ before: landsByRebase((repo) => git(repo, ['config', 'core.hooksPath', '.husky/_'])) });

@@ -172,13 +172,14 @@ const newestUndoable = async (room: Room, turns: readonly Turn[]): Promise<Turn 
 };
 
 /** The checkout moved from `now` to `to` — only the paths that differ between the two are written or removed, so
- *  Briefy's own files in it and a linked `node_modules` are never touched — and your staging then put back on HEAD. */
-const restore = async (room: Room, index: string, now: string, to: string): Promise<Result<number, string>> => {
+ *  Briefy's own files in it and a linked `node_modules` are never touched — and your staging then put back on HEAD:
+ *  what moved, in words, with the staging said where it could not be. */
+const restore = async (room: Room, index: string, now: string, to: string): Promise<Result<string, string>> => {
   const files = await git(room.repo, ['diff', '--name-only', '-z', now, to]);
   const moved = await inRoom(room.path, ['read-tree', '-m', '-u', now, to], index);
   if (!moved.ok) return moved;
-  await inRoom(room.path, ['reset', '-q']);
-  return ok(files.ok ? files.value.split(FIELD).filter((f) => f !== '').length : 0);
+  const unstaged = await inRoom(room.path, ['reset', '-q']);
+  return ok(`${filesBack(files.ok ? files.value.split(FIELD).filter((f) => f !== '').length : 0)}${unstaged.ok ? '' : ` · your staging could not be put back on HEAD (${unstaged.error}), so what was staged before the undo still is — \`git reset -q\` in ${room.path} puts it back`}`);
 };
 
 /** How many files an undo took back, in words. */
@@ -239,7 +240,7 @@ export const turnLedger = (opened: Room): TurnLedger => {
     const moved = await restore(room, index, now.value, target.before);
     if (!moved.ok) return err(`the checkout could not be put back: ${moved.error}`);
     for (const t of turns) if (t.n >= target.n && t.undone === null && (await keep(t.n, 'undone', now.value))) t.undone = now.value;
-    return ok(`back to before turn ${String(target.n)} · ${filesBack(moved.value)} · what was there is kept (${turnRef(room.branch, target.n, 'undone')}) · your CLI still remembers the turn`);
+    return ok(`back to before turn ${String(target.n)} · ${moved.value} · what was there is kept (${turnRef(room.branch, target.n, 'undone')}) · your CLI still remembers the turn`);
   };
 
   return {

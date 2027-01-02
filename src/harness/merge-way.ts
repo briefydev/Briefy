@@ -20,6 +20,7 @@ import type { Separate } from '../memory/task-filing.js';
 import { checkoutAt } from './throwaway.js';
 import { worktreesPruned } from '../workers/daemon-git.js';
 import { ownTemp } from '../workers/own-temp.js';
+import { ownStep } from '../workers/unfinished.js';
 
 /** Enough of a row to land it: which branch, the checkout to replay in where it still has one, and what to call it
  *  in a sentence the developer reads. */
@@ -298,11 +299,7 @@ const replayIn = async (git: Gits, repo: string, where: string, o: { readonly ro
   if (!onto.ok) return onto;
   // Briefy's block in a rules file the repo tracks is set aside for the replay and put back after it (`withRulesAside`,
   // row 53): git refused to replay onto a commit that changed that file.
-  const moved = await withRulesAside(where, async () => {
-    const r = await git.checkout(where, ['rebase', onto.value.trim(), o.row.branch]);
-    if (!r.ok) await git.checkout(where, ['rebase', '--abort']);
-    return r;
-  });
+  const moved = await withRulesAside(where, () => ownStep(where, { step: () => git.checkout(where, ['rebase', onto.value.trim(), o.row.branch]), undo: () => git.checkout(where, ['rebase', '--abort']), ends: ['rebase'] }));
   if (!moved.ok) return err(moved.error);
   // A replay has no commit of its own to put your declaration back into, so it is one more on the branch, made in
   // the task's checkout like the replay (no hook of that tree runs), before your branch moves up to it.

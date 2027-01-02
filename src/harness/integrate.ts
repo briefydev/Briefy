@@ -11,13 +11,12 @@ import { oneAtATime } from '../core/serialize.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { RULES_FILES, withRulesAside } from '../workers/rules-files.js';
 import { createWorktree, type Worktree } from '../workers/worktree.js';
+import { abortRecorded, heldSaid, recordedMerge } from '../workers/unfinished.js';
 import type { Report } from '../workers/report.js';
 import type { TaskRow } from '../memory/store.js';
 
 /** landed: the branch is in the goal branch · conflict: nothing was merged, these paths disagree. */
 export type Landing = { readonly kind: 'landed' } | { readonly kind: 'conflict'; readonly files: readonly string[] };
-
-const ERROR_TAIL = 2;
 
 /** The goal's own checkout, branched at the repo's HEAD when the plan is approved: every task starts from here, so
  *  a dependent inherits its predecessors' commits and not only their summary (§11m). Its branch is named after
@@ -69,16 +68,15 @@ const onGoalBranch = async (goal: Worktree): Promise<Result<string, string>> => 
 /** `git merge --no-ff` of one task branch into the goal branch. Idempotent (a branch already in is "landed"), and
  *  a failed merge is aborted. Recovery and landing share one lock with PR carries, including the branch check. */
 export const landBranch = (goal: Worktree, branch: string, message: string): Promise<Result<Landing, string>> => oneAtATime(goal.path, async () => {
-  // An interrupted landing left a merge in progress: undo that. A tree dirty for any other reason is someone's
-  // work, and git will refuse the merge — which is the honest outcome to report.
-  if (await dirty(goal)) await restore(goal);
-  if (await dirty(goal)) return err(`the goal checkout has uncommitted changes (${goal.path}); nothing was merged`);
+  // A landing a cut left standing is undone where Briefy's record names it; anything else is someone's work, said.
+  if (await dirty(goal)) await abortRecorded(goal.path, goal.branch);
+  if (await dirty(goal)) return err(await heldSaid(goal.path, `the goal checkout has uncommitted changes (${goal.path})`, '; nothing was merged'));
   // With no program the tree names (`daemonGit` carries `CLOSED`): this checkout is Briefy's, and what it holds is the
   // workers' code — a tracked `.husky/pre-merge-commit` a task edited must not run here as the user, unjailed. The
   // developer's own hooks run where their own branch takes the goal (`merge-card.ts clearHooks` asks first if it
   // changes them). Briefy's block in a rules file the repo tracks is set aside for the merge and put back after it,
   // aborted or not (`withRulesAside`), or git refuses to land any task that changed that file.
-  return withRulesAside(goal.path, async (): Promise<Result<Landing, string>> => {
+  return recordedMerge(goal.path, { branch, into: goal.branch }, () => withRulesAside(goal.path, async (): Promise<Result<Landing, string>> => {
     const attached = await onGoalBranch(goal);
     if (!attached.ok) return attached;
     if (await isLanded(goal, branch)) return ok({ kind: 'landed' });
@@ -87,8 +85,8 @@ export const landBranch = (goal: Worktree, branch: string, message: string): Pro
     const files = await unmerged(goal);
     await restore(goal);
     if (files.length > 0) return ok({ kind: 'conflict', files });
-    return err(merged.error.message.split('\n').slice(-ERROR_TAIL).join(' ').trim());
-  });
+    return err(merged.error.message.trim());
+  }));
 });
 
 /** A merge fix's first words, for its worker: what the row is, is its origin (`goals.ts`, `memory/work-origin.ts`). */

@@ -149,6 +149,36 @@ describe('integration by git', () => {
     for (const w of [goal, first, second]) await removeWorktree(w);
   });
 
+  // Briefy ends a merge in its goal's checkout only where its own record shows it began it: a merge begun or resolved
+  // there by hand matches a task's branch too, and aborting it would throw the resolution away.
+  it('aborts a landing a cut left standing only where its record names it, and says a merge of anyone else’s with git’s ways out', async () => {
+    const { repo, opened } = await openedOn('left standing');
+    if (!opened.ok) throw opened.error;
+    const goal = opened.value;
+    const mine = await taskBranch(repo, 'task-sm', 'a.txt', 'mine\n'), theirs = await taskBranch(repo, 'task-st', 'a.txt', 'theirs\n'), other = await taskBranch(repo, 'task-so', 'c.txt', 'other\n');
+    expect((await landBranch(goal, mine.branch, 'land mine')).ok).toBe(true);
+    expect(attempt(() => git(goal.path, ['merge', '--no-ff', '-m', 'by hand', theirs.branch])).ok).toBe(false);
+    const held = await landBranch(goal, other.branch, 'land other');
+    expect(held.ok ? held.value.kind : held.error).toBe(`the goal checkout has uncommitted changes (${goal.path}), and a merge is in progress in ${goal.path}: \`git merge --continue\` keeps what was resolved and goes on, and \`git merge --abort\` throws that away and puts back what stood before it began; nothing was merged`);
+    expect(merging(goal.path)).toBe(true);
+    // The same merge as a cut landing leaves it, Briefy's record beside it: the next landing aborts it, then lands.
+    git(goal.path, ['update-ref', `refs/briefy/merging/${goal.branch}`, git(goal.path, ['rev-parse', theirs.branch]).trim()]);
+    const landed = await landBranch(goal, other.branch, 'land other');
+    expect([landed.ok && landed.value.kind, merging(goal.path), git(goal.path, ['for-each-ref', 'refs/briefy/merging/']).trim()]).toEqual(['landed', false, '']);
+    for (const w of [goal, mine, theirs, other]) await removeWorktree(w);
+  });
+
+  it('says git’s whole refusal where a lock holds the goal’s index, its path in it, and takes no lock away', async () => {
+    const { repo, opened } = await openedOn('held index');
+    if (!opened.ok) throw opened.error;
+    const goal = opened.value, first = await taskBranch(repo, 'task-lk', 'b.txt', 'first\n');
+    const lock = git(goal.path, ['rev-parse', '--git-path', 'index.lock']).trim();
+    writeFileSync(lock, '');
+    const held = await landBranch(goal, first.branch, 'land under a lock');
+    expect([held.ok ? held.value.kind : held.error.includes(`Unable to create '${lock}': File exists.`), existsSync(lock)]).toEqual([true, true]);
+    for (const w of [goal, first]) await removeWorktree(w);
+  });
+
   it('moves the goal branch when landing from a detached checkout and keeps it attached through PR fixes', async () => {
     const repo = await tempRepo();
     const opened = await openGoal(repo, `detached ${tag('g')}`, NO_RULES);

@@ -1,7 +1,7 @@
 // Files a line names from outside a project, copied into it: each to its Files folder, whatever it holds, a copy and
 // never a move or a write over a file, the same bytes never twice, the free space said before a copy
 // from another disk, and every word after naming the copies by their place in the project.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +14,8 @@ import { droppedIn } from './dropped.js';
 import { copiedInto, COPY_STOPPED, emptied } from './copied-in.js';
 import { freeName, inProject, placedIn, roomFor, secretLine, takenInto } from './project-files.js';
 import { tempDir, tempRepo } from '../workers/fixture.js';
+import * as worktree from '../workers/worktree.js';
+import { gitSaid } from '../core/sentences.js';
 
 /** A pid no process has: what a temporary of a daemon that is gone is named for. */
 const GONE = 99_999_999;
@@ -311,6 +313,15 @@ describe('dropped files', () => {
     expect([git(w.repo, 'status', '--porcelain'), readdirSync(join(w.repo, 'Files'))]).toEqual(['', []]);
     allow();
     expect(await again()).toEqual(ok(['cut @Files/a.mov']));
+  });
+
+  it('says the copies your staging still holds where taking them back out failed too, never only that nothing was copied', async () => {
+    const w = await world();
+    const LOCKED = 'fatal: Unable to create index.lock: File exists.', real = worktree.gitIn;
+    const held = vi.spyOn(worktree, 'gitIn').mockImplementation((at, args, o) => (args[0] === '--literal-pathspecs' && args[1] === 'reset' ? Promise.resolve(err(new Error(LOCKED))) : real(at, args, o)));
+    const { refused } = await (async () => { try { return await refusedThenAllowed(w); } finally { held.mockRestore(); } })();
+    expect(refused.ok ? '' : refused.error).toContain(`; nothing was copied, but your staging still holds 1 path (\`git diff --cached --name-only\` lists them): taking them back out failed (${gitSaid(LOCKED)}), and \`git reset -q --\` with those paths takes them out`);
+    expect(git(w.repo, 'diff', '--cached', '--name-only')).toBe('Files/a.mov');
   });
 
   // Two delegate calls of one reply, each with a drop: one copy-in at a time, and every filing answered.

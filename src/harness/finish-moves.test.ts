@@ -1,6 +1,6 @@
 // A landing or an undo cut between git and its rows is finished at the next start from git's own record, once; anything
 // else is let go unchanged. And a merge asked while its repo stops is refused before the branch moves.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { orError } from '../core/result.js';
@@ -123,6 +123,23 @@ it('lets go a cut undo whose one revert the user took back to keep the merge', a
   expect(await finish(r)).toHaveLength(1);
   git(r.repo, ['revert', '--no-edit', 'HEAD']);
   await letGo(r, "no revert of task #1's merge stands on main; nothing was changed, and task #1 is still merged");
+});
+
+// "Nothing was changed" only where the checkout reads so, and a revert left standing is said with git's ways to end it.
+it('says a revert a cut left standing, with what each way out does, and keeps the move for the next start', async () => {
+  const r = await landedInTwo();
+  writeFileSync(join(r.repo, 'WORK.md'), 'yours since\n');
+  git(r.repo, ['commit', '-q', '-am', 'yours since']);
+  expect(() => git(r.repo, ['revert', '--no-edit', ...r.changed])).toThrow();
+  const conflict = readFileSync(join(r.repo, 'WORK.md'), 'utf8');
+  expect(await finish(r)).toEqual(['the undo of task #1 was cut by the last stop with 1 of 2 revert commits on main, and in your checkout a revert is in progress: `git revert --continue` keeps what was resolved and goes on, and `git revert --abort` throws that away and puts back what stood before it began; task #1 is still merged, and the next start reads this again']);
+  expect([board(r.store, r.id)?.state, left(r), readFileSync(join(r.repo, 'WORK.md'), 'utf8')]).toEqual(['merged', `refs/briefy/moving/task/${r.id}/undo/main`, conflict]);
+});
+
+it('says an undo cut before any revert stood over a checkout that changed, never that nothing was changed', async () => {
+  const r = await landedInTwo();
+  writeFileSync(join(r.repo, 'MORE.md'), 'half written\n');
+  await letGo(r, 'the undo of task #1 was cut by the last stop before any revert commit stood, and your checkout has uncommitted changes, which may be what it wrote — `git status` shows them; task #1 is still merged');
 });
 
 it('takes no reverts with another commit between them as the undo', async () => {
