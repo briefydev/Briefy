@@ -995,6 +995,14 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     expect(saidTimedOut({ name: 'x', ok: false, evidence: 'FAIL' }).evidence).toBe('FAIL');
   });
 
+  // A key of a run cut short would match another run cut at the same place whatever followed.
+  it('keys a red run captured whole, and no run cut short', async () => {
+    const red = (said: string): Promise<Check> => command('.', 'test', { file: '/bin/sh', args: ['-c', `${said}; exit 1`] });
+    const [one, again, other] = await Promise.all([red('echo 1 failed in 0.4s'), red('echo 1 failed in 2.9s'), red('echo 2 failed in 0.4s')]);
+    expect([one.digest === again.digest, one.digest === other.digest, one.digest?.length]).toEqual([true, false, 64]);
+    expect((await command('.', 'slow', { file: '/bin/sh', args: ['-c', 'echo 1 failed; sleep 5'] }, { ms: 100 })).digest).toBeUndefined();
+  });
+
   it('keeps every failed case by name, though its evidence is the tail alone', async () => {
     const said = String.raw`printf 'test at sum.test.mjs:1:65
 ✖ sum (1.4ms)
