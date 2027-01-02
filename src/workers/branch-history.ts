@@ -21,6 +21,9 @@ export const tipOf = async (repo: string, ref: string, base?: string | null): Pr
 /** git's own words in a revert's message, naming the commit it took back. */
 const REVERTS = /This reverts commit ([0-9a-f]{40})/gu;
 const lines = (r: Result<string, Error>): readonly string[] => (r.ok ? r.value.split('\n').filter((l) => l !== '') : []);
+/** The commit `ref` names, or '' where it names none: what a comparison by sha needs where it was handed a name. */
+const commitOf = async (repo: string, ref: string): Promise<string> =>
+  ref === '' ? '' : (lines(await daemonGit(repo, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`]))[0] ?? '');
 const isIn = async (repo: string, commit: string, ref: string): Promise<boolean> => (await daemonGit(repo, ['merge-base', '--is-ancestor', commit, ref])).ok;
 
 /** The merges on `onto` that took `tip` in. */
@@ -99,7 +102,9 @@ const ownPaths = async (repo: string, base: string, tip: string): Promise<readon
  *  said in words true of every way content alone gets there; null where neither is known. */
 export const BY_CONTENT = 'squashed or put back by hand';
 export type Landed = 'merged' | typeof BY_CONTENT;
-export const landedIn = async (repo: string, range: { readonly base: string; readonly tip: string }, onto: string): Promise<Landed | null> => {
+export const landedIn = async (repo: string, at: { readonly base: string; readonly tip: string }, onto: string): Promise<Landed | null> => {
+  // `tookIn` finds the tip among the parents git lists by sha, so a branch's name is read as its commit first.
+  const range = { base: at.base, tip: await commitOf(repo, at.tip) };
   if (await inHistory(repo, range, onto)) return 'merged';
   return (await contentIn(repo, range, onto)) ? BY_CONTENT : null;
 };
@@ -110,10 +115,12 @@ export const landedIn = async (repo: string, range: { readonly base: string; rea
  *  fetches from another place than it pushes to, its `base` was never fetched, or git failed. */
 export const nothingNew = async (repo: string, at: { readonly base: string; readonly fork: string; readonly tip: string }): Promise<'merged' | 'none' | null> => {
   const [fetches, pushes] = await Promise.all([daemonGit(repo, ['remote', 'get-url', 'origin']), daemonGit(repo, ['remote', 'get-url', '--push', 'origin'])]);
-  if (!fetches.ok || !pushes.ok || fetches.value.trim() !== pushes.value.trim()) return null;
-  const onto = `refs/remotes/origin/${at.base}`, beyond = await daemonGit(repo, ['rev-list', '--count', `${onto}..${at.tip}`, '--']);
+  // The branch read as one commit, so the count and the look at what holds it read the same work.
+  const tip = await commitOf(repo, at.tip);
+  if (tip === '' || !fetches.ok || !pushes.ok || fetches.value.trim() !== pushes.value.trim()) return null;
+  const onto = `refs/remotes/origin/${at.base}`, beyond = await daemonGit(repo, ['rev-list', '--count', `${onto}..${tip}`, '--']);
   if (!beyond.ok || beyond.value.trim() !== '0') return null;
-  return at.fork !== '' && (await landedIn(repo, { base: at.fork, tip: at.tip }, onto)) === 'merged' ? 'merged' : 'none';
+  return at.fork !== '' && (await landedIn(repo, { base: at.fork, tip }, onto)) === 'merged' ? 'merged' : 'none';
 };
 
 /** A `/pr` refused before anything is pushed (`nothingNew`): what was compared, what is the case, and how
