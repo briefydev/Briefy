@@ -282,7 +282,7 @@ describe('worker retirement races', () => {
     try {
       nativeAtClose(h, 'running');
       expect(h.seen).toEqual([]);
-      expect(h.runner.kill('7').ok).toBe(true);
+      expect(h.runner.kill('7', 'user').ok).toBe(true);
       await heldAfterClose(h, { paused: 0, failed: 1 });
       expect(taskIn(h.booted.store, '7')).toMatchObject({ state: 'failed', stopReason: 'stopped from the board' });
       expect(valueOf(h.booted.store.events('7', 10, ['task.failed']))).toEqual([expect.objectContaining({ message: 'stopped by you: stopped from the board' })]);
@@ -346,7 +346,7 @@ describe('worker retirement races', () => {
       expect(taskIn(h.booted.store, '7')?.state).toBe('paused');
       expect(h.seen).toEqual(['task.paused']);
       if (when === 'after') { h.release(); await h.running; }
-      expect(h.runner.kill('7').ok).toBe(true);
+      expect(h.runner.kill('7', 'user').ok).toBe(true);
       await heldAfterClose(h, { paused: 1, failed: 1 });
       expect(taskIn(h.booted.store, '7')?.state).toBe('failed');
       expect(valueOf(h.booted.store.events('7', 10, ['task.started']))).toHaveLength(1);
@@ -361,7 +361,7 @@ describe('worker retirement races', () => {
     let next: ReturnType<TaskRunner['resume']> = Promise.resolve(err('resume was not requested'));
     vi.spyOn(h.runner, 'resume').mockImplementation((...args) => { next = resume(...args); return next; });
     try {
-      expect(h.runner.kill('7').ok).toBe(true);
+      expect(h.runner.kill('7', 'user').ok).toBe(true);
       expect((await h.booted.tasks.resume('7', '', undefined, true)).ok).toBe(true);
       const queued = taskIn(h.booted.store, '7');
       expect([queued?.state, queued?.stopReason ?? '']).toEqual(['queued', '']);
@@ -395,7 +395,7 @@ describe('worker retirement races', () => {
     const retire = vi.fn(() => {
       const row = taskIn(h.store, h.id);
       atClose = row?.state;
-      if ((close === 'sees a stop' || close === 'fails after stop') && row !== undefined) valueOf(requestTaskStop(h, row, 'stopped from the board'));
+      if ((close === 'sees a stop' || close === 'fails after stop') && row !== undefined) valueOf(requestTaskStop(h, row, 'stopped from the board', 'user'));
       return close.startsWith('fails') ? Promise.reject(new Error('owned process is still running')) : Promise.resolve();
     });
     const completions = createCompletions(h, () => true, undefined, retire);
@@ -415,7 +415,7 @@ describe('worker retirement races', () => {
     const h = await retiringTask();
     try {
       expect(h.seen).toEqual([]);
-      if (change === 'stop') expect(h.runner.kill('7').ok).toBe(true);
+      if (change === 'stop') expect(h.runner.kill('7', 'user').ok).toBe(true);
       else await commitFiles(h.path, { 'late-output.txt': 'unverified output' }, 'Late worker output');
       await heldAfterClose(h, change === 'stop' ? { paused: 0, failed: 1 } : { paused: 1, failed: 0 });
       const row = taskIn(h.booted.store, '7');
@@ -559,7 +559,7 @@ describe('native completion retirement', () => {
     if (change === 'stop') {
       const row = valueOf(h.store.task(h.id));
       if (row === null) throw new Error('missing fixture task');
-      valueOf(requestTaskStop(h, row, 'stop during retirement'));
+      valueOf(requestTaskStop(h, row, 'stop during retirement', 'user'));
     }
     h.retire();
     await refusedNativeCompletion(h);
@@ -1093,7 +1093,7 @@ describe('durable task completion evidence', () => {
     const booted = await completionRunner(await tempRepo(), oneActAdapter((_o, input) => { inputs.push(input); return { type: 'output', output: emptyReport() }; }));
     if (booted.runner === null) throw new Error('runner missing');
     valueOf(booted.store.ensureTask('7', 'stopped request', 'investigate'));
-    expect(booted.runner.kill('7').ok).toBe(true);
+    expect(booted.runner.kill('7', 'user').ok).toBe(true);
     const before = booted.store.task('7'), original = booted.store.writeRowEvent.bind(booted.store);
     const write = vi.spyOn(booted.store, 'writeRowEvent').mockImplementation((row, event, publish) => {
       if (event.type !== 'task.told') return original(row, event, publish);

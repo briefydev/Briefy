@@ -376,7 +376,7 @@ describe('an answer that comes after its card', () => {
     expect(await answerAfter(answered, 'allow')).toEqual(err('#1\'s card is closed — it was already answered: deny'));
     await answered.b.stop();
     const killed = await onItsCard();
-    expect(killed.b.tasks.kill('1').ok).toBe(true);
+    expect(killed.b.tasks.kill('1', 'user').ok).toBe(true);
     expect(await until(() => cardsUp(killed.b).length === 0, WAIT_MS)).toBe(true);
     expect(await answerAfter(killed, 'allow')).toEqual(err('#1\'s card is closed — its task was stopped'));
     await killed.b.stop();
@@ -411,7 +411,7 @@ describe('an answer that comes after its card', () => {
   it('says why it closed to a client that asks, before any answer comes', async () => {
     const t = await onItsCard();
     expect(await whyClosed(t)).toEqual(err('that card is still open'));
-    expect(t.b.tasks.kill('1').ok).toBe(true);
+    expect(t.b.tasks.kill('1', 'user').ok).toBe(true);
     expect(await until(() => cardsUp(t.b).length === 0, WAIT_MS)).toBe(true);
     expect(await whyClosed(t)).toEqual(ok('#1\'s card is closed — its task was stopped'));
     await t.b.stop();

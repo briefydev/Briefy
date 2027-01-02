@@ -53,23 +53,24 @@ const alsoSaid = (method: string, value: unknown): string => ((method === 'line.
 const isAsk = (f: unknown): f is UndoAsk => typeof f === 'function';
 const askedOf = (params: unknown): UndoAsk | undefined => (typeof params === 'object' && params !== null && 'asked' in params && isAsk(params.asked) ? params.asked : undefined);
 
-/** A step whose call leaves no record of its own is used up by its answer, so a restore or a restart never holds the place. */
-const answered = (b: Pick<Booted, 'bus'>, undo: Extract<Undo, { kind: 'call' }>, done: { readonly ok: boolean }): void => {
+/** A step whose call leaves no record of its own is used up by its answer, so a restore or a restart never holds the place;
+ *  so is a step only named, once said. */
+const answered = <T extends { readonly ok: boolean }>(b: Pick<Booted, 'bus'>, undo: Undo, done: T): T => {
   if (undo.seq !== undefined) b.bus.emit({ type: 'undo.answered', step: undo.seq, ok: done.ok });
+  return done;
 };
 
 export const undoHandler = (b: Pick<Booted, 'asker' | 'bus' | 'store'>, handlers: ReadonlyMap<string, Handler>): Handler => async (params, signal, who) => {
   const undo = lastOf(b);
-  if (undo.kind === 'none') return ok(undo.says);
   const asked = askedOf(params), says = asked === undefined ? undo.says : await saysTo(undo, params, who);
+  if (undo.kind === 'none') return answered(b, undo, ok(says));
   if (asked !== undefined || undo.confirm !== '') {
     if (!(await (asked === undefined ? confirmed(b, undo.confirm) : asked(undo)))) return ok(`nothing was undone, the answer was no: ${says}`);
     if (JSON.stringify(lastOf(b)) !== JSON.stringify(undo)) return ok(NEWER);
   }
   const run = handlers.get(undo.method);
   if (!run) return err(`nothing here can ${says}`);
-  const done = await run(undo.params, signal, who);
-  answered(b, undo, done);
+  const done = answered(b, undo, await run(undo.params, signal, who));
   return done.ok ? ok(`undone: ${didOf(undo, says)}${alsoSaid(undo.method, done.value)}`) : done;
 };
 
@@ -80,7 +81,7 @@ const lineParams = z.object({ line: z.string().min(1) });
 const stopsOf = (b: Pick<Booted, 'tasks' | 'store'>, tasks: readonly string[]): Stops => {
   const stopped: string[] = [], ended: string[] = [], running: (readonly [string, string])[] = [];
   for (const id of tasks) {
-    const stop = b.tasks.kill(id);
+    const stop = b.tasks.kill(id, 'undo');
     if (stop.ok) stopped.push(id);
     else if (isOver(b.store, id)) ended.push(id);
     else running.push([id, stop.error]);

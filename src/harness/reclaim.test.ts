@@ -813,10 +813,12 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     await vi.waitFor(() => {
       expect(existsSync(join(task()?.worktree ?? '/nowhere', UNCOMMITTED))).toBe(true);
     }, WAIT);
-    expect(b.tasks.kill(goalId).ok).toBe(true);
+    expect(b.tasks.kill(goalId, 'user').ok).toBe(true);
     await vi.waitFor(() => {
       expect(task()?.summary).toContain('killed by you');
     }, WAIT);
+    // The goal's stop is one step of the user's: each task's stop says it was the goal's, so ^Z never restarts one alone.
+    expect([task()?.stopBy, b.store.events(task()?.id ?? '', 5, ['task.failed'])]).toMatchObject(['goal', { ok: true, value: [{ stop: { by: 'goal' } }] }]);
     const checkout = task()?.worktree ?? '';
 
     // Seven days on, the sweep reaches the goal and every task of it: the goal's own clean checkout goes, and the

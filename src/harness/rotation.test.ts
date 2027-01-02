@@ -141,7 +141,7 @@ describe('a hand-over to the next worker, at a person’s switch', () => {
 
   it('sends nothing to the next worker when the task is stopped as it takes over', async () => {
     const r = await run([[...MODEL_MOVED, checkpoint({ remaining: ['wire the middleware'] })]], (booted) => {
-      booted.bus.subscribe((e) => { if (e.type === 'worker.rotated') booted.tasks.kill(e.taskId); });
+      booted.bus.subscribe((e) => { if (e.type === 'worker.rotated') booted.tasks.kill(e.taskId, 'user'); });
     });
     await over(r, 1, 1, 'task.failed');
     expect(r.seen.flatMap((e) => (e.type === 'task.failed' ? [e.message] : []))).toEqual([expect.stringContaining('killed by you')]);

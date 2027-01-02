@@ -1,7 +1,5 @@
-// **Work that conflicts on its way into your branch is resolved, never handed back** (task row 102). Two filmed demos:
-// the take card said "taken into your branch" while Codex's work conflicted and never landed, and `/merge g3` stopped on a
-// conflict the chat then settled by hand in one turn. Briefy resolved conflicts going into a goal's branch
-// (`landing.ts`) and on a pull request (`pr-fix.ts`); the last step, into your branch, said "aborted" and stopped there.
+// **Work that conflicts on its way into your branch is resolved, never handed back**, as it is going into a goal's
+// branch (`landing.ts`) and on a pull request (`pr-fix.ts`).
 //
 // Every merge door goes through `mergeTask` — a typed `/merge`, the take card, full-auto, a race. Refused on a conflict,
 // it names every path that conflicts and emits `merge.conflicted`, and this files the fix: a task that brings your
@@ -68,9 +66,8 @@ const settledBy = (row: Work, onto: string, next: Next): string => {
 const pathsSaid = (files: readonly string[]): string => `${files.slice(0, SHOWN).join(', ')}${files.length > SHOWN ? ` and ${String(files.length - SHOWN)} more` : ''}`;
 
 /** **A refusal the same two tips give again**, which a boot may wait on: a conflict, or a merge git aborted naming no
- *  path — yours too, as no fix can bring in what git did not say (g199 judge, 2026-10-29: it was merged and said again
- *  each boot). Any other refusal naming no path — a blocker filed meanwhile, a red gate, a hook, a dirty checkout — can
- *  clear with neither tip moving, so it is kept by nothing and the next boot tries again (review of #2934). */
+ *  path — yours too, as no fix can bring in what git did not say. Any other refusal naming no path — a blocker filed
+ *  meanwhile, a red gate, a hook, a dirty checkout — can clear with neither tip moving, so the next boot tries again. */
 const tipBound = (files: readonly string[], said: string): boolean => files.length > 0 || said.includes(` — ${ABORTED}: `);
 
 /** Why a landing was refused: every path it conflicts in and who settles it — or git's own words where it is no conflict. */
@@ -136,8 +133,7 @@ const finishedAt = async (repo: string, row: Work, cut: string): Promise<boolean
 
 /** A work its fix carried, said merged — false where its row could not be saved. Taken with the fix: what landed is the
  *  fix's merge of your branch into the work, checked by the fix's own completion, so that version is the work's final
- *  too, the very file the fix's own take keeps, and never the work's draft from before the conflict (the second review of
- *  PR #513: two finals for one take, one never landed). A goal keeps nothing yet (`kept-saved.ts saveFinal`). */
+ *  too, never its draft from before the conflict: one take, one final. A goal keeps nothing yet (`kept-saved.ts saveFinal`). */
 const landedWith = async (d: LandFixDeps, row: Work, e: Of<'task.merged'>, fixId: string): Promise<boolean> => {
   const saved = markMerged(d, row, { files: [], auto: e.auto, sha: '', into: e.into ?? '' });
   if (!rowSaved(d.bus, row.id, saved)) return false;
@@ -179,10 +175,10 @@ const endFix = (d: LandFixDeps, { fix, work }: ReturnType<typeof overtaken>[numb
   const why = `${STOPPED_BY_BRIEFY}: its work landed without it: task #${work} is merged, so nothing is left to bring in${(fix.branch ?? '') === '' ? '' : `; its branch ${fix.branch ?? ''} is kept`}`;
   if (fix.state === 'done') {
     const revision = taskStopRevision(fix);
-    rowSaved(d.bus, fix.id, moveTask(d, { id: fix.id, expectedState: 'done', expectedStopRevision: revision }, { state: 'failed', fromStates: ['done'], summary: why, lastAction: '', stopReason: why, stopRevision: revision + 1 }, { type: 'task.failed', message: why }));
+    rowSaved(d.bus, fix.id, moveTask(d, { id: fix.id, expectedState: 'done', expectedStopRevision: revision }, { state: 'failed', fromStates: ['done'], summary: why, lastAction: '', stopReason: why, stopBy: 'briefy', stopRevision: revision + 1 }, { type: 'task.failed', stop: { by: 'briefy' }, message: why }));
     return;
   }
-  const stopped = d.tasks.kill(fix.id, why);
+  const stopped = d.tasks.kill(fix.id, 'briefy', why);
   if (!stopped.ok) log(`fix #${fix.id} of merged task #${work} could not be stopped, and is asked again after the next turn: ${stopped.error}`);
 };
 

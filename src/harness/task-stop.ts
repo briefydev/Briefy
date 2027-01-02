@@ -1,6 +1,7 @@
 // User stop is authority to deny future starts, independent of whether an executor has ended yet.
 import { stopWords } from '../core/words.js';
 import type { EventBus, Stamped } from '../core/events.js';
+import type { StopBy } from '../core/undo.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js'; import { clearedBy, refusedResume } from '../memory/held.js'; import type { OwnerResume } from '../tools/types.js';
 import { WORK_ENDED } from '../core/task-takes.js';
@@ -37,9 +38,9 @@ export const taskStopReason = (store: Read, id: string, expectedRevision?: numbe
 };
 
 /** Commit intent and its existing kill event before interrupting a worker or removing queued work. */
-export const requestTaskStop = (o: Writes, row: TaskRow, reason: string): Result<void, Error> => {
+export const requestTaskStop = (o: Writes, row: TaskRow, reason: string, by: StopBy): Result<void, Error> => {
   const revision = row.stopRevision ?? 0;
-  const saved = moveTask(o, { id: row.id, expectedStopRevision: revision }, { stopRevision: revision + 1, stopReason: reason }, { type: 'task.alert', kind: 'kill', detail: reason });
+  const saved = moveTask(o, { id: row.id, expectedStopRevision: revision }, { stopRevision: revision + 1, stopReason: reason, stopBy: by }, { type: 'task.alert', kind: 'kill', detail: reason });
   if (!saved.ok) { failedFor(o.store).set(row.id, reason); return saved; }
   failed.get(o.store.close)?.delete(row.id);
   return ok(undefined);
@@ -61,7 +62,7 @@ export const resumeTaskRow = (o: Writes, id: string, permittedRevision?: number,
   if (!read.ok) return read;
   const row = read.value, revision = row.stopRevision ?? 0;
   if (clearedBy(row, permittedRevision)) return row.state === 'queued' ? ok(undefined) : resumeTaskRow(o, id, undefined, revision);
-  const saved = moveTask(o, { id, expectedStopRevision: permittedRevision ?? expectedRevision ?? revision }, { state: 'queued', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked', 'done', 'failed', 'dropped', 'merged'], lastAction: '', ...(permittedRevision === undefined ? {} : { stopReason: '', stopRevision: revision + 1 }) }, { type: 'task.resumed' });
+  const saved = moveTask(o, { id, expectedStopRevision: permittedRevision ?? expectedRevision ?? revision }, { state: 'queued', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked', 'done', 'failed', 'dropped', 'merged'], lastAction: '', ...(permittedRevision === undefined ? {} : { stopReason: '', stopBy: '', stopRevision: revision + 1 }) }, { type: 'task.resumed' });
   if (saved.ok) failed.get(o.store.close)?.delete(id);
   return saved;
 };

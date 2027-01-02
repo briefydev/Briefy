@@ -56,7 +56,7 @@ const killedRun = async (b: Booted, runner: TaskRunner, door?: string): Promise<
   const booting = untilEvent(b, (e) => e.type === 'task.alert' && e.detail === WARMING);
   const running = runner.run('1', 'do a thing', 'implement');
   await booting;
-  runner.kill('1', door);
+  runner.kill('1', 'user', door);
   return running;
 };
 
@@ -83,12 +83,12 @@ describe('a task you killed', () => {
       expect([b.store.sessionOpens(id).ok, b.store.heardOthers(id).ok]).toEqual([true, true]);
       const held = untilEvent(b, (e) => e.type === 'task.alert' && e.detail.endsWith('Briefy keeps trying')), running = runner.run(id, 'do a thing', 'implement');
       await held;
-      expect([taken(), runner.kill(id).ok, (await running).ok, taken()]).toEqual([1, true, false, 0]);
+      expect([taken(), runner.kill(id, 'user').ok, (await running).ok, taken()]).toEqual([1, true, false, 0]);
       const looks = table.mock.calls.length;
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       await vi.advanceTimersByTimeAsync(2 * KILL.leftoverRetryMs);
       expect([table.mock.calls.length, board(b.store, id)]).toEqual([looks, expect.objectContaining({ state: 'failed' })]);
-      expect(seen.flatMap((e) => (e.type === 'task.failed' ? [e.message] : []))).toEqual(['killed by you: stopped while its worker was starting']);
+      expect(seen.flatMap((e) => (e.type === 'task.failed' ? [`${e.message} · by ${e.stop?.by ?? 'no one'}`] : []))).toEqual(['killed by you: stopped while its worker was starting · by user']);
     } finally { vi.useRealTimers(); table.mockRestore(); await b.stop(); }
   });
 
@@ -130,17 +130,17 @@ describe('a task killed while it waited', () => {
     // A killed row must not still read "not started — this repo has no…", which draws more kills, each refused as
     // "already failed".
     b.store.updateTask(id.value, { state, lastAction: 'not started — this repo has no checks contract yet' });
-    const killed = runner.kill(id.value);
+    const killed = runner.kill(id.value, 'user');
     expect(killed.ok && killed.value).toContain('it is stopped');
     const rows = b.store.tasks();
     expect(rows.ok && rows.value.find((r) => r.id === id.value)).toMatchObject({ state: 'failed', summary: `killed by you while ${state}`, lastAction: '' });
     expect(endings(seen)).toEqual([`killed by you while ${state}`]);
     expect(seen.filter((e) => e.type === 'task.started')).toHaveLength(0);
-    const again = runner.kill(id.value);
+    const again = runner.kill(id.value, 'user');
     // A stop you made is not a failure (step 4): it is said as one you made.
     expect(!again.ok && again.error).toContain(`is already stopped — nothing to stop; /remove ${id.value} clears its row`);
     b.store.updateTask(id.value, { state: 'dropped' });
-    const dropped = runner.kill(id.value);
+    const dropped = runner.kill(id.value, 'user');
     expect(!dropped.ok && dropped.error).toContain('nothing to stop');
     await b.stop();
   });
@@ -152,11 +152,11 @@ describe('a task killed while it waited', () => {
     const original = b.store.writeRowEvent.bind(b.store);
     const writes = vi.spyOn(b.store, 'writeRowEvent').mockImplementation((write, event, publish) => event.type === 'task.alert' && event.kind === 'kill' ? err(new Error('stop event failed')) : original(write, event, publish));
     try {
-      expect(runner.kill('1')).toEqual(err('stop event failed'));
+      expect(runner.kill('1', 'user')).toEqual(err('stop event failed'));
       expect(board(b.store, '1')?.state).toBe('failed');
       expect(taskStopReason(b.store, '1')).toContain('stop could not be saved');
       writes.mockRestore();
-      expect(runner.kill('1').ok).toBe(true);
+      expect(runner.kill('1', 'user').ok).toBe(true);
       expect(board(b.store, '1')).toMatchObject({ state: 'failed', stopRevision: 1 });
       expect(taskStopReason(b.store, '1')).toContain('stopped by you');
     } finally { writes.mockRestore(); await b.stop(); }
@@ -169,7 +169,7 @@ describe('a task killed while it waited', () => {
     b.store.updateTask(filed.value, { state: 'paused' });
     const saved = vi.spyOn(b.store, 'writeRowEvent').mockReturnValue(err(new Error('disk full')));
     try {
-      expect(runner.kill(filed.value)).toEqual(err('disk full'));
+      expect(runner.kill(filed.value, 'user')).toEqual(err('disk full'));
       expect(b.store.task(filed.value)).toMatchObject({ value: { state: 'paused' } });
       expect(endings(seen)).toEqual([]);
     } finally { saved.mockRestore(); await b.stop(); }
@@ -196,7 +196,7 @@ describe('a live worker asked to stop', () => {
   it('is said on the bus, so every client knows the row is stopping and not working', async () => {
     const { b, seen, runner, running } = await active();
     expect(seen.some((e) => e.type === 'task.started')).toBe(true);
-    const asked = runner.kill('1');
+    const asked = runner.kill('1', 'user');
     expect(asked.ok && asked.value).toContain('asked to stop');
     await running;
     await b.stop();
@@ -215,7 +215,7 @@ describe('a live worker asked to stop', () => {
   it('says once that a worker with no interrupt stops at its turn’s end, and nothing of one that has an interrupt', async () => {
     const said = async (controls?: RouteControls): Promise<number> => {
       const { b, runner, running } = await active(controls);
-      const asked = runner.kill('1');
+      const asked = runner.kill('1', 'user');
       await running;
       await b.stop();
       if (!asked.ok) throw new Error(asked.error);
@@ -230,7 +230,7 @@ describe('a live worker asked to stop', () => {
   it('names the door it was stopped through — `/kill`, or the board when none is named (T66 row 2)', async () => {
     const ended = async (door?: string): Promise<string> => {
       const { b, runner, running } = await active();
-      runner.kill('1', door);
+      runner.kill('1', 'user', door);
       const outcome = await running;
       await b.stop();
       return outcome.ok ? '' : outcome.error;

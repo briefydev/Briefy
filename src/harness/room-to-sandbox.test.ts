@@ -352,7 +352,7 @@ onHost('has on its row the text of a start that was refused as the daemon stoppe
 }));
 
 onHost('says no end of a start that will be refused where the user closed it meanwhile', () => withSession(async (s) => {
-  const answers = await toldAndRefused(s, [NO_PROXY], { late: true }), closing = s.h.rooms.close(s.id, 'by a test');
+  const answers = await toldAndRefused(s, [NO_PROXY], { late: true }), closing = s.h.rooms.close(s.id, 'by a test', 'user');
   answers.resolve(undefined);
   await closing;
   await looked();
@@ -368,7 +368,7 @@ const rests = async (s: Session, table: { readonly looks: () => number }, line: 
 };
 const PAUSED = 'closed · its CLI was closed by you — the text sent to it was not delivered: use pnpm — ^A a opens it again on its session';
 onHost.each([
-  ['closed', (s: Session): Promise<unknown> => s.h.rooms.close(s.id, 'by a test'), 'killed by you: by a test', 0], ['paused', (s: Session): Promise<unknown> => s.h.rooms.rest(s.id), PAUSED, 1],
+  ['closed', (s: Session): Promise<unknown> => s.h.rooms.close(s.id, 'by a test', 'user'), 'killed by you: by a test', 0], ['paused', (s: Session): Promise<unknown> => s.h.rooms.rest(s.id), PAUSED, 1],
   ['left by a daemon that stops', (s: Session): Promise<unknown> => s.h.close(), 'the text sent to it was not delivered: use pnpm', 1],
 ] as const)('is not started, nor what holds it looked at again, once it is %s, and its row says where text was lost', (_how, end, line, lost) => beside(async (s, table) => {
   await heldWithText(s);
@@ -379,7 +379,7 @@ onHost.each([
   await rests(s, table, line);
 }));
 
-onHost.each([['paused', (s: Session): Promise<unknown> => s.h.rooms.rest(s.id), PAUSED], ['closed', (s: Session): Promise<unknown> => s.h.rooms.close(s.id, 'by a test'), 'killed by you: by a test']] as const)('is not held once it is %s while the program before it still ends', (_how, end, line) => beside(async (s, table) => {
+onHost.each([['paused', (s: Session): Promise<unknown> => s.h.rooms.rest(s.id), PAUSED], ['closed', (s: Session): Promise<unknown> => s.h.rooms.close(s.id, 'by a test', 'user'), 'killed by you: by a test']] as const)('is not held once it is %s while the program before it still ends', (_how, end, line) => beside(async (s, table) => {
   const ends = Promise.withResolvers<undefined>(); holder.ends = ends;
   s.from('phone').tell('use pnpm');
   expect(await until(() => holder.started[1]?.closing === true, WAIT_MS)).toBe(true);

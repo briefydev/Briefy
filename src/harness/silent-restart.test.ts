@@ -115,7 +115,7 @@ const replacing = (name: string, over: Partial<Sessions>, body: (r: Run) => Prom
       expect([rowOf(r.b, TASK)?.state, stops(r.seen)]).toEqual(['running', []]);
       await body(r);
     } finally {
-      r.b.tasks.kill(TASK);
+      r.b.tasks.kill(TASK, 'user');
       await r.outcome;
       await r.b.stop();
     }

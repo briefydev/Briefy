@@ -18,7 +18,7 @@ import { forgetStore, type ForgetStore } from './store-forget.js';
 import { EVENTS_BY_RECEIPT, RECEIPTS_V43, receiptStore, type ReceiptStore } from './store-receipts.js';
 import { REQUESTS_V49, requestStore, type RequestStore } from './store-requests.js';
 import { SHORT_JOBS_V50, TASKS_HIGH_V70 } from './short-jobs.js';
-import { TASKS_SCHEMA, TASKS_V11, TASKS_V12, TASKS_V14, TASKS_V15, TASKS_V16, TASKS_V19, TASKS_V20, TASKS_V22, TASKS_V27, TASKS_V28, TASKS_V34, TASKS_V35, TASKS_V37, TASKS_V38, TASKS_V39, TASKS_V42, TASKS_V44, TASKS_V45, TASKS_V46, TASKS_V51, TASKS_V52, TASKS_V53, TASKS_V54, TASKS_V57, TASKS_V58, TASKS_V8, taskStore, taskTransactions, type TaskRow, type TaskStore } from './store-tasks.js';
+import { TASKS_SCHEMA, TASKS_V11, TASKS_V12, TASKS_V14, TASKS_V15, TASKS_V16, TASKS_V19, TASKS_V20, TASKS_V22, TASKS_V27, TASKS_V28, TASKS_V34, TASKS_V35, TASKS_V37, TASKS_V38, TASKS_V39, TASKS_V42, TASKS_V44, TASKS_V45, TASKS_V46, TASKS_V51, TASKS_V52, TASKS_V53, TASKS_V54, TASKS_V57, TASKS_V58, TASKS_V80, TASKS_V8, taskStore, taskTransactions, type TaskRow, type TaskStore } from './store-tasks.js';
 import { rowEventStore, type CompletionPolicy, type RowEventStore } from './store-transitions.js'; import { taskCompletionPolicy } from './task-completion.js'; import { goalCompletionPolicy } from './goal-completion.js';
 
 export type { Memory } from './store-memories.js';
@@ -206,7 +206,7 @@ const SCHEMA = `
   ${[...TASK_RETRIES_V62, ...REQUEST_USAGE_V65, ...SPEND_RESERVATIONS_V66, ...REQUEST_ALLOWANCE_V67, ...INVOCATIONS_V68, ...INVOCATIONS_V69].join(';\n  ')};
   ${[...TASKS_HIGH_V70, ...GOALS_HIGH_V70].join(';\n  ')};
   ${[...FLOWS_V71, ...FLOWS_OWN].join(';\n  ')};
-  ${[MEMORY_OWNER_SCHEMA, ...MEMORY_KEPT, ...HELD_V77, ...HELD_V78, ...DECIDING_V79].join(';\n  ')};
+  ${[MEMORY_OWNER_SCHEMA, ...MEMORY_KEPT, ...HELD_V77, ...HELD_V78, ...DECIDING_V79, ...TASKS_V80].join(';\n  ')};
 `;
 
 
@@ -276,6 +276,7 @@ export const STEPS: readonly { readonly version: number; readonly sql: readonly 
   { version: 77, sql: HELD_V77 },
   { version: 78, sql: HELD_V78 },
   { version: 79, sql: DECIDING_V79 },
+  { version: 80, sql: TASKS_V80 },
 ];
 export const SCHEMA_VERSION = STEPS.at(-1)?.version ?? BASE_VERSION;
 

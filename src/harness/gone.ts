@@ -66,7 +66,7 @@ const sweepGoals = (d: GoneDeps, why: Why): readonly string[] => {
     const reason = why(g.repo);
     if (reason === null) continue;
     if (!rowSaved(d.bus, g.id, d.store.updateGoal(g.id, { state: 'dropped', fromStates: ['planning', 'awaiting', 'running', 'dropped'], summary: `dropped at boot — ${reason} (${g.repo ?? ''})` }))) continue;
-    d.bus.emit({ type: 'goal.dropped', goalId: g.id, reason });
+    d.bus.emit({ type: 'goal.dropped', goalId: g.id, reason, by: 'briefy' });
     dropped.push(g.id);
   }
   return dropped;

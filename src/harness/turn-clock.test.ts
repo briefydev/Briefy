@@ -136,7 +136,7 @@ const started = async (adapter: WorkerAdapter, seam: { readonly turnMs?: number;
 
 /** Task 7 stopped, the daemon closed: the task's own last word. */
 const stopped = async (s: Awaited<ReturnType<typeof started>>): Promise<string> => {
-  s.b.tasks.kill('7');
+  s.b.tasks.kill('7', 'user');
   const outcome = await s.running;
   await s.b.stop();
   return outcome.ok ? '' : outcome.error;
@@ -146,7 +146,7 @@ const stopped = async (s: Awaited<ReturnType<typeof started>>): Promise<string> 
 const waitingOnLocalModel = async (slowMs?: number, turnMs = TURN_MS) => {
   const local = onLocalModel(slowMs);
   const s = await started(local.adapter, { turnMs }, 'investigate');
-  onTestFinished(async () => { local.giveBack(); s.b.tasks.kill('7'); await s.b.stop(); });
+  onTestFinished(async () => { local.giveBack(); s.b.tasks.kill('7', 'user'); await s.b.stop(); });
   expect(await until(() => s.alerts.some((line) => line.endsWith(WAITS_FOR_MODEL)), WAIT_MS)).toBe(true);
   return { local, s };
 };
@@ -432,7 +432,7 @@ describe('a turn past its clock', () => {
       expect(s.failed).toEqual([]);
     } finally {
       finish();
-      s.b.tasks.kill('7');
+      s.b.tasks.kill('7', 'user');
       await s.b.stop();
     }
   }, 60_000);
@@ -476,7 +476,7 @@ describe('a turn past its clock', () => {
     const local = onLocalModel(FIRST_EVENT_MS * 5, { slowToStart: true });
     local.giveBack();
     const s = await started(local.adapter, { turnMs: WAIT_MS }, 'investigate');
-    onTestFinished(async () => { s.b.tasks.kill('7'); await s.b.stop(); });
+    onTestFinished(async () => { s.b.tasks.kill('7', 'user'); await s.b.stop(); });
     const outcome = await s.running;
     expect([outcome.ok && outcome.value.summary, local.legs(), local.asked(), s.failed]).toEqual(['after its turn', 1, 1, []]);
   }, 60_000);
@@ -488,7 +488,7 @@ describe('a turn past its clock', () => {
     { stop: 'pause', ended: 'paused by you; /resume to continue' },
   ] as const)('ends a task stopped by $stop while it waits for the model at once, says so, and never asks the model', async ({ stop, ended }) => {
     const { local, s } = await waitingOnLocalModel();
-    const said = s.b.tasks[stop]('7');
+    const said = stop === 'kill' ? s.b.tasks.kill('7', 'user') : s.b.tasks.pause('7');
     const outcome = await s.running;
     expect([said.ok ? said.value.includes(NO_MID_TURN_STOP) : said.error, outcome.ok ? '' : outcome.error]).toEqual([false, ended]);
     local.giveBack();

@@ -130,7 +130,7 @@ it('preserves a committed stop before native dispatch while allowing authoritati
   await withTaskOwner(s.store, s.id, () => {
     const claim = assignment(s);
     const row = rowOf(s);
-    expect(requestTaskStop(s, row, 'stop now').ok).toBe(true);
+    expect(requestTaskStop(s, row, 'stop now', 'user').ok).toBe(true);
     expect(nativeSessionAuthority(s.store, s.id).ok).toBe(false);
     claim.retired();
     return Promise.resolve(ok(undefined));

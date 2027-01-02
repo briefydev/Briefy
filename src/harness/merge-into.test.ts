@@ -119,7 +119,7 @@ it('lets a goal with a user-killed task finish, reported as stopped by you, and 
     s.goals.plan('Ship the replacement', undefined, owner);
     await vi.waitFor(() => { expect(s.started.map((r) => r.taskId)).toEqual(['1', '2']); });
     h.store.updateGoal('g1', { branch: 'goal/replacement', worktree: '/stand-in', base: 'base' });
-    expect(runner.kill('1', '/kill')).toEqual(ok('task #1 was queued with no worker; it is stopped'));
+    expect(runner.kill('1', 'user', '/kill')).toEqual(ok('task #1 was queued with no worker; it is stopped'));
     const stopped = taskIn(h.store, '1');
     expect(stopped).toMatchObject({ state: 'failed', summary: 'killed by you while queued' });
     // Resume an active goal: done goals are ignored, and advance() runs asynchronously.

@@ -88,10 +88,10 @@ describe('a room’s branch (task row 92)', () => {
     const [empty, worked] = [await opened(h), await opened(h)];
     const [emptyAt, emptyBranch] = [h.row(empty).worktree ?? '', h.row(empty).branch ?? ''];
     const sha = committed(h, worked, 'work.txt');
-    const closed = await h.rooms.close(empty, 'done with it');
+    const closed = await h.rooms.close(empty, 'done with it', 'user');
     expect(closed.ok ? closed.value : closed.error).toBe(`agent #${empty} is closed — it changed nothing, so its checkout and branch are gone`);
     expect([existsSync(emptyAt), has(h, emptyBranch), h.row(empty).branch, h.row(empty).worktree]).toEqual([false, false, '', '']);
-    const kept = await h.rooms.close(worked, 'done with it');
+    const kept = await h.rooms.close(worked, 'done with it', 'user');
     expect(kept.ok ? kept.value : kept.error).toBe(`agent #${worked} is closed — its checkout and branch stay`);
     expect(gitSync(h.repo, ['rev-parse', h.row(worked).branch ?? ''])).toBe(sha);
     expect(existsSync(h.row(worked).worktree ?? '')).toBe(true);
@@ -102,7 +102,7 @@ describe('a room’s branch (task row 92)', () => {
     const { h, id, at } = await oneRoom(BACK);
     const branch = h.row(id).branch ?? '', head = gitSync(at, ['rev-parse', 'HEAD']);
     for (const kind of ['before', 'undone']) gitSync(h.repo, ['update-ref', `refs/briefy/room/${branch}/1/${kind}`, head]);
-    const closed = await h.rooms.close(id, 'done with it');
+    const closed = await h.rooms.close(id, 'done with it', 'user');
     expect(closed.ok ? closed.value : closed.error).toBe(`agent #${id} is closed — its checkout and branch stay`);
     expect([existsSync(at), has(h, branch), turnRefs(h)]).toEqual([true, true, expect.arrayContaining([`${branch}/1/undone`])]);
     await h.close();
@@ -111,7 +111,7 @@ describe('a room’s branch (task row 92)', () => {
   onHost('keeps a checkout holding uncommitted work, and gives it back at the next boot once nothing is left in it', async () => {
     const { h, id, at } = await oneRoom(BACK);
     writeFileSync(join(at, 'draft.txt'), 'not yet\n');
-    const closed = await h.rooms.close(id, 'done with it');
+    const closed = await h.rooms.close(id, 'done with it', 'user');
     expect(closed.ok ? closed.value : closed.error).toContain('its checkout and branch stay');
     expect(existsSync(join(at, 'draft.txt'))).toBe(true);
     rmSync(join(at, 'draft.txt'));
@@ -141,7 +141,7 @@ describe('a room’s branch (task row 92)', () => {
     const lock = lockedBranch(at, branch), sha = committed(h, id, 'work.txt');
     const done = await h.rooms.done(id);
     expect(done.ok ? '' : done.error).toContain(`nothing checked: ${branch} did not take the checkout's last commit (`);
-    const closed = await h.rooms.close(id, 'done with it');
+    const closed = await h.rooms.close(id, 'done with it', 'user');
     expect(closed.ok ? closed.value : closed.error).toBe(`agent #${id} is closed — its checkout and branch stay`);
     rmSync(lock);
     expect([existsSync(at), has(h, branch), gitSync(at, ['rev-parse', 'HEAD'])]).toEqual([true, true, sha]);
@@ -151,7 +151,7 @@ describe('a room’s branch (task row 92)', () => {
   onHost('gives an empty room’s branch back at its close though its checkout is gone from disk: the branch is all there is', async () => {
     const h = await roomsOn(BACK), id = await opened(h), at = h.row(id).worktree ?? '', branch = h.row(id).branch ?? '';
     rmSync(at, { recursive: true, force: true });
-    const closed = await h.rooms.close(id, 'done with it');
+    const closed = await h.rooms.close(id, 'done with it', 'user');
     expect(closed.ok ? closed.value : closed.error).toBe(`agent #${id} is closed — it changed nothing, so its checkout and branch are gone`);
     expect([has(h, branch), h.row(id).branch, h.row(id).worktree]).toEqual([false, '', '']);
     await h.close();
@@ -163,7 +163,7 @@ describe('a room’s branch (task row 92)', () => {
     // take it. Asked of the repo: a room's checkout names that lock in its own git folder, which goes with it.
     const lock = resolve(h.repo, gitSync(h.repo, ['rev-parse', '--git-path', 'packed-refs.lock']));
     writeFileSync(lock, '');
-    const closed = await h.rooms.close(id, 'done with it');
+    const closed = await h.rooms.close(id, 'done with it', 'user');
     rmSync(lock);
     expect(closed.ok ? closed.value : closed.error).toContain(`agent #${id} is closed — it changed nothing, so its checkout is gone; its branch ${branch} stays, as git did not delete it (`);
     expect([existsSync(at), has(h, branch), h.row(id).branch]).toEqual([false, true, branch]);
