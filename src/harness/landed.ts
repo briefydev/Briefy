@@ -1,9 +1,7 @@
-// **What counts as landed, read off git** (task row 102). The chat merged goal g3 by hand from its shell and its
-// `Merge? [m]` stood under it for good; `/merge` then said "nothing to merge" and left it `done`. Work already in your
-// landing branch, with commits of its own, is merged — at `/merge`, and after each turn that moved that branch. So is work
-// cherry-picked onto it by hand (S101): its commits are there under new names, each the same patch as one of its own.
+// **What counts as landed, read off git**: work already in your landing branch with commits of its own is merged, at
+// `/merge` and after each turn that moved that branch, and so is work cherry-picked onto it, each commit the same patch.
 //
-// Read as narrowly as it must be (the review of row 102): only your landing branch — your setting's, else the repo's default
+// Read as narrowly as it must be: only your landing branch — your setting's, else the repo's default
 // — never a branch you cut from the work to try it; only work no worker is on, never one still on it; never work merged and
 // then reverted, by Briefy's own re-gate or by hand, which is in the history and not in the tree; and never work a merge
 // of Briefy's is landing this moment, whose re-gate may still take it back.
@@ -65,7 +63,7 @@ const saveMerged = (deps: { readonly store: Store; readonly bus: EventBus }, row
   const saved = row.kind === 'goal'
     ? deps.store.writeRowEvent(
       { kind: 'goal', id: row.id, expectedState: read.value.state, patch: { state: 'merged', fromStates: ['planning', 'awaiting', 'running', 'done', 'failed', 'dropped'], landed: o.sha, gated } },
-      { type: 'goal.merged', goalId: row.id, branch: row.branch, sha: o.sha, ...madeOf(o), carried: [...(o.carried ?? [])], ...stamp }, deps.bus.inject)
+      { type: 'goal.merged', goalId: row.id, branch: row.branch, auto: o.auto, sha: o.sha, ...madeOf(o), carried: [...(o.carried ?? [])], ...stamp }, deps.bus.inject)
     : moveTask(deps, { id: row.id, expectedState: read.value.state }, { state: 'merged', fromStates: [...AT_REST], landed: o.sha, gated },
       { type: 'task.merged', branch: row.branch, files: [...o.files], auto: o.auto, sha: o.sha, ...madeOf(o), ...stamp });
   return saved.ok ? ok(undefined) : saved;
@@ -107,10 +105,8 @@ const ownHead = (store: Store, row: Pick<Landable, 'id' | 'kind'>): Result<strin
   return orThrow(store.prOf(row.id))?.pushed ?? '';
 });
 
-/** **A branch's name is not the work** (2026-11-24): #4116 and #4129, their branches gone, were marked merged on 11 November
- *  when newer tasks were cut at main's tip under their names. The branch holds this work only while it holds the commit it
- *  recorded (`branchHolds`). One that recorded no commit of its own holds nothing a branch could have landed; a row that
- *  recorded none at all is read by its branch, as before. */
+/** **A branch's name is not the work**: a newer task may be cut under it. The branch holds this work only while it holds
+ *  the commit it recorded (`branchHolds`); a row that recorded none at all is read by its branch. */
 const holdsOwn = async (store: Store, repo: string, row: Landable & { readonly base: string; readonly made?: string }): Promise<Result<boolean, Error>> => {
   const own = ownHead(store, row);
   return own.ok ? ok(own.value === '' || row.made !== undefined || (await branchHolds(repo, row, own.value))) : own;
@@ -146,9 +142,8 @@ export const landedOutside = async (deps: { readonly store: Store; readonly bus:
   return saved.ok ? ok(true) : saved;
 };
 
-/** **A goal judged once its branch is already in its landing branch is merged**, never judged from there: g169's recheck
- *  (2026-10-27) read its change from main's tip, which held its branch, and failed it — "nothing was committed — the
- *  branch is exactly its base". Said where it was: true. */
+/** **A goal judged once its branch is already in its landing branch is merged**, never judged from there, where its
+ *  change reads as nothing committed. Said where it was: true. */
 export const judgedInHome = async (deps: { readonly store: Store; readonly bus: EventBus; readonly repo: string }, goalId: string): Promise<boolean> => {
   const work = workOf(deps.store, goalId);
   if (work === null) return false;

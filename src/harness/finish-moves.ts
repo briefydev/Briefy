@@ -5,7 +5,8 @@ import type { Store } from '../memory/store.js'; import { taskIn } from '../memo
 import { workBack } from '../workers/head.js';
 import { cutLanding, cutSaid, moved, movesLeft, standing, type Move } from '../workers/moving.js';
 import { finishedForMerge, git, label, landedOutside } from './landed.js';
-import { brought, undone, withBranch, type Branched } from './results.js';
+import { undone, withBranch, type Branched } from './results.js';
+import { brought } from './merge-into.js';
 import { putBack } from './set-aside.js';
 
 type Deps = { readonly store: Store; readonly bus: EventBus };

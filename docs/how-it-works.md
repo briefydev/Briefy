@@ -21,7 +21,9 @@ them. After `/kill 3` on one of them, `^Z` takes that line back too; `/resume 3`
 taken back and it says so. Files the chat changed itself in one turn go back together too: one `^Z`, one confirm that
 counts and names them, each as the turn found it, and a file the turn made is removed. A file whose kept copy is gone
 is named with why, and the rest still go back. A review changes nothing, so `^Z` passes over one, a task's review that lands in the
-middle of a turn included, to what came before it.
+middle of a turn included, to what came before it. It passes over what Briefy did by itself too, such as a note it
+dropped while keeping its own notes after a merge, and over a merge that landed nothing. A step `^Z` took back is not
+offered again, whatever the call answered; one it refused stays, with the refusal saying what to change first.
 
 A goal's merge Briefy made is taken back as a task's is: one confirm that names the goal and how many of its tasks went
 with it, a revert commit on top of the branch it landed on, nothing rewritten and nothing pushed. The goal is done again,
@@ -31,6 +33,13 @@ and the undo is refused, as the goal no longer stands as it was checked. Nothing
 request, or with no commit Briefy made, is named with why, and `^Z` goes no further; one that landed nothing is no step.
 A review changes nothing, so reviewing a goal or its tasks, before it lands or after, never stops its `/pr` or its
 undo; a fix filed on it is a change, and does.
+
+`^Z` on a merge treats your checkout as `/merge` does: a file the undo does not write stays as it is and is named on its
+line, a change it would land on is named on a card that offers commit, stash or cancel, and a merge, revert or other git
+operation of yours in progress is named with git's own ways to end it, with nothing committed or stashed. A full-auto merge
+held by one waits, and is made again once it ends. The card is about the branch you stand on when it is asked: switch
+branch while it is open, and neither the merge nor the undo is made; what it set aside goes back, and its line names
+both branches and the way back.
 
 ## Merges and conflicts
 

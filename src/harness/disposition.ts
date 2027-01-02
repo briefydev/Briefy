@@ -290,7 +290,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     return merged.ok && !refused.ok;
   };
   /** Every unattended take your unsaved changes held — a task, a race's winner, a goal — is made again once they change. */
-  const clean = watchClean(() => git(o.cwd, ['status', '--porcelain']));
+  const clean = watchClean(o.cwd);
   const merge: AutoMerge = async (id, by) => {
     const merged = await holding(o, [id], () => o.merge(id, by));
     if (!merged.ok) void clean.held(id, merged.error, () => { if (isGoalId(id)) goals.again(id); else void taken(id, by?.note); });

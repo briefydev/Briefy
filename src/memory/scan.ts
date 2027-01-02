@@ -108,7 +108,7 @@ export const refreshCard = async (deps: { readonly store: Store; readonly curato
   // Quietly: a fact the scan wrote leaves as it came, with no line in the chat (`ui/forms.ts`, as an expired note).
   // The Reel rehearsal, 2026-11-29: a merge changed the folder and a new user read "# forgot: files by type: mp4 6…".
   for (const m of (old.ok ? old.value : []).filter((x) => !seen.has(normalise(x.text)))) {
-    if (m.provenance === 'scan' && !saidHere(m)) deps.curator.forget(m.id, { quiet: true });
+    if (m.provenance === 'scan' && !saidHere(m)) deps.curator.forget(m.id, { quiet: true, by: 'briefy' });
     else if (m.declaredIn?.includes(repo) === true) deps.curator.undeclare(m.id);
   }
   return facts.filter((text) => deps.curator.propose({ text, kind: 'project', tags: ['scan'], source: 'scan', provenance: 'scan', confidence: SCAN_CONFIDENCE, why: '', declared: true }).ok).length;

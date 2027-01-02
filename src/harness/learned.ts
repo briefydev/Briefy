@@ -17,7 +17,7 @@ import { taskIn, taskRows, type Store } from '../memory/store.js';
 import { paneOf } from './findings.js';
 import { fixedIn } from './fix-line.js';
 import { blockingIn, blockingOf } from './severity.js';
-import { valuesOf } from '../core/result.js';
+import { valueOr, valuesOf } from '../core/result.js';
 import { PERCENT, WEEK_MS } from '../core/pressure.js';
 
 /** One acceptance line the user should not have to say twice: what it requires, where it came from, and what it
@@ -78,12 +78,14 @@ const fromReview = (store: Pick<Store, 'tasks' | 'task'>, e: Extract<Stamped, { 
 
 /** The candidate this event is worth, or null. Pure but for the row it reads the mode and paths off (R7: one
  *  place decides what each source is worth, and the test table is that place's table). */
-export const candidateOf = (store: Pick<Store, 'tasks' | 'task'>, e: Stamped): Candidate | null => {
+const briefyMerged = (store: Pick<Store, 'events'>, taskId: string): boolean => valueOr(store.events(taskId, 1, ['task.merged']), []).some((m) => m.type === 'task.merged' && m.auto);
+export const candidateOf = (store: Pick<Store, 'tasks' | 'task' | 'events'>, e: Stamped): Candidate | null => {
   if (e.type === 'task.merged') {
     const found = fromReview(store, e);
     return found === null ? null : { shall: found.shall, source: 'review', taskId: found.reviewed, mode: workOf(store, found.reviewed).mode, paths: found.paths };
   }
-  if (e.type === 'task.reverted') {
+  // Only a merge Briefy decided on, read from the task's own merge: a goal's parts have none, so a goal undone asks nothing.
+  if (e.type === 'task.reverted' && briefyMerged(store, e.taskId)) {
     return { shall: `not land ${e.summary} the way #${e.taskId} did — its merge was undone`, source: 'reversal', taskId: e.taskId, ...workOf(store, e.taskId) };
   }
   return null;
@@ -140,7 +142,7 @@ const SAID = ['task.merged'];
 /** **A review's finding needs two tasks to say so**: one task's merged fix is a note to that task, and only a
  *  second task of that mode producing the same finding makes it a line for every task of the kind. The user's `y` on
  *  the card is what keeps it. `heard` is this process's record and the store the days before it, as in `already`. */
-const twice = (store: Pick<Store, 'recent' | 'tasks' | 'task'>, repo: string, heard: Map<string, Set<string>>, c: Candidate): boolean => {
+const twice = (store: Pick<Store, 'recent' | 'tasks' | 'task' | 'events'>, repo: string, heard: Map<string, Set<string>>, c: Candidate): boolean => {
   const key = gist(c);
   const tasks = heard.get(key) ?? new Set<string>();
   heard.set(key, tasks.add(c.taskId));
@@ -245,8 +247,7 @@ const weekTokens = (store: Pick<Store, 'usage' | 'tasks'>, repo: string, since: 
   return valuesOf(store.usage({ path: 'worker', since })).reduce((n, r) => (r.taskId !== null && mine.has(r.taskId) ? n + r.input + r.output : n), 0);
 };
 
-/** **A week read as a week** (2026-09-25): the newest 2000 of these kinds, usage rows among them, was about twenty
- *  minutes of twenty workers — "this week" was the last twenty minutes. */
+/** **A week read as a week**: bounded by time, never by a count of rows, which busy workers fill in minutes. */
 export const loopNumbers = (store: Pick<Store, 'recent' | 'usage' | 'tasks'>, repo: string, now: number): LoopNumbers => {
   const tail = valuesOf(store.recent(['task.verified', 'task.done', 'feedback.proposed', 'task.reviewed', 'task.merged', 'task.reverted'], WEEK_READ, repo, { at: now - WEEK_MS }));
   const verdicts = firstVerdicts(tail);
