@@ -8,7 +8,7 @@ import { pointerNow, pointerText } from '../core/git-pointer.js';
 import { folderState, repoIdOf } from '../core/repo.js';
 import { sleep } from '../core/time.js';
 import { gitSaid } from '../core/sentences.js';
-import { BUFFER_BYTES, pushEnv } from '../core/git-output.js';
+import { asAnswered, BUFFER_BYTES, pushEnv } from '../core/git-output.js';
 import { ensureBorn } from './born.js';
 import { err, mapOk, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
@@ -58,7 +58,7 @@ export const gitIn = (repo: string, args: readonly string[], o: { readonly close
     // The chat's own push too (`tools/git.ts`): what it starts is not this daemon's to sweep (`git-output.ts pushEnv`).
     // `closed`: git's own options put before the verb (`tools/git.ts SHUT`), so `pushEnv` still reads the verb first.
     const r = await tryCatch(() => execOff('git', ['-C', repo, ...(o.closed ?? []), ...args], { maxBuffer: BUFFER_BYTES, ...pushEnv(args) }));
-    return r.ok ? ok(r.value.stdout.trim()) : err(r.error);
+    return r.ok ? ok(asAnswered(args, r.value.stdout)) : err(r.error);
   }), cancellationSignal());
 
 type CommitIdentity = { readonly name: string; readonly email: string };
