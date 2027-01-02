@@ -49,6 +49,29 @@ describe('undo', () => {
     expect(lastUndo([forgotten])).toMatchObject({ kind: 'call', method: 'memory.restore', params: { text: 'tables over prose', kind: 'rule', here: false } });
   });
 
+  // Only what the user did is theirs to take back: Briefy keeping its own notes is no step of theirs.
+  it('passes over a memory Briefy forgot by itself, and an old one forgotten with no line in the chat', () => {
+    const goal: Stamped = { type: 'goal.merged', goalId: 'g4', branch: 'goal/g4', sha: 'abc', into: 'main', auto: false, carried: [], seq: 9, at: 9 };
+    const scanned = (id: number, seq: number): Stamped => ({ type: 'memory.forgotten', id, kind: 'project', text: `files by type: md ${String(id)}`, here: true, quiet: true, by: 'briefy', seq, at: seq });
+    expect(lastUndo([merged, goal, scanned(1, 10), scanned(2, 11)])).toMatchObject({ method: 'task.revert', params: { taskId: 'g4' } });
+    const back: Stamped = { type: 'goal.reverted', goalId: 'g4', branch: 'goal/g4', summary: '', tasks: [], seq: 12, at: 12 };
+    expect(lastUndo([merged, goal, scanned(1, 10), scanned(2, 11), back])).toMatchObject({ method: 'task.revert', params: { taskId: '3' } });
+    // Before `by` was kept: a quiet forget was Briefy's or the settings dialog's, and any other wrote a line of the user's.
+    expect(lastUndo([merged, { ...forgotten, quiet: true }])).toMatchObject({ params: { taskId: '3' } });
+    expect(lastUndo([merged, { ...forgotten, quiet: true, by: 'user' }])).toMatchObject({ method: 'memory.restore', seq: 7 });
+  });
+
+  // A restore leaves no record of its own: its answer uses the step up, done or already so, and a refusal keeps it.
+  it('goes on to the step before a forget once its restore answered, and keeps the forget after a refusal', () => {
+    const answered = (o: { readonly ok: boolean }): Stamped => ({ type: 'undo.answered', step: 7, ok: o.ok, at: 8, seq: 8 });
+    expect(lastUndo([merged, forgotten, answered({ ok: false })])).toMatchObject({ method: 'memory.restore' });
+    expect(lastUndo([merged, forgotten, answered({ ok: true })])).toMatchObject({ method: 'task.revert', params: { taskId: '3' } });
+  });
+
+  it('offers no merge that landed nothing', () => {
+    expect(lastUndo([killed, { ...merged, seq: 7, at: 7, nothing: true }])).toMatchObject({ method: 'task.resume' });
+  });
+
   // E7. Leaving a project wrote one row of a config file, so putting the row back is the whole inverse — and
   // where `remove` also gave briefy's own checkouts back, the sentence says which half this is rather than
   // letting the word "undone" imply both.
@@ -82,7 +105,7 @@ describe('undo', () => {
   // where it should be, so `^Z` walks past those.
   it('brings a set-aside back to its folder, and leaves a repo that moved or came back alone', () => {
     const aside: Stamped = { type: 'repo.renewed', path: '/Users/dev/code/f_0', previous: '/Users/dev/code/f_0@3fa85f64', name: 'f_0', label: 'f_0 (until 14 Sep)', tasks: 5, facts: 37, how: 'new', seq: 12, at: 12 };
-    expect(lastUndo([aside])).toEqual({ kind: 'call', method: 'repo.renew.undo', params: { path: '/Users/dev/code/f_0', previous: '/Users/dev/code/f_0@3fa85f64' }, says: "keep the old f_0's tasks and notes for this folder", confirm: '' });
+    expect(lastUndo([aside])).toEqual({ kind: 'call', method: 'repo.renew.undo', params: { path: '/Users/dev/code/f_0', previous: '/Users/dev/code/f_0@3fa85f64' }, says: "keep the old f_0's tasks and notes for this folder", confirm: '', seq: 12 });
     expect(lastUndo([{ ...aside, how: 'moved', from: 'todo', seq: 13, at: 13 }]).kind).toBe('none');
     expect(lastUndo([{ ...aside, how: 'back', seq: 14, at: 14 }]).kind).toBe('none');
   });

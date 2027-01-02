@@ -78,7 +78,7 @@ describe('a correction replaces, and every door says what it replaced (row 52)',
     const b = { value: await offlineFront() };
     const { curator, store } = b.value;
     const first = curator.propose({ text: OLD, kind: 'project', source: 'you' });
-    curator.forget(first.ok ? first.value.id : 0);
+    curator.forget(first.ok ? first.value.id : 0, { by: 'user' });
     curator.propose({ text: NEW, kind: 'project', source: 'you' });
     const restored = await handlersFor(b.value).handlers.get('memory.restore')?.({ text: OLD, kind: 'project' });
     expect(restored).toEqual({ ok: true, value: `remembered again: ${OLD}` });
@@ -95,7 +95,7 @@ describe('a correction replaces, and every door says what it replaced (row 52)',
     const said: Stamped[] = [];
     bus.subscribe((e) => said.push(e));
     const kept = curator.propose({ text: 'review the schema before every migration', kind: 'feedback', source: 'import:AGENTS.md', here: true });
-    curator.forget(kept.ok ? kept.value.id : 0);
+    curator.forget(kept.ok ? kept.value.id : 0, { by: 'user' });
     const undo = lastUndo(said);
     if (undo.kind !== 'call') throw new Error('no undo');
     await handlersFor(b.value).handlers.get(undo.method)?.(undo.params);
@@ -113,7 +113,7 @@ describe('a correction replaces, and every door says what it replaced (row 52)',
     expect([before.length, listed()]).toEqual([rows.length, [long]]);
     for (const { text } of rows) {
       const all = store.byKind('rule'), row = all.ok ? all.value.find((m) => m.text === text) : undefined;
-      curator.forget(row?.id ?? 0);
+      curator.forget(row?.id ?? 0, { by: 'user' });
       expect((await handlersFor(b).handlers.get('undo')?.({}, undefined, () => Promise.resolve('here')))?.ok).toBe(true);
     }
     expect([read(), listed()]).toEqual([before, [long]]);
@@ -141,8 +141,10 @@ describe('a correction replaces, and every door says what it replaced (row 52)',
     const b = await offlineFront(), { curator, store } = b;
     const kept = (was === undefined ? curator : forOwner(curator, store)).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1', theirs: true });
     if (was === 'before') store.ownMemory(kept.ok ? kept.value.id : 0, was);
-    curator.forget(kept.ok ? kept.value.id : 0);
+    curator.forget(kept.ok ? kept.value.id : 0, { by: 'user' });
     expect(await handlersFor(b).handlers.get('undo')?.({}, undefined, () => Promise.resolve(who))).toEqual({ ok: true, value: 'undone: remember "deploy on fridays" again' });
+    // Put back, the forget is used up: a second `^Z` goes on to what came before it, here nothing.
+    expect(await handlersFor(b).handlers.get('undo')?.({}, undefined, () => Promise.resolve(who))).toEqual({ ok: true, value: 'nothing to undo' });
     const back = store.byKind('rule');
     expect(back.ok ? back.value.map((m) => [m.text, m.owner, m.before]) : []).toEqual([['deploy on fridays', ...whose]]);
     await b.stop();

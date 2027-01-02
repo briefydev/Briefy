@@ -18,6 +18,9 @@ import type { Memory, Store } from './store.js';
 /** What a task's report left behind, for the result card: "kept: 2 facts, 1 decision" (A7). */
 type Kept = { readonly facts: number; readonly decisions: number };
 
+/** How a row is forgotten: `quiet` with no line in the chat, and `by` whom, the user or Briefy keeping its own notes, which
+ *  `^Z` never takes back (`core/undo.ts`). */
+type Forgetting = { readonly quiet?: boolean; readonly by: 'user' | 'briefy' };
 export type Curator = {
   /** kept: stored (possibly superseding an older near-duplicate) · not kept: exactly this fact already exists (and was
    *  reconfirmed). `ack` is the one sentence every door says of it; `replaced` is every row the write took the place of,
@@ -26,7 +29,7 @@ export type Curator = {
   /** What a finished worker learned and decided flows into memory, as worker-inferred facts that decay unless reconfirmed. */
   readonly ingest: (taskId: string, report: Report, publisher?: EventBus) => Kept;
   /** Forget one fact by id — the only way anything leaves memory on purpose (R16: still the one writer). */
-  readonly forget: (id: number, o?: { readonly quiet?: boolean }) => Result<string, string>;
+  readonly forget: (id: number, o: Forgetting) => Result<string, string>;
   /** The person says a fact already kept is theirs, as it stands: only for a yes of theirs at this machine's own terminal. */
   readonly own: (id: number) => Result<void, Error>;
   /** This repo's own files no longer say a fact somebody else kept or another repo declares too: it stays, as theirs. */
@@ -154,9 +157,9 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
     return saved.ok ? saved : err(saved.error.message);
   };
   /** One row off the store on purpose, said on the bus with what puts it back. */
-  const dropped = (m: Memory, o: { readonly quiet?: boolean } = {}): Result<void, Error> => {
+  const dropped = (m: Memory, o: Forgetting): Result<void, Error> => {
     const gone = store.deleteMemory(m.id);
-    if (gone.ok) bus.emit({ type: 'memory.forgotten', id: m.id, kind: m.kind, text: m.text, here: m.repo !== null, source: m.source, ...whoseSaid(m), ...(o.quiet === true ? { quiet: true } : {}) });
+    if (gone.ok) bus.emit({ type: 'memory.forgotten', id: m.id, kind: m.kind, text: m.text, here: m.repo !== null, source: m.source, ...whoseSaid(m), ...(o.quiet === true ? { quiet: true } : {}), by: o.by });
     return gone.ok ? ok(undefined) : err(gone.error);
   };
   /** Whether a row that says the correction already can stand for it: as trusted as its source, and holding as far. */
@@ -164,7 +167,7 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
     exact.id !== old.id && TRUST[exact.provenance] >= TRUST[p.provenance] && (exact.repo === null || old.repo !== null);
   /** A correction another row says already: that row stands as it is, and the one corrected goes. */
   const givenWay = (old: Memory, stands: Memory, p: Proposal): ReturnType<Curator['propose']> => {
-    const gone = dropped(old, { quiet: true }), replaced = [asReplaced(old)];
+    const gone = dropped(old, { quiet: true, by: 'briefy' }), replaced = [asReplaced(old)];
     if (gone.ok) said(stands, p, stands.expiresAt);
     return gone.ok ? ok({ id: stands.id, kept: true, supersedes: old.id, replaced, ...holding(p, stands.id, replaced) }) : err(gone.error.message);
   };

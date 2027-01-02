@@ -43,7 +43,7 @@ export const settingsHandlers = (b: Pick<Booted, 'bus' | 'folder' | 'repo' | 'st
   ['settings.set', taking(settingsSetParams, 'settings.set needs {line} or {setting}', (p) => {
     if (!('line' in p)) return 'setting' in p ? keptSaid(b.bus, p.here && b.repo !== '' ? b.repo : EVERY, p.setting) : b.tasks.setEffort(p.effort, { askFast: false }).then((said) => { b.bus.emit({ type: 'settings.changed', what: '/effort' }); return ok(said); });
     const forgot = memoryIdOf(FORGET.exec(p.line.trim())?.[1] ?? '');
-    if (forgot !== null) return b.curator.forget(forgot, { quiet: true });
+    if (forgot !== null) return b.curator.forget(forgot, { quiet: true, by: 'user' });
     const [name = ''] = p.line.trim().split(/\s+/u);
     return QUIET.has(name) ? b.front.settings.line(p.line) : err(`${name} is not a choice the settings dialog makes — type it in the composer`);
   })],

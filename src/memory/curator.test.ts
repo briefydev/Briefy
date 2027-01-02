@@ -228,11 +228,11 @@ describe('curator', () => {
     // id is typed `m1` (`rules.ts memoryIdOf`, walk 7): a bare `1` is a task's, and names no memory row in either repo.
     expect(whyOf(store, memoryRef(id), '/repos/a')).toBeNull();
     expect(whyOf(store, memoryRef(id), '/repos/b')).not.toBeNull();
-    const crossed = mine.forget(id);
+    const crossed = mine.forget(id, { by: 'user' });
     expect(crossed.ok).toBe(false);
     expect(crossed.ok ? '' : crossed.error).toContain('/repos/b');
     // The repo that owns it still may, and a caller with no attachment keeps the reach it always had.
-    expect(theirs.forget(id).ok).toBe(true);
+    expect(theirs.forget(id, { by: 'user' }).ok).toBe(true);
   });
 
   // A rule that names workers is text for agents: the worker limits are settings (`/settings`), never read from it.

@@ -79,10 +79,10 @@ describe('memory a developer can see', () => {
     const kept = curator.propose({ text: 'the deploy needs a VPN', kind: 'project', source: 'user' });
     expect(kept.ok).toBe(true);
     const id = kept.ok ? kept.value.id : 0;
-    expect(curator.forget(id).ok).toBe(true);
+    expect(curator.forget(id, { by: 'user' }).ok).toBe(true);
     expect(seen).toEqual([`${String(id)}:the deploy needs a VPN`]);
     expect(listMemories(store, { repo: '/repos/api' })).toHaveLength(0);
-    expect(curator.forget(id).ok).toBe(false);
+    expect(curator.forget(id, { by: 'user' }).ok).toBe(false);
     store.close();
   });
 

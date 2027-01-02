@@ -31,8 +31,15 @@ const delivered = (h: TestHarness, paths: readonly string[] = ['src/ui/editor.ts
   return h;
 };
 
-/** …and the user undoing its merge. */
+/** `taskId`'s merge on the log, Briefy's own where `auto`, as `events` reads it back. */
+const mergedBy = (h: TestHarness, taskId: string, o: { readonly auto: boolean }): void => {
+  const e = { type: 'task.merged' as const, taskId, branch: `briefy/task-${taskId}`, files: [], auto: o.auto, at: Date.now(), repo: h.repo };
+  h.store.appendEvent({ ...e, seq: h.store.nextSeq(e, { persist: false }) ?? 0 });
+};
+
+/** …Briefy merging it, and the user undoing that merge. */
 const reverted = async (h: TestHarness, taskId = '1'): Promise<TestHarness> => {
+  mergedBy(h, taskId, { auto: true });
   h.bus.emit({ type: 'task.reverted', taskId, branch: `briefy/task-${taskId}`, summary: 'the composer' });
   await settled();
   return h;
@@ -48,6 +55,12 @@ const kept = (h: TestHarness): readonly string[] => {
 
 /** How many times a line was put to the user: the record the digest reads and "proposed once" stands on. */
 const proposals = (h: TestHarness): number => h.seen.filter((e) => e.type === 'feedback.proposed').length;
+
+/** Once the bus settles, nothing was put to the user and nothing kept. */
+const askedNothing = async (h: TestHarness): Promise<void> => {
+  await settled();
+  expect([proposals(h), kept(h)]).toEqual([0, []]);
+};
 
 /** What the first card put to the user reads, and the answers it offered. */
 const asked = (h: TestHarness): { text: string; options: readonly string[] } => {
@@ -98,9 +111,19 @@ describe('the things that mean the user had to say something again', () => {
   });
 
   // Developer drive, 2026-12-10: a new feature in the same files came back as "#16: you changed its work after it landed".
-  it('reads a merge the user undid', () => {
-    const c = candidateOf(store(), { type: 'task.reverted', taskId: '1', branch: 'briefy/task-1', summary: 'the composer', seq: 4, at: 4 });
-    expect(c).toMatchObject({ source: 'reversal', shall: UNDONE });
+  const undid: Stamped = { type: 'task.reverted', taskId: '1', branch: 'briefy/task-1', summary: 'the composer', seq: 4, at: 4 };
+  it('reads a merge Briefy decided on that the user undid', () => {
+    const h = delivered(bootHarness());
+    mergedBy(h, '1', { auto: true });
+    expect(candidateOf(h.store, undid)).toMatchObject({ source: 'reversal', shall: UNDONE });
+  });
+
+  // One the user merged is their own to undo, and a goal's part has no merge of its own: a goal undone asks nothing.
+  it('reads nothing in an undo of the user’s own merge, or of a goal’s part', () => {
+    const h = delivered(bootHarness());
+    expect(candidateOf(h.store, undid)).toBe(null);
+    mergedBy(h, '1', { auto: false });
+    expect(candidateOf(h.store, undid)).toBe(null);
   });
 
   it('finds nothing in an event that is not one of them', () => {
@@ -142,8 +165,15 @@ describe('proposed once, and kept only on the user’s y', () => {
       h.bus.emit({ type: 'task.told', taskId, text: 'show meaningful info' });
       h.bus.emit({ type: 'task.told', taskId, text: 'put the question in open_questions and carry on', by: 'briefy' });
     }
-    await settled();
-    expect([proposals(h), kept(h)]).toEqual([0, []]);
+    await askedNothing(h);
+  });
+
+  // A goal the user merged, undone: its parts are reverted with it, and none was a merge Briefy decided on.
+  it('puts no card up for the five tasks a goal carried, undone with it', async () => {
+    const h = looped('y'), ids = ['1', '2', '3', '4', '5'];
+    for (const taskId of ids) delivered(h, ['src/ui/editor.ts'], taskId);
+    for (const taskId of ids) h.bus.emit({ type: 'task.reverted', taskId, branch: `briefy/task-${taskId}`, summary: 'the composer' });
+    await askedNothing(h);
   });
 
   it('proposes one line once, however many times the same thing happens', async () => {

@@ -21,7 +21,7 @@ export const proposeLine = (curator: Curator, o: Line): ReturnType<Curator['prop
 
 /** Those rows taken off, each said by its number and words. */
 export const forgetLeft = (curator: Curator, rows: readonly Memory[]): readonly string[] =>
-  rows.flatMap((m) => (curator.forget(m.id, { quiet: true }).ok ? [`  forgotten, as its file no longer says it (${memoryRef(m.id)}): ${m.text}`] : []));
+  rows.flatMap((m) => (curator.forget(m.id, { quiet: true, by: 'briefy' }).ok ? [`  forgotten, as its file no longer says it (${memoryRef(m.id)}): ${m.text}`] : []));
 
 /** Keep the line and say what happened, in the curator's own ack. */
 export const keep = (curator: Curator, o: Line): string => {
