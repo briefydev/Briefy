@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completeSentences, gitSaid, joinSaid, plainly } from './sentences.js';
+import { completeSentences, gitSaid, joinSaid, plainly, refusedSaid } from './sentences.js';
 
 const MAX = 400;
 
@@ -85,5 +85,13 @@ describe('plainly — an error as a person reads it', () => {
   it('keeps the path the error is about, and drops it only where the caller names it already', () => {
     expect(plainly("ENOENT: no such file or directory, open '/w/src/a.ts'")).toBe('no such file or directory: /w/src/a.ts');
     expect(plainly("EACCES: permission denied, scandir '/w'", '/w')).toBe('permission denied');
+  });
+});
+
+describe('refusedSaid — one way to say a git write that was refused', () => {
+  it('says nothing of a write git made, and git’s own reason for one it refused, from a string or an Error', () => {
+    const said = (why: string): string => `the ref stays (${why})`;
+    expect([refusedSaid({ ok: true }, said), refusedSaid({ ok: false, error: 'fatal: cannot lock ref' }, said), refusedSaid({ ok: false, error: new Error('Command failed: git update-ref\nerror: bad object') }, said)])
+      .toEqual(['', 'the ref stays (cannot lock ref)', 'the ref stays (bad object)']);
   });
 });

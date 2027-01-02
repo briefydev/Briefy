@@ -1,7 +1,7 @@
 // A landing or an undo cut between git and its rows is finished at the next start from git's own record, once; anything
 // else is let go unchanged. And a merge asked while its repo stops is refused before the branch moves.
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { orError } from '../core/result.js';
 import { stepped, stepping, stepsOn } from '../core/short-steps.js';
@@ -271,4 +271,14 @@ it('refuses a merge asked while its repo stops, before the branch moves, and the
   stepped(r.repo, 'g9');
   await closing;
   expect(stopped).toBe(true);
+});
+
+it('lands all the same where git keeps no record of the landing, and says so on its line', async () => {
+  const r = await ready(), lock = resolve(r.repo, git(r.repo, ['rev-parse', '--git-path', `refs/briefy/moving/task/${r.id}/landing/main.lock`]).trim());
+  mkdirSync(dirname(lock), { recursive: true });
+  writeFileSync(lock, '');
+  const line = await merge(r);
+  rmSync(lock);
+  expect(line).toContain('nothing records this landing for the next start, so a cut midway through it would not be finished or said then (');
+  expect([board(r.store, r.id)?.state, left(r)]).toEqual(['merged', '']);
 });

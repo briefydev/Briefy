@@ -7,7 +7,7 @@ import { branchOf } from '../core/branch.js';
 import { namesWork, untitled } from '../core/task-name.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import type { AdapterId } from '../workers/adapter.js';
-import { daemonGit } from '../workers/daemon-git.js';
+import { daemonGit } from '../workers/daemon-git.js'; import { refusedSaid } from '../core/sentences.js';
 import { advanceBranch, awayOf, followedTip, followHead, renamedBranch } from '../workers/head.js';
 import type { Leased, Pool } from '../workers/pool.js';
 import { untilFree } from '../workers/worktree.js';
@@ -94,14 +94,15 @@ const moved = async (repo: string, l: Leased, want: string, moves: (to: string) 
 /** A room ended — closed for good, or found so at boot — with nothing of its own: no commit past where it began, no turn
  *  `/undo` took back and keeps, nothing left uncommitted (`results.ts reclaim` keeps a checkout that holds any). Its checkout and its branch go — an
  *  empty branch is a name in your `git branch` and nothing more — and its turns with them (`sweepLedgers`). Whether they went. */
-export const dropEmpty = async (d: { readonly store: Store; readonly repo: string; readonly bus: Pick<EventBus, 'emit'> }, row: TaskRow): Promise<boolean> => {
-  const tip = await emptyTip(d.repo, row);
-  if (tip === null || (await reclaim(d.store, d.repo, { id: row.id, kind: 'task', worktree: row.worktree, branch: row.branch }, { bus: d.bus })) !== 'gone') return false;
-  await daemonGit(d.repo, ['update-ref', '-d', `refs/heads/${row.branch ?? ''}`, tip]);
+export const dropEmpty = async (d: { readonly store: Store; readonly repo: string; readonly bus: Pick<EventBus, 'emit'> }, row: TaskRow): Promise<string | null> => {
+  const tip = await emptyTip(d.repo, row), branch = row.branch ?? '';
+  if (tip === null || (await reclaim(d.store, d.repo, { id: row.id, kind: 'task', worktree: row.worktree, branch: row.branch }, { bus: d.bus })) !== 'gone') return null;
+  const kept = refusedSaid(await daemonGit(d.repo, ['update-ref', '-d', `refs/heads/${branch}`, tip]), (why) => `its branch ${branch} stays, as git did not delete it (${why}) — \`git branch -D ${branch}\` does`);
+  if (kept !== '') return `it changed nothing, so its checkout is gone; ${kept}`;
   // '' and not null, which the store reads as "leave it": a row with no branch has no work (`results.ts withBranch`).
   d.store.updateTask(row.id, { branch: '' });
   await sweepLedgers(d.repo);
-  return true;
+  return 'it changed nothing, so its checkout and branch are gone';
 };
 
 /** Whether a room holds an undone turn, or turns git could not list: either keeps its branch. */

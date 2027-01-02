@@ -18,7 +18,8 @@ import { diffOf, hunksAnswer } from './branch-diff.js';
 import { createGiveBacks, givenBack, landings, reclaimOnMerge, reclaimSpent } from './reclaim.js';
 // The repo, the store and the finished task are the product's own shape, so one fixture builds them and both
 // files that act on a finished task read it (R7, and jscpd is a gate).
-import { bareOrigin, board, branchOf, git, readyTask, type Ready } from './task-fixture.js';
+import { bareOrigin, board, branchOf, commitMore, git, readyTask, type Ready } from './task-fixture.js';
+import { lockedBranch } from '../workers/head-fixture.js';
 import { DECLARATION } from './checks.js';
 import { approvedGoal, bootPlanned, stoppableWorker } from '../evals/scripted.js';
 import { adapterOf, toolEvent } from '../evals/kit.js';
@@ -633,6 +634,15 @@ describe('/merge, /drop and /pr say what git actually did', () => {
     expect(dropped.ok).toBe(true);
     expect(dropped.ok ? dropped.value : '').not.toContain('fatal');
     expect(board(store, id)?.worktree).toBe('');
+  });
+
+  it('keeps a checkout whose branch cannot take its last commit, and gives that reason, not advice to remove it by hand', async () => {
+    const r = await readyTask();
+    commitMore(r.path);
+    lockedBranch(r.path, branchOf(r));
+    const dropped = await dropTask({ store: r.store, bus: createBus() }, r.id);
+    expect(dropped.ok ? '' : dropped.error).toContain(`kept the checkout of task #${r.id} — ${branchOf(r)} did not take the checkout's last commit (`);
+    expect([dropped.ok ? '' : dropped.error.includes('remove it yourself'), existsSync(r.path)]).toEqual([false, true]);
   });
 
   it('gives the reason a push failed, not the tail of the advice under it', async () => {

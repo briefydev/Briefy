@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { paths } from '../core/paths.js';
 import { insidePath } from '../core/same-path.js';
 import { tryCatch } from '../core/result.js';
-import { gitSaid } from '../core/sentences.js';
+import { gitSaid, refusedSaid } from '../core/sentences.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { gitIn } from '../workers/worktree.js';
 import { ownCheckoutsRemoved } from '../workers/cut.js';
@@ -104,8 +104,8 @@ const rewound = async (c: CopiedHere): Promise<string | null> => {
   if (!soft.ok) return `the copies stay: their commit could not be rewound — ${gitSaid(soft.error.message)}`;
   const unstaged = await gitIn(c.folder, ['--literal-pathspecs', 'reset', '-q', `${c.commit}~1`, '--', ...paths.value.split('\0').filter((p) => p !== '')]);
   if (unstaged.ok) return null;
-  await gitIn(c.folder, ['reset', '-q', '--soft', c.commit]);
-  return `the copies stay: they could not be taken out of the safety net — ${gitSaid(unstaged.error.message)}`;
+  const back = refusedSaid(await gitIn(c.folder, ['reset', '-q', '--soft', c.commit]), (why) => `; your branch is one commit before theirs with them staged, as git did not go back to it (${why}) — \`git reset --soft ${c.commit}\` does`);
+  return `the copies stay: they could not be taken out of the safety net — ${gitSaid(unstaged.error.message)}${back}`;
 };
 
 /** **The copies a line's drops made, taken back with the line**: Briefy's copy commit is undone — only while it is on

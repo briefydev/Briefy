@@ -4,7 +4,7 @@ import type { Result } from '../core/result.js';
 import { takingUp } from '../workers/branch-hold.js';
 import { commitFiles, tempRepo } from '../workers/fixture.js';
 import { git } from './results.js';
-import { putBack, setAsideMerged, setAsideSpent } from './set-aside.js';
+import { nameTaken, putBack, setAsideMerged, setAsideSpent } from './set-aside.js';
 
 const BRANCH = 'feat/orders', ASIDE = 'refs/briefy/tasks/1';
 const row = { id: '1', kind: 'task' as const, state: 'merged', branch: BRANCH, worktree: '' };
@@ -72,5 +72,20 @@ describe('a branch a landing sets aside while its task is resumed', () => {
     const counted: Git = (at, args) => { if (args[1] === '-D') deletes.push(args.join(' ')); return git(at, args); };
     await Promise.all([merged(counted, repo), merged(counted, repo)]);
     expect([deletes, await refs()]).toEqual([[`branch -D ${BRANCH}`], [ASIDE]]);
+  });
+});
+
+describe('a set-aside name', () => {
+  it('is no other branch’s where the branch put back holds its tip, though git left its aside ref', async () => {
+    const { repo } = await landed(), at = { id: '1', branch: BRANCH };
+    await merged(git, repo);
+    // Put back and gone on, with the aside ref still there, as where git did not delete it.
+    await git(repo, ['branch', BRANCH, ASIDE]);
+    await git(repo, ['switch', '-q', BRANCH]);
+    await commitFiles(repo, { 'MORE.md': 'more\n' }, 'more');
+    await git(repo, ['switch', '-q', 'main']);
+    expect(await nameTaken(git, repo, at)).toBe(false);
+    await git(repo, ['branch', '-f', BRANCH, 'main']);
+    expect(await nameTaken(git, repo, at)).toBe(true);
   });
 });
