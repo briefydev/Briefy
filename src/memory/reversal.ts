@@ -51,7 +51,7 @@ const changedSince = (store: Book, id: string): string => {
   return `goal ${id} ${own === undefined ? 'or a task of it changed since it was checked' : `changed since it was checked: its task #${own.id} merged again by itself`}, so Briefy does not put it back`;
 };
 
-/** What an undo writes: each task back to `done`, then the goal's event where it is a goal's (`results.ts restoreReversal`). */
+/** What an undo writes: each task back to `done`, then the goal's event where it is a goal's (`goal-tasks.ts restoreReversal`). */
 export const reversalMoves = (store: Book, row: { readonly kind: 'task' | 'goal'; readonly id: string }, repo: string): { readonly parts: readonly Move[]; readonly goal: Said<'goal.reverted'> | null } => {
   const goal = row.kind === 'goal' ? goalMove(store, row.id, repo) : null;
   return { parts: goal?.parts ?? [taskMove(store, row.id, repo)], goal: goal?.event ?? null };

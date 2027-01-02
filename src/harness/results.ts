@@ -40,7 +40,7 @@ import { checkoutBranch, tipOf } from '../workers/branch-history.js';
 import { refusedLanding } from './land-fix.js';
 import { nameTaken, putBack, readThrough, setAsideMerged } from './set-aside.js';
 import type { RowReview } from '../core/board-row.js';
-import { restoreReversal, rowSaved } from './task-row.js'; import { CUT_OFF, unlessCut, type Off } from '../core/cut-off.js';
+import { rowSaved } from './task-row.js'; import { restoreReversal } from './goal-tasks.js'; import { CUT_OFF, unlessCut, type Off } from '../core/cut-off.js';
 import { saveFinal } from './kept-saved.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { exportsWritten } from './exports-guard.js';

@@ -16,7 +16,7 @@ import { checksLine, gatedRecord, pinnedWhole, ranIn, runnerIn, verdictSaid } fr
 import { landWhere } from './merge-into.js';
 import { markMerged } from './landed.js';
 import { git, inCheckout, mergeTask } from './results.js';
-import { restoreReversal } from './task-row.js';
+import { restoreReversal } from './goal-tasks.js';
 import { toolHome } from '../core/paths.js';
 import { readyTask } from './task-fixture.js';
 import { transcriptLines } from '../ui/conversation.js';

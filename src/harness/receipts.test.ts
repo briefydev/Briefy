@@ -11,7 +11,7 @@ import { flakyOf } from './steady.js';
 import { clean, type Check } from './verify.js';
 import { beforeCompletion, recordCompletion } from './task-completion.js';
 import { checkReversal, goalUndone } from '../memory/reversal.js';
-import { restoreReversal } from './task-row.js';
+import { restoreReversal } from './goal-tasks.js';
 import { takenBack } from './merge-wait.js';
 import { createCompletions } from './completion-run.js';
 import * as completionRun from './completion-run.js';
