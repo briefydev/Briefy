@@ -34,26 +34,52 @@ import { gitDirsOf, uncommittedWork, type Worktree } from './worktree.js';
  *
  *  A worktree with no branch of its own — the goal's integration checkout, a caller that passed a bare path —
  *  has nothing to advance and says so quietly. */
+/** **Who may make a branch that is not there.** The task's own movers (`followHead`, `lastMove`) make it again at HEAD, so
+ *  work whose branch the user deleted keeps a name; every other caller only reads: a name that is gone stays gone, and
+ *  the commit answered is HEAD's. */
+type Missing = 'make' | 'leave';
 export const advanceBranch = async (w: Moving): Promise<Result<string, Error>> => {
-  const aim = await advanced(w);
+  const aim = await advanced(w, 'leave');
   return aim.ok ? ok(aim.value.to) : aim;
 };
 type Moving = Pick<Worktree, 'path' | 'branch' | 'repo'>;
-const moveOnce = async (w: Moving): Promise<Result<Aim, Error>> => {
+
+/** The names a checkout's branch was renamed from in this process, each to the name it took (null where the rename
+ *  failed). Set before the rename writes, so a mover that finds the old name gone always finds it here. */
+const renames = new Map<string, Promise<string | null>>();
+const renameKey = (w: Pick<Moving, 'path' | 'branch'>): string => `${w.path}\u0000${w.branch}`;
+/** A checkout's branch renamed by `rename`, which answers the name taken, or null where it kept its name. */
+export const renamedBranch = async (w: Pick<Moving, 'path' | 'branch'>, rename: () => Promise<string | null>): Promise<string | null> => {
+  const key = renameKey(w), to = rename();
+  renames.set(key, to);
+  const taken = await to;
+  // The name taken is the branch itself from now on, never an older rename of it.
+  renames.delete(taken === null ? key : renameKey({ path: w.path, branch: taken }));
+  return taken;
+};
+
+const moveOnce = async (w: Moving, missing: Missing): Promise<Result<Aim, Error>> => {
   // `daemonGit`, not `gitIn`: `update-ref` runs the `reference-transaction` hook, and a repo that keeps its hooks in the tree
   // would have the daemon run the checkout's own copy, mid-task, with the daemon's permissions.
   const head = await daemonGit(w.path, ['rev-parse', 'HEAD']);
   if (!head.ok) return head;
   const aim = await aimOf(w, head.value);
+  if (aim.tip === null) {
+    // Gone because it was renamed: the name it took is moved, and the old one is never made again.
+    const to = await (renames.get(renameKey(w)) ?? Promise.resolve(null));
+    if (to !== null) return moveOnce({ ...w, branch: to }, missing);
+    // A reader makes no branch: HEAD, which it answers, is the work.
+    if (missing === 'leave') return ok(aim);
+  }
   // Written only over the tip that was read: Briefy itself may have moved the branch since (`carry.ts`).
   const moved = await daemonGit(w.path, ['update-ref', `refs/heads/${w.branch}`, aim.to, ...(aim.tip === null ? [] : [aim.tip])]);
   return moved.ok ? ok(aim) : moved;
 };
 /** Another look may move the branch between the read and the write, so one that fails is made once more on what is there now. */
-const advanced = async (w: Moving): Promise<Result<Aim, Error>> => {
+const advanced = async (w: Moving, missing: Missing): Promise<Result<Aim, Error>> => {
   if (w.branch === '') return ok({ to: '', tip: null, away: null });
-  const moved = await moveOnce(w);
-  return moved.ok ? moved : moveOnce(w);
+  const moved = await moveOnce(w, missing);
+  return moved.ok ? moved : moveOnce(w, missing);
 };
 
 /** Where the checkout's HEAD is while the task's branch stays, as a row says it; null where the branch goes with it. */
@@ -66,7 +92,7 @@ export const awayOf = async (w: Pick<Worktree, 'path' | 'branch'>): Promise<stri
 /** The branch's last move before HEAD leaves where it is, and a name for each commit there that no branch or tag has: where
  *  HEAD is, and where it was before each checkout. Answers where the branch goes, or null where it could not be moved. */
 export const lastMove = async (w: Moving, said: Said = toLog): Promise<Aim | null> => {
-  const aim = await advanced(w);
+  const aim = await advanced(w, 'make');
   if (w.branch !== '') await strayKept(w, said);
   return aim.ok ? aim.value : null;
 };
@@ -192,7 +218,7 @@ export const followHead = (w: Worktree, hears?: (away: string | null) => void): 
   let waiting = false;
   let away: string | null = null;
   const move = async (): Promise<void> => {
-    const aim = await advanced(w);
+    const aim = await advanced(w, 'make');
     if (!aim.ok || aim.value.away === away) return;
     away = aim.value.away;
     hears?.(away);
