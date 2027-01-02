@@ -6,9 +6,10 @@
 //      base the PR is actually opened on, whatever the local branch of that name holds.
 //   2. `syncBase`: after a merge on GitHub the local branch follows, the way `git pull` would: fast-forward where it
 //      can, and a merge where the checkout carries commits of its own (Briefy's `.briefy.json` declaration is one).
-//      Git's own guard stands — a merge that would touch the user's uncommitted work is refused, never forced.
+//      Git's own guard stands, and only a merge this step began is aborted: one of the user's is said (`ownStep`).
 import { err, type Result } from '../core/result.js';
 import { git } from './results.js';
+import { ownStep } from '../workers/unfinished.js';
 
 /** `origin/<base>` freshly fetched, or `base` itself where there is no remote to ask (a repo that does not publish). */
 export const remoteBase = async (cwd: string, base: string): Promise<string> => {
@@ -39,10 +40,9 @@ export const syncBase = async (cwd: string, base: string, o: { readonly mayMerge
   if (forward.ok) return '';
   if (forward.error.startsWith('local sync held:')) return `${base} was not brought up to date: ${forward.error}`;
   if (!o.mayMerge) return `${base} has commits of its own here — \`git pull\` brings origin/${base} in`;
-  const merged = await syncWrite(cwd, ['merge', '--no-edit', '--quiet', `origin/${base}`], o.guard);
+  const merged = await ownStep(cwd, { step: () => syncWrite(cwd, ['merge', '--no-edit', '--quiet', `origin/${base}`], o.guard), undo: () => git(cwd, ['merge', '--abort']), ends: ['merge'] });
   if (merged.ok) return '';
   if (merged.error.startsWith('local sync held:')) return `${base} was not brought up to date: ${merged.error}`;
-  await git(cwd, ['merge', '--abort']);
   return `${base} is checked out and could not take origin/${base}: ${merged.error}`;
 };
 

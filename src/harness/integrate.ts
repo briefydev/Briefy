@@ -11,7 +11,7 @@ import { oneAtATime } from '../core/serialize.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { RULES_FILES, withRulesAside } from '../workers/rules-files.js';
 import { createWorktree, type Worktree } from '../workers/worktree.js';
-import { abortRecorded, heldSaid, recordedMerge } from '../workers/unfinished.js';
+import { abortRecorded, heldSaid, recordedMerge, unfinishedIn } from '../workers/unfinished.js';
 import type { Report } from '../workers/report.js';
 import type { TaskRow } from '../memory/store.js';
 
@@ -40,12 +40,6 @@ const unmerged = async (goal: Worktree): Promise<readonly string[]> =>
 const dirty = async (goal: Worktree): Promise<boolean> => {
   const status = await inGoal(goal, ['status', '--porcelain', '--untracked-files=no']);
   return status.ok && status.value.trim() !== '';
-};
-
-/** A failed merge is undone, never overwritten: `merge --abort` puts the tree back, and anything still dirty is
- *  someone's work — it is reported, not destroyed (R20 review: a hard reset here would delete it). */
-const restore = async (goal: Worktree): Promise<void> => {
-  await inGoal(goal, ['merge', '--abort']);
 };
 
 /** Earlier PR fixes detached the goal checkout (`carry.ts`). Recover only a fast-forward of its own branch:
@@ -80,10 +74,12 @@ export const landBranch = (goal: Worktree, branch: string, message: string): Pro
     const attached = await onGoalBranch(goal);
     if (!attached.ok) return attached;
     if (await isLanded(goal, branch)) return ok({ kind: 'landed' });
-    const merged = await inGoal(goal, ['merge', '--no-ff', '-m', message, branch]);
+    const stood = await unfinishedIn(goal.path), merged = await inGoal(goal, ['merge', '--no-ff', '-m', message, branch]);
     if (merged.ok) return (await isLanded(goal, branch)) ? ok({ kind: 'landed' }) : err(`the goal branch ${goal.branch} does not hold ${branch}; landing was not recorded`);
+    // A merge that stood before this one, clean and uncommitted, is someone's: said, not aborted.
+    if (!stood.read || stood.ops.includes('merge')) return err(await heldSaid(goal.path, merged.error.message.trim(), ', so it was not aborted'));
     const files = await unmerged(goal);
-    await restore(goal);
+    await inGoal(goal, ['merge', '--abort']);
     if (files.length > 0) return ok({ kind: 'conflict', files });
     return err(merged.error.message.trim());
   }));

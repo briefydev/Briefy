@@ -168,6 +168,21 @@ describe('integration by git', () => {
     for (const w of [goal, mine, theirs, other]) await removeWorktree(w);
   });
 
+  // A merge begun by hand whose result is the branch as it stands leaves nothing to commit, so the checkout reads clean.
+  it('keeps a merge of anyone else’s that stands clean and uncommitted, and says it with git’s ways out', async () => {
+    const { repo, opened } = await openedOn('clean merge');
+    if (!opened.ok) throw opened.error;
+    const goal = opened.value, other = await taskBranch(repo, 'task-cm', 'c.txt', 'other\n');
+    git(goal.path, ['checkout', '-q', '-b', 'by-hand']);
+    git(goal.path, ['commit', '-q', '--allow-empty', '-m', 'nothing']);
+    git(goal.path, ['checkout', '-q', goal.branch]);
+    git(goal.path, ['merge', '-q', '--no-ff', '--no-commit', 'by-hand']);
+    const held = await landBranch(goal, other.branch, 'land other');
+    const said = held.ok ? '' : held.error;
+    expect([said.includes(`a merge is in progress in ${goal.path}`), said.endsWith(', so it was not aborted'), git(goal.path, ['rev-parse', 'MERGE_HEAD']).trim()]).toEqual([true, true, git(goal.path, ['rev-parse', 'by-hand']).trim()]);
+    for (const w of [goal, other]) await removeWorktree(w);
+  });
+
   it('says git’s whole refusal where a lock holds the goal’s index, its path in it, and takes no lock away', async () => {
     const { repo, opened } = await openedOn('held index');
     if (!opened.ok) throw opened.error;

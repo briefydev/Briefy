@@ -1,9 +1,9 @@
 // The base as GitHub has it: a PR's "before" is read against `origin/<base>`, and after a merge on GitHub the user's
 // own branch follows — fast-forward where it can, a merge only where full-auto may make one.
 import { describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { NO_RULES, tempRepo } from '../workers/fixture.js';
 import { bareOrigin, git } from './task-fixture.js';
 import { freshness, remoteBase, syncBase } from './base-sync.js';
@@ -56,6 +56,36 @@ describe('the base, as GitHub has it', () => {
     expect(head(repo, 'main')).toBe(own);
     expect(await syncBase(repo, 'main', { mayMerge: true })).toBe('');
     expect(git(repo, ['merge-base', '--is-ancestor', head(other, 'HEAD'), 'main']).trim()).toBe('');
+  });
+
+  it('aborts its own merge of origin that conflicts, and main stays on its own commit', async () => {
+    const { repo } = await published();
+    writeFileSync(join(repo, 'merged.txt'), 'mine\n');
+    git(repo, ['add', 'merged.txt']);
+    git(repo, ['commit', '-q', '-m', 'the same file, other text']);
+    const own = head(repo, 'main');
+    expect(await syncBase(repo, 'main', { mayMerge: true })).toContain('it was aborted, so nothing was changed');
+    expect([head(repo, 'main'), readFileSync(join(repo, 'merged.txt'), 'utf8'), existsSync(join(repo, '.git', 'MERGE_HEAD'))]).toEqual([own, 'mine\n', false]);
+  });
+
+  // A merge the user was resolving by hand was aborted with Briefy's own, its resolution thrown away.
+  it('keeps a merge of the user’s own that stands half resolved, and says so', async () => {
+    const { repo } = await published();
+    const resolving = (text: string): void => { writeFileSync(join(repo, 'f'), text); git(repo, ['add', 'f']); };
+    resolving('base\n');
+    git(repo, ['commit', '-q', '-m', 'base']);
+    git(repo, ['checkout', '-q', '-b', 'side']);
+    resolving('side\n');
+    git(repo, ['commit', '-q', '-m', 'side']);
+    git(repo, ['checkout', '-q', 'main']);
+    resolving('mine\n');
+    git(repo, ['commit', '-q', '-m', 'mine']);
+    expect(() => git(repo, ['merge', '-q', 'side'])).toThrow();
+    resolving('resolved\n');
+    const merging = head(repo, 'MERGE_HEAD');
+    const said = await syncBase(repo, 'main', { mayMerge: true });
+    expect([said.includes(`a merge is in progress in ${repo}`), said.includes('it stood before this step, so it was not aborted')]).toEqual([true, true]);
+    expect([readFileSync(join(repo, 'f'), 'utf8'), git(repo, ['show', ':f']), head(repo, 'MERGE_HEAD')]).toEqual(['resolved\n', 'resolved\n', merging]);
   });
 });
 
