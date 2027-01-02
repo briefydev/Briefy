@@ -111,9 +111,9 @@ const ownHead = (store: Store, row: Pick<Landable, 'id' | 'kind'>): Result<strin
  *  when newer tasks were cut at main's tip under their names. The branch holds this work only while it holds the commit it
  *  recorded (`branchHolds`). One that recorded no commit of its own holds nothing a branch could have landed; a row that
  *  recorded none at all is read by its branch, as before. */
-const holdsOwn = async (store: Store, repo: string, row: Landable & { readonly base: string }): Promise<Result<boolean, Error>> => {
+const holdsOwn = async (store: Store, repo: string, row: Landable & { readonly base: string; readonly made?: string }): Promise<Result<boolean, Error>> => {
   const own = ownHead(store, row);
-  return own.ok ? ok(own.value === '' || (await branchHolds(repo, row, own.value))) : own;
+  return own.ok ? ok(own.value === '' || row.made !== undefined || (await branchHolds(repo, row, own.value))) : own;
 };
 
 /** Whether no worker is on the work, so what of it is in its landing branch has landed (`AT_REST`). */
@@ -122,27 +122,27 @@ export const finishedForMerge = (row: Pick<Work, 'state'>): boolean => row.state
 /** `vouched`: your `/merge` of a goal awaiting its judgment (`merge-wait.ts ownerMergeWord`), or the judgment of a goal
  *  whose tasks all settled (`judgedInHome`). A goal's branch can reach main inside another goal's: without this,
  *  `/merge` would say "nothing to merge … /drop" while the goal waits for good. */
-type Outside = Landable & Pick<Work, 'base' | 'state' | 'landsOn' | 'summary' | 'landed'> & { readonly vouched?: boolean };
+type Outside = Landable & Pick<Work, 'base' | 'state' | 'landsOn' | 'summary' | 'landed'> & { readonly vouched?: boolean; /** The commit it landed as, where Briefy made it (`finish-moves.ts`): that landing is read, down git's history alone, and the branch is not needed. */ readonly made?: string };
 const mayCount = (row: Outside, onto: string, home: string): boolean =>
   (finishedForMerge(row) || row.vouched === true) && (row.base ?? '') !== '' && onto !== '' && onto === home;
 
 /** No check ran on work landed outside Briefy: where its newest verdict holds it, the merge says so in that verdict's words.
- *  A task with a pull request is left out: GitHub's own checks decided that merge. Work there by content alone says so. */
-const heldNote = (store: Store, row: Landable, how: Landed): { readonly note?: string } => {
+ *  A task with a pull request is left out: GitHub's own checks decided that merge. Work there by content alone says so and names no commit. */
+const heldNote = (store: Store, row: Outside, how: Landed): { readonly sha: string; readonly note?: string } => {
   const gate = row.kind === 'task' && valueOr(store.prOf(row.id), null) === null ? verdictGate(newestVerdict(store, row.id), onBaseOf(store, row.id)) : null;
   const note = [how === 'merged' ? '' : how, gate === null || saysUngated(gate) ? '' : gate].filter((n) => n !== '').join(' · ');
-  return note === '' ? {} : { note };
+  return { sha: how === 'merged' ? row.made ?? '' : '', ...(note === '' ? {} : { note }) };
 };
 /** **Work already in your landing branch landed outside Briefy**, and is merged now. Said so where it was: true. */
 export const landedOutside = async (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, row: Outside, onto: string): Promise<Result<boolean, Error>> => {
   const base = row.base ?? '';
   // The branch the work lands on is its landing branch (task row 123): kept with it, it is the one meant, whichever it is.
   const home = row.landsOn ?? (await homeOf(repo));
-  const how = mayCount(row, onto, home) ? await landedIn(repo, { base, tip: await tipOf(repo, row.branch, base) }, onto) : null;
+  const how = mayCount(row, onto, home) ? await landedIn(repo, row.made === undefined ? { base, tip: await tipOf(repo, row.branch, base) } : { base: `${row.made}^1`, tip: row.made }, onto) : null;
   if (how === null) return ok(false);
   const own = await holdsOwn(deps.store, repo, { ...row, base });
   if (!own.ok || !own.value) return own.ok ? ok(false) : own;
-  const saved = await reconcileMerged(deps, repo, row, { files: [], auto: false, sha: '', into: onto, ...heldNote(deps.store, row, how) });
+  const saved = await reconcileMerged(deps, repo, row, { files: [], auto: false, into: onto, ...heldNote(deps.store, row, how) });
   return saved.ok ? ok(true) : saved;
 };
 

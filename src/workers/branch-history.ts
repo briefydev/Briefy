@@ -67,9 +67,19 @@ const inHistory = async (repo: string, { base, tip }: { readonly base: string; r
   const inLine = await isIn(repo, tip, onto);
   const carried = inLine ? await tookIn(repo, tip, onto) : await pickedIn(repo, base, tip, onto);
   if (!inLine && carried.length === 0) return false;
-  const said = await daemonGit(repo, ['log', '--format=%B', `${tip}..${onto}`]);
-  const reverted = new Set([...(said.ok ? said.value : '').matchAll(REVERTS)].map((m) => m[1] ?? ''));
+  const reverted = await revertsOn(repo, tip, onto);
   return ![...own, ...carried].some((sha) => reverted.has(sha));
+};
+
+/** What git's own reverts on `onto` past `from` take back: each commit one names, to the newest revert that names it. */
+export const revertsOn = async (repo: string, from: string, onto: string): Promise<ReadonlyMap<string, string>> => {
+  const said = await daemonGit(repo, ['log', '--format=%H%n%B%x00', `${from}..${onto}`]);
+  const named = new Map<string, string>();
+  for (const entry of (said.ok ? said.value : '').split('\0')) {
+    const [sha = '', ...body] = entry.trim().split('\n');
+    for (const m of body.join('\n').matchAll(REVERTS)) if (!named.has(m[1] ?? '')) named.set(m[1] ?? '', sha);
+  }
+  return named;
 };
 
 /** The paths two commits differ in, each whole as git names it (`-z`): a rename as its two paths, a change of mode or of a

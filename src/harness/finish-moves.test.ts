@@ -1,0 +1,200 @@
+// A landing or an undo cut between git and its rows is finished at the next start from git's own record, once; anything
+// else is let go unchanged. And a merge asked while its repo stops is refused before the branch moves.
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, it, onTestFinished } from 'vitest';
+import { orError } from '../core/result.js';
+import { stepped, stepping, stepsOn } from '../core/short-steps.js';
+import { BY_CONTENT } from '../workers/branch-history.js';
+import { recording } from './fixture.js';
+import { finishMoves } from './finish-moves.js';
+import { sweptOnto } from './landed.js';
+import { landedFrom } from './merge-into.js';
+import { mergeTask, revertMerge } from './results.js';
+import { board, branchOf, commitMore, git, landsByRebase, readyTask, type Ready } from './task-fixture.js';
+
+/** What the repo's refs say of `ref`, and of the moves a cut left. */
+const at = (repo: string, ref: string): string => git(repo, ['rev-parse', '--verify', ref]).trim();
+const left = (r: Ready): string => git(r.repo, ['for-each-ref', '--format=%(refname)', 'refs/briefy/moving/']).trim();
+const finish = (r: Ready): Promise<readonly string[]> => finishMoves({ store: r.store, bus: recording(r.store).bus }, r.repo);
+const landedOf = (r: Ready): string => { const row = r.store.task(r.id); return row.ok ? row.value?.landed ?? '' : ''; };
+/** Briefy's merge of the ready task, said. */
+const merge = async (r: Ready): Promise<string> => { const asked = await mergeTask({ store: r.store, bus: recording(r.store).bus }, r.repo, r.id); return orError(asked); };
+/** The task landed by hand in `main`, as a landing cut after the branch moved leaves it: its commit. */
+const byHand = (r: Ready): string => { git(r.repo, ['merge', '--no-ff', '-q', '-m', 'land it', branchOf(r)]); return at(r.repo, 'HEAD'); };
+const landingRef = (r: Ready, sha: string): void => { git(r.repo, ['update-ref', `refs/briefy/moving/task/${r.id}/landing/main`, sha]); };
+/** The start saves the undo the reverts on main make, and the move is done. */
+const undoSaved = async (r: Ready): Promise<void> => {
+  expect(await finish(r)).toEqual(['the last stop cut an undo: undid the merge of task #1 with 2 revert commits']);
+  expect([board(r.store, r.id)?.state, left(r)]).toEqual(['done', '']);
+};
+const ready = async (before?: (repo: string) => void): Promise<Ready> => {
+  const r = await readyTask(before === undefined ? {} : { before });
+  onTestFinished(() => { r.store.close(); });
+  return r;
+};
+
+it('lets go a landing whose branch never moved, changing nothing', async () => {
+  const r = await ready(), main = at(r.repo, 'main');
+  git(r.repo, ['update-ref', `refs/briefy/moving/task/${r.id}/landing/main`, at(r.repo, branchOf(r))]);
+  expect(await finish(r)).toEqual([]);
+  expect([board(r.store, r.id)?.state, at(r.repo, 'main'), left(r)]).toEqual(['done', main, '']);
+});
+
+/** One more commit of the task's, its branch at it, and one of yours on `main` since the task began. */
+const movedOn = (r: Ready): void => {
+  commitMore(r.path);
+  git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, at(r.path, 'HEAD')]);
+  writeFileSync(join(r.repo, 'BEFORE.md'), 'before it lands');
+  git(r.repo, ['add', 'BEFORE.md']);
+  git(r.repo, ['commit', '-q', '-m', 'yours']);
+};
+/** The task's work of two commits landed in `main` as Briefy lands it `way`, on a main that moved on meanwhile, as a landing
+ *  cut after the branch moved leaves it: the commit Briefy would have recorded. */
+const landedAs = (r: Ready, way: 'merge' | 'squash' | 'rebase'): string => {
+  movedOn(r);
+  if (way === 'merge') git(r.repo, ['merge', '--no-ff', '-q', '-m', 'land it', branchOf(r)]);
+  if (way === 'squash') { git(r.repo, ['merge', '--squash', '-q', branchOf(r)]); git(r.repo, ['commit', '-q', '-m', 'land it']); }
+  if (way === 'rebase') git(r.repo, ['cherry-pick', `main..${branchOf(r)}`]);
+  return at(r.repo, 'HEAD');
+};
+
+/** After a squash landed: the user changes one of its files on `main` and removes its branch, before the next start. */
+const changedSince = (r: Ready): void => {
+  writeFileSync(join(r.repo, 'WORK.md'), 'yours since\n');
+  git(r.repo, ['commit', '-q', '-am', 'yours since']);
+  git(r.repo, ['update-ref', '-d', `refs/heads/${branchOf(r)}`]);
+};
+
+it.each([
+  { way: 'merge', since: 'nothing', then: (): void => undefined },
+  { way: 'squash', since: 'nothing', then: (): void => undefined },
+  { way: 'rebase', since: 'nothing', then: (): void => undefined },
+  { way: 'squash', since: 'a file of it and its branch', then: changedSince },
+] as const)('marks merged with its commit a landing by $way cut after the branch moved, $since changed since, once however often the start runs', async ({ way, then }) => {
+  const r = await ready(), sha = landedAs(r, way);
+  landingRef(r, sha);
+  then(r);
+  const head = at(r.repo, 'HEAD');
+  expect(await finish(r)).toEqual(['task #1 landed in main before the last stop; it is marked merged now']);
+  expect([board(r.store, r.id)?.state, landedOf(r), left(r)]).toEqual(['merged', sha, '']);
+  expect(await finish(r)).toEqual([]);
+  expect([board(r.store, r.id)?.state, landedOf(r), at(r.repo, 'HEAD')]).toEqual(['merged', sha, head]);
+});
+
+/** A task of two commits that change something and one that changes nothing, landed by rebase on a main that moved on. */
+const landedInTwo = async (): Promise<Ready & { readonly landed: string; readonly changed: readonly string[] }> => {
+  const r = await ready(landsByRebase());
+  git(r.path, ['commit', '-q', '--allow-empty', '-m', 'nothing in it']);
+  movedOn(r);
+  expect(await merge(r)).toContain('merged task #1');
+  const landed = landedOf(r);
+  git(r.repo, ['update-ref', `refs/briefy/moving/task/${r.id}/undo/main`, landed]);
+  // What an undo reverts, newest first, as it reads them: the commits the rebase landed that change something.
+  const changed = git(r.repo, ['rev-list', `${at(r.repo, landedFrom(landed))}..${landed}`, '--', ':/']).split('\n').filter((c) => c !== '');
+  expect(changed).toHaveLength(2);
+  return { ...r, landed, changed };
+};
+
+/** Landed in two, and the undo cut after its first revert: the newest commit's. */
+const oneRevertIn = async (): Promise<Ready & { readonly landed: string; readonly changed: readonly string[] }> => {
+  const r = await landedInTwo();
+  git(r.repo, ['revert', '--no-edit', r.landed]);
+  return r;
+};
+/** The start says `line` of the undo and lets it go: the row still merged, no ref left. */
+const letGo = async (r: Ready, line: string): Promise<void> => {
+  expect(await finish(r)).toEqual([line]);
+  expect([board(r.store, r.id)?.state, left(r)]).toEqual(['merged', '']);
+};
+
+it('says an undo cut between its reverts and how to revert the rest, and saves it at the start after that', async () => {
+  const r = await oneRevertIn();
+  const head = at(r.repo, 'HEAD'), rest = r.changed.slice(1);
+  expect(r.changed[0]).toBe(r.landed);
+  expect(await finish(r)).toEqual([`the undo of task #1 was cut by the last stop with 1 of 2 revert commits on main; nothing else was changed, and task #1 is still merged. \`git revert --no-edit ${rest.join(' ')}\` reverts the rest, and the next start saves the undo`]);
+  expect([board(r.store, r.id)?.state, at(r.repo, 'HEAD'), left(r)]).toEqual(['merged', head, `refs/briefy/moving/task/${r.id}/undo/main`]);
+  git(r.repo, ['revert', '--no-edit', ...rest]);
+  await undoSaved(r);
+});
+
+it('lets go a cut undo whose one revert the user took back to keep the merge', async () => {
+  const r = await oneRevertIn();
+  expect(await finish(r)).toHaveLength(1);
+  git(r.repo, ['revert', '--no-edit', 'HEAD']);
+  await letGo(r, "no revert of task #1's merge stands on main; nothing was changed, and task #1 is still merged");
+});
+
+it('takes no reverts with another commit between them as the undo', async () => {
+  const r = await oneRevertIn();
+  git(r.repo, ['commit', '-q', '--allow-empty', '-m', 'between']);
+  git(r.repo, ['revert', '--no-edit', r.changed[1] ?? '']);
+  await letGo(r, 'the undo of task #1 was cut by the last stop, and its revert commits are on main with another commit between them, so they are not taken as its undo; nothing else was changed, and task #1 is still merged');
+});
+
+it('lets go an undo ref older than the landing the row names now', async () => {
+  const r = await landedInTwo();
+  expect(orError(await revertMerge({ store: r.store, bus: recording(r.store).bus }, r.repo, r.id))).toContain('undid the merge of task #1');
+  expect(await merge(r)).toContain('merged task #1');
+  const again = landedOf(r), head = at(r.repo, 'HEAD');
+  expect(again).not.toBe(r.landed);
+  // The first undo's ref, as if its removal had failed: every revert it names is on main.
+  git(r.repo, ['update-ref', `refs/briefy/moving/task/${r.id}/undo/main`, r.landed]);
+  expect(await finish(r)).toEqual([]);
+  expect([board(r.store, r.id)?.state, landedOf(r), at(r.repo, 'HEAD'), left(r)]).toEqual(['merged', again, head, '']);
+});
+
+it('lets go a landing ref whose merge was reverted since', async () => {
+  const r = await ready(), sha = byHand(r);
+  git(r.repo, ['revert', '--no-edit', '-m', '1', sha]);
+  landingRef(r, sha);
+  expect(await finish(r)).toEqual([]);
+  expect([board(r.store, r.id)?.state, left(r)]).toEqual(['done', '']);
+});
+
+it('saves an undo cut after all its reverts, once however often the start runs', async () => {
+  const r = await landedInTwo();
+  git(r.repo, ['revert', '--no-edit', ...r.changed]);
+  const head = at(r.repo, 'HEAD');
+  await undoSaved(r);
+  expect(at(r.repo, 'HEAD')).toBe(head);
+  // The branch took the work back past the reverts, so a merge lands it whole again.
+  expect(git(r.repo, ['merge-base', '--is-ancestor', head, branchOf(r)])).toBe('');
+  expect(await finish(r)).toEqual([]);
+  expect(board(r.store, r.id)?.state).toBe('done');
+});
+
+it('keeps an undone task done under the sweep where its branch could not take the work back, and merges a landing by hand by content', async () => {
+  const r = await ready((repo) => {
+    writeFileSync(join(repo, '.briefy.json'), '{"checks":[],"merge":"merge"}\n');
+    git(repo, ['add', '.briefy.json']);
+    git(repo, ['commit', '-q', '-m', 'land by merge']);
+  });
+  // Before the merge, which sets its branch aside.
+  const tip = at(r.repo, branchOf(r));
+  expect(await merge(r)).toContain('merged task #1');
+  expect(orError(await revertMerge({ store: r.store, bus: recording(r.store).bus }, r.repo, r.id))).toContain('undid the merge of task #1');
+  // Where the branch could not move past the revert, it stands where it was.
+  git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, tip]);
+  const quiet = recording(r.store);
+  expect((await sweptOnto({ store: r.store, bus: quiet.bus, repo: r.repo }, '')).ok).toBe(true);
+  expect([board(r.store, r.id)?.state, quiet.seen.filter((e) => e.type === 'task.merged')]).toEqual(['done', []]);
+  git(r.repo, ['revert', '--no-edit', 'HEAD']);
+  expect((await sweptOnto({ store: r.store, bus: quiet.bus, repo: r.repo }, '')).ok).toBe(true);
+  // By content: no commit of Briefy's made it, so none is kept on the row.
+  const merged = quiet.seen.find((e) => e.type === 'task.merged');
+  expect([board(r.store, r.id)?.state, landedOf(r), merged?.type === 'task.merged' ? merged.note : '']).toEqual(['merged', '', BY_CONTENT]);
+});
+
+it('refuses a merge asked while its repo stops, before the branch moves, and the stop waits for the move under way', async () => {
+  const r = await ready(), main = at(r.repo, 'main'), steps = stepsOn(r.repo);
+  stepping(r.repo, 'g9');
+  let stopped = false;
+  const closing = steps.close().then(() => { stopped = true; });
+  const asked = await mergeTask({ store: r.store, bus: recording(r.store).bus }, r.repo, r.id);
+  expect(asked.ok ? asked.value : asked.error).toContain('Briefy is stopping');
+  expect([board(r.store, r.id)?.state, at(r.repo, 'main'), left(r), stopped]).toEqual(['done', main, '', false]);
+  stepped(r.repo, 'g9');
+  await closing;
+  expect(stopped).toBe(true);
+});

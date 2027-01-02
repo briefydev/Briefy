@@ -48,3 +48,9 @@ export const tookBack = (t: Settled): string => {
   ];
   return parts.length === 0 ? '' : ` · ${parts.join(' · ')}`;
 };
+
+/** What the work taught rests on a merge that did not hold: each task of `ids` credited, said once. */
+export const creditedBack = (store: Store, bus: EventBus, o: { readonly repo: string; readonly ids: readonly string[] }): string => {
+  const credited = o.ids.map((id) => creditUndone(store, bus, id, { repo: o.repo, now: Date.now() }));
+  return tookBack(credited.reduce((a, c) => ({ forgot: a.forgot + c.forgot, back: a.back + c.back, disputed: a.disputed + c.disputed }), { forgot: 0, back: 0, disputed: 0 }));
+};

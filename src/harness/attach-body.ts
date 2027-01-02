@@ -60,6 +60,9 @@ import { createTaskRunner } from './tasks.js'; import { workerLoginCheck } from 
 import { tellsFrom } from './tell-anywhere.js';
 import { reviveRooms, withRooms } from './room-controls.js';
 import { offersOf } from './switch-door.js';
+import { oneAtATime } from '../core/serialize.js'; import { EVENT_PREFIX } from './front-state.js';
+import { finishMoves } from './finish-moves.js';
+import { stepsOn } from '../core/short-steps.js';
 import { absentReason, closeInOrder, closeWorkers, dropGoalCheckouts, goalsOf, type BootOptions, type RoleDeps, type WorkerDeps, type Workers } from './booted.js';
 import { goalFilesOfTask } from './goal-waits.js'; import type { AskChat } from './front-follow.js';
 import { chatBrowseOption, type BrowseWorkers } from './chat-browse.js'; import { planInstallation } from '../providers/cli-bins.js'; import { goalSessions } from '../workers/goal-session.js'; import { allowanceUnavailable, dayHeld } from './spend.js'; import { settingIn } from '../core/setting.js'; import { DEFAULT_LIMITS } from '../core/limits.js';
@@ -209,9 +212,9 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   // appear — or get answered — in another repo's client (R20 review). Once cards crossed to every client, an answer from
   // another repo's goes to the repo the card lives in (S206), never "closed" for a card still open.
   const { asker, drop: dropAsker } = repoAsker(bus, shared, repo, folder);
-  const curator = createCurator(store, bus, repo);
+  const curator = createCurator(store, bus, repo), steps = stepsOn(repo);
   const settled = await settle(sh, { store, asker, curator, repo, jail }).catch((cause: unknown) => err(toError(cause).message));
-  if (!settled.ok) { dropAsker(); return settled; }
+  if (!settled.ok) { dropAsker(); void steps.close(); return settled; }
   // A repo set aside here took with it where the dial was set.
   dial.here &&= dialledHere(config(), folder, dial.profile);
   const { mark, booted } = settled.value; const workers = booted.workers;
@@ -225,6 +228,9 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   } });
   const cut = afterRestart(store, bus, repo, { pool: workers?.pool, went: sh.o.went });
   await cut.laidOut;
+  // Before anything here can land or undo: a move the last stop cut is finished or let go (`finish-moves.ts`).
+  // Never in the way of the repo opening: what could not be read stays in git for the next start.
+  const finished = repo === '' ? [] : await oneAtATime(repo, () => finishMoves({ store, bus }, repo)).catch((cause: unknown) => [`moves the last stop cut could not be finished: ${toError(cause).message}`]);
   reviveRooms(workers);
   // **One owner for the dial, and the event rides with the write**, so every client's bar and every running worker's status
   // line follow it. Any other client's move ends what the user set here, back to the same position included.
@@ -278,13 +284,15 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   // Goal stop aborts its calls and checks; both loops drain cancellation cleanup before storage closes.
   const stop = (): Promise<void> => stopping ??= (async () => {
     quiet();
+    // First, so nothing the drains below do moves a branch once it is stopping, and a move under way ends with its row.
     await closeInOrder([
-      () => booted.browse?.sessions?.stop(), () => closeWorkers(workers), () => late?.review.drain(), () => late?.goals.whenIdle?.(), () => late?.road.drain(),
+      steps.close, () => booted.browse?.sessions?.stop(), () => closeWorkers(workers), () => late?.review.drain(), () => late?.goals.whenIdle?.(), () => late?.road.drain(),
       dropAsker, async () => { if (o.db === ':memory:') await dropGoalCheckouts(store); },
     ], 'attachment shutdown failed');
   })();
   const finish = async (front: Front): Promise<Grown> => {
     await announce(front); await announceSavedAdapter(config(), folder, store, front);
+    if (finished.length > 0) await front.wake(`${EVENT_PREFIX}${finished.join('\n')}`, { routine: true });
     // Your plan or your credit run out: one card, your answer the move (task row 125).
     const spilled = spill({ bus, asker, keys: sh.keys, chat: { candidate: () => front.candidate, list: () => front.list(), say: (line, by) => void front.run(line, by ?? { from: PROGRAM_FROM, sender: 'program' }) }, whenOut: () => shared.config().whenOut, keep: (rule, to) => shared.save((now) => ({ whenOut: { ...now.whenOut, [rule]: to } })) });
     const goals = goalsOf({ store, bus, asker, tasks, dial, repo, jail: workers?.jail ?? 'off', setProfile, ownContext: front.ownContext, workers, movers: shared.movers });

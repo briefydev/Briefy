@@ -34,6 +34,15 @@ undo; a fix filed on it is a change, and does.
 
 ## Merges and conflicts
 
+Stopping Briefy never leaves a merge or an undo half saved. Once a repo stops, no merge or `^Z` starts there, and the
+stop waits for one that has already moved a branch until its row says so. Where Briefy ends there anyway, by a kill or a
+crash, git keeps a note of it under `refs/briefy/moving/`, and the next start finishes it. A merge whose commit is in
+the work's landing branch, and none of what it brought reverted since, is marked merged with that commit, whatever was
+changed there after it and whether or not the work's branch is still there; one into any other branch is let go, as
+work merged there by hand is. An undo whose
+revert commits all stand, one after another, is saved. Anything else changes nothing. An undo cut between its reverts says how many are in and gives the `git revert` for the rest; the
+start after that saves it.
+
 Work you merge yourself, by hand or with the chat's own git, is marked merged after the next turn. No check runs on
 such a merge, so where the task's newest verdict holds it, the merged line carries that verdict's words as a note:
 `task #3 merged · note: accepted over red checks: test`. Work whose commits are not there counts once every file it
