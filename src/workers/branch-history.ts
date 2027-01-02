@@ -21,9 +21,6 @@ export const tipOf = async (repo: string, ref: string, base?: string | null): Pr
 /** git's own words in a revert's message, naming the commit it took back. */
 const REVERTS = /This reverts commit ([0-9a-f]{40})/gu;
 const lines = (r: Result<string, Error>): readonly string[] => (r.ok ? r.value.split('\n').filter((l) => l !== '') : []);
-/** The commit `ref` names, or '' where it names none: what a comparison by sha needs where it was handed a name. */
-const commitOf = async (repo: string, ref: string): Promise<string> =>
-  ref === '' ? '' : (lines(await daemonGit(repo, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`]))[0] ?? '');
 const isIn = async (repo: string, commit: string, ref: string): Promise<boolean> => (await daemonGit(repo, ['merge-base', '--is-ancestor', commit, ref])).ok;
 
 /** The merges on `onto` that took `tip` in. */
@@ -102,28 +99,22 @@ const ownPaths = async (repo: string, base: string, tip: string): Promise<readon
  *  said in words true of every way content alone gets there; null where neither is known. */
 export const BY_CONTENT = 'squashed or put back by hand';
 export type Landed = 'merged' | typeof BY_CONTENT;
-export const landedIn = async (repo: string, at: { readonly base: string; readonly tip: string }, onto: string): Promise<Landed | null> => {
-  // `tookIn` finds the tip among the parents git lists by sha, so a branch's name is read as its commit first.
-  const range = { base: at.base, tip: await commitOf(repo, at.tip) };
+export const landedIn = async (repo: string, range: { readonly base: string; readonly tip: string }, onto: string): Promise<Landed | null> => {
   if (await inHistory(repo, range, onto)) return 'merged';
   return (await contentIn(repo, range, onto)) ? BY_CONTENT : null;
 };
 
-/** **Whether a pull request of `tip` into `base` would carry nothing**: no commit of it that origin's `base` lacks, as last
- *  fetched, where GitHub opens none. `merged` where its own commits past `fork` are on that base and none was taken back;
- *  `none` where it has no commit of its own, or a revert there took them back. Null where that is not known here: origin
- *  fetches from another place than it pushes to, its `base` was never fetched, or git failed. */
-export const nothingNew = async (repo: string, at: { readonly base: string; readonly fork: string; readonly tip: string }): Promise<'merged' | 'none' | null> => {
+/** **Whether a pull request of `tip` into `base` would surely carry nothing**: every commit of it is in the history of
+ *  origin's `base`, as last fetched, taken back there by a revert or not, and GitHub opens none. False where that is not
+ *  known here too: origin fetches from another place than it pushes to, its `base` was never fetched, or git failed. */
+export const nothingNew = async (repo: string, at: { readonly base: string; readonly tip: string }): Promise<boolean> => {
   const [fetches, pushes] = await Promise.all([daemonGit(repo, ['remote', 'get-url', 'origin']), daemonGit(repo, ['remote', 'get-url', '--push', 'origin'])]);
-  // The branch read as one commit, so the count and the look at what holds it read the same work.
-  const tip = await commitOf(repo, at.tip);
-  if (tip === '' || !fetches.ok || !pushes.ok || fetches.value.trim() !== pushes.value.trim()) return null;
-  const onto = `refs/remotes/origin/${at.base}`, beyond = await daemonGit(repo, ['rev-list', '--count', `${onto}..${tip}`, '--']);
-  if (!beyond.ok || beyond.value.trim() !== '0') return null;
-  return at.fork !== '' && (await landedIn(repo, { base: at.fork, tip }, onto)) === 'merged' ? 'merged' : 'none';
+  if (!fetches.ok || !pushes.ok || fetches.value.trim() !== pushes.value.trim()) return false;
+  const beyond = await daemonGit(repo, ['rev-list', '--count', `refs/remotes/origin/${at.base}..${at.tip}`, '--']);
+  return beyond.ok && beyond.value.trim() === '0';
 };
 
-/** A `/pr` refused before anything is pushed (`nothingNew`): what was compared, what is the case, and how
- *  to get past a base that changed on origin since it was fetched. */
-export const nothingNewSaid = (how: 'merged' | 'none', at: { readonly work: string; readonly base: string; readonly id: string }): string =>
-  `${at.work} has no commit that origin/${at.base} lacks, as last fetched, so GitHub would open no PR for it, and nothing was pushed — ${how === 'merged' ? `its commits are on ${at.base} already` : `it has no commit of its own, or a revert on ${at.base} took its commits back: a new commit, such as a revert of that revert, opens one`} · \`git fetch\` first if ${at.base} has changed on origin since, then /pr ${at.id}`;
+/** A `/pr` refused before anything is pushed (`nothingNew`): what was compared, what is true of it in every case, and how
+ *  to get past a revert there or a base that changed on origin since it was fetched. */
+export const nothingNewSaid = (at: { readonly work: string; readonly base: string; readonly id: string }): string =>
+  `${at.work} has no commit that origin/${at.base} lacks, as last fetched, so GitHub would open no PR for it, and nothing was pushed — every commit on it is on ${at.base} already; where a revert there took them back, a revert of that revert opens one · \`git fetch\` first if ${at.base} has changed on origin since, then /pr ${at.id}`;

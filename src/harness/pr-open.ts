@@ -174,8 +174,7 @@ const initial = async (d: Call, repo: string, row: Branched): Promise<Result<str
   if (plain !== null) return pushOnly(d, repo, row, plain);
   const base = await baseFor(d.store, repo, row);
   if (!base.ok) return base;
-  const none = await nothingNew(repo, { base: base.value, fork: row.base ?? '', tip: row.branch });
-  if (none !== null) return err(nothingNewSaid(none, { work: titleOf(row.id, d.store) || 'This work', base: base.value, id: row.id }));
+  if (await nothingNew(repo, { base: base.value, tip: row.branch })) return err(nothingNewSaid({ work: titleOf(row.id, d.store) || 'This work', base: base.value, id: row.id }));
   const p = await ready(d, repo, row, base.value);
   if (!p.ok) return p;
   return sayingSo(d, row, async () => {
