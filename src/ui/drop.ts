@@ -2,12 +2,14 @@
 // drop arrives: most *type* the path with shell escaping and no markers, some send it as a bracketed paste, and
 // Finder escapes spaces and punctuation. This turns whatever arrived into the files it names — or says it named
 // none, so the text stays what the developer typed. Pure: existence is asked, never read here.
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { PICTURE_ENDS } from '../core/files.js';
+import { firstFreeSync } from '../core/free-name.js';
 import { mentionOf } from '../core/mention.js';
 import { canonicalPath, underHome } from '../core/repo.js';
+import type { Result } from '../core/result.js';
 import { reduceEditor, type Editor } from './editor.js';
 
 /** `\<c>` is how a terminal escapes a space or a bracket in a dropped path; a dropped path has no other escapes. */
@@ -70,15 +72,20 @@ export const dropFrom = (attached: { readonly repo: string; readonly folder: str
 const PASSING = /^\/(private\/)?(var\/folders|tmp)\//u;
 const PICTURE = new RegExp(`${PICTURE_ENDS}$`, 'iu');
 
+/** A file kept under the home's drops by `take`, named for `tail` with the time first: two kept in one millisecond each
+ *  get a name of their own, never the other's (`free-name.ts`). */
+const inDrops = (home: string, tail: string, take: (at: string) => unknown): Result<string, Error> => {
+  const dir = join(home, 'drops'), stamp = String(Date.now());
+  mkdirSync(dir, { recursive: true });
+  return firstFreeSync((n) => join(dir, `${stamp}${n === 0 ? '' : `-${String(n)}`}-${tail}`), take);
+};
+
 /** A passing picture copied under the home at the drop, and the copy's path; anything else, its own path. */
 export const keepDropped = (home: string) => (path: string): string => {
   if (!PASSING.test(path) || !PICTURE.test(path)) return path;
   try {
-    const dir = join(home, 'drops');
-    mkdirSync(dir, { recursive: true });
-    const kept = join(dir, `${String(Date.now())}-${basename(path)}`);
-    copyFileSync(path, kept);
-    return kept;
+    const kept = inDrops(home, basename(path), (at) => { copyFileSync(path, at, constants.COPYFILE_EXCL); });
+    return kept.ok ? kept.value : path;
   } catch {
     return path;
   }
@@ -96,11 +103,8 @@ export const keepLarge = (home: string) => (text: string): string | null => {
   try {
     const raw = text.startsWith(PNG_PASTED) ? decodeURIComponent(text.trim()) : text;
     const picture = raw.startsWith(PNG_MARK);
-    const dir = join(home, 'drops');
-    mkdirSync(dir, { recursive: true });
-    const kept = join(dir, `${String(Date.now())}-paste.${picture ? 'png' : 'txt'}`);
-    writeFileSync(kept, raw, picture ? 'latin1' : 'utf8');
-    return kept;
+    const kept = inDrops(home, `paste.${picture ? 'png' : 'txt'}`, (at) => { writeFileSync(at, raw, { flag: 'wx', encoding: picture ? 'latin1' : 'utf8' }); });
+    return kept.ok ? kept.value : null;
   } catch {
     return null;
   }
@@ -108,10 +112,9 @@ export const keepLarge = (home: string) => (text: string): string | null => {
 
 /** A picture pasted off the clipboard, written under the home's drops for this account alone, and its path. */
 export const keepPasted = (home: string, png: Buffer): string => {
-  const dir = join(home, 'drops'), kept = join(dir, `${String(Date.now())}-paste.png`);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(kept, png, { mode: 0o600, flag: 'wx' });
-  return kept;
+  const kept = inDrops(home, 'paste.png', (at) => { writeFileSync(at, png, { flag: 'wx', mode: 0o600 }); });
+  if (!kept.ok) throw kept.error;
+  return kept.value;
 };
 
 /** A drop with the daemon on another machine (`briefy --host`): the file is here and whatever reads a mention is
