@@ -61,13 +61,12 @@ export const redSince = (now: RedRun, then: RedRun): Since | null => {
  *  Whatever else changed is progress, never the same failure: a wrong "progress" costs one bounded round, a wrong
  *  "same" ends work that was moving. */
 export const failureKey = (checks: readonly Keyed[], since: readonly Told[] = []): string =>
-  checks.filter((c) => !c.ok && !aside(c, since)).map((c) => `${c.name}: ${newKey(c, since.find((s) => s.name === c.name)?.since) ?? unclocked(c.evidence)}`).join('\n');
+  checks.filter((c) => !c.ok && !nothingKnown(c, since)).map((c) => `${c.name}: ${newKey(c, since.find((s) => s.name === c.name)?.since) ?? unclocked(c.evidence)}`).join('\n');
 type Keyed = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly caseKeys?: readonly (readonly [string, string])[]; readonly timedOut?: boolean; readonly failing?: readonly string[] };
 type Told = { readonly name: string; readonly since: Since };
 const unread = (c: Pick<Keyed, 'name'>, since: readonly Told[]): boolean => since.some((s) => s.name === c.name && s.since.kind === 'unread');
 /** Nothing new is known of this red: not told apart from its red before, or only past its time. */
 export const nothingKnown = (c: Keyed, since: readonly Told[]): boolean => !c.ok && (unread(c, since) || lateAlone(c));
-const aside = nothingKnown;
 const newKey = (c: Keyed, s: Since | undefined): string | null => {
   if (s?.kind !== 'new' || s.new.length === 0) return null;
   const keys = new Map(c.caseKeys ?? []);
@@ -82,6 +81,6 @@ export const asideSaid = (checks: readonly Keyed[], since: readonly Told[]): str
   return [notToldApart(unreadNames(checks, since)), ...(late.length === 0 ? [] : [lateSaid(late).text])].join('; ');
 };
 /** Nothing new is known of any red left: each not told apart from its red before or only past its time, one at least not told apart. */
-export const nothingNew = (checks: readonly Keyed[], since: readonly Told[]): boolean => checks.some((c) => !c.ok && unread(c, since)) && checks.every((c) => c.ok || aside(c, since));
+export const nothingNew = (checks: readonly Keyed[], since: readonly Told[]): boolean => checks.some((c) => !c.ok && unread(c, since)) && checks.every((c) => c.ok || nothingKnown(c, since));
 /** The checks with those of which nothing new is known after the rest, so the row that quotes the first red quotes a new failure. */
-export const newFirst = <C extends Keyed>(checks: readonly C[], since: readonly Told[]): readonly C[] => [...checks.filter((c) => !aside(c, since)), ...checks.filter((c) => aside(c, since))];
+export const newFirst = <C extends Keyed>(checks: readonly C[], since: readonly Told[]): readonly C[] => [...checks.filter((c) => !nothingKnown(c, since)), ...checks.filter((c) => nothingKnown(c, since))];

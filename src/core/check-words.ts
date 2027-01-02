@@ -427,24 +427,27 @@ export const failedCasesOf = (said: string): readonly string[] | null => {
 
 /** The line vitest puts after each failure's block, counting the failures (`⎯…[1/2]⎯`), and before each section. */
 const SEPARATOR = '⎯';
+/** A line that ends a case's block: the runner's separator or its tally. */
+const endsBlock = (line: string): boolean => line.trimStart().startsWith(SEPARATOR) || counts(line.trim());
 /** **Each failed case's block, as one key**: all the run printed under its FAIL line, to the runner's separator, the next
  *  case or its tally, with only the clock masked (`unclocked`). The separator and the tally count the failures, old ones
- *  too, so they stay out. FAIL lines with only blank lines between them share the block under them (`redLinesOf`). A hash per case, so nothing
+ *  too, so they stay out. FAIL lines with only blank lines between them share the block under them (`redLinesOf`); a case
+ *  with nothing printed under it has no key, so a later block of it counts. A hash per case, so nothing
  *  large travels with the check; the same case named twice keeps its first block. */
 export const caseBlocks = (said: string): ReadonlyMap<string, string> => {
-  const keys = new Map<string, string>();
-  let open: string[] = [], body: string[] = [];
+  const keys = new Map<string, string>(), open: string[] = [], body: string[] = [];
+  let printed = false;
   const close = (): void => {
-    const key = createHash('sha256').update(unclocked(body.join('\n')).trim()).digest('hex');
-    for (const c of open) if (!keys.has(c)) keys.set(c, key);
-    [open, body] = [[], []];
+    const key = printed ? createHash('sha256').update(unclocked(body.join('\n')).trim()).digest('hex') : null;
+    for (const c of open) if (key !== null && !keys.has(c)) keys.set(c, key);
+    [open.length, body.length, printed] = [0, 0, false];
   };
   for (const line of withoutAnsi(said).split('\n')) {
     const named = FAIL_LINE.test(line) ? (failedCasesOf(line) ?? []) : null;
-    if (named !== null && body.some((line) => line.trim() !== '')) close();
-    if (named !== null) open = [...open, ...named];
-    else if (line.trimStart().startsWith(SEPARATOR) || counts(line.trim())) close();
-    else if (open.length > 0) body = [...body, line];
+    if (named !== null && printed) close();
+    if (named !== null) open.push(...named);
+    else if (endsBlock(line)) close();
+    else if (open.length > 0) { body.push(line); printed ||= line.trim() !== ''; }
   }
   close();
   return keys;
