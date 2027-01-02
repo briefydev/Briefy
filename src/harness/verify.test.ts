@@ -17,6 +17,7 @@ import { failureKey } from './arbiter.js';
 import { KILL } from '../core/budgets.js';
 import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
 import { CUT_BEFORE } from '../core/fit.js';
+import { failedBy, failedLine, failedLines } from '../core/check-words.js';
 import { changedIn, clean, command, gateOf, PROJECT_CHECK, verifierPrompt, verifyWorktree, type Check, type Verification, type VerifyInput } from './verify.js';
 import { verdictGate } from './nothing-ran.js';
 import { UNGATED, UNGATED_OWN } from '../core/words.js';
@@ -37,6 +38,8 @@ import type { ReadBase } from './base-red.js';
 
 const report = (paths: readonly string[]): Report => emptyReport({ summary: 's', changes: paths.map((path) => ({ path, kind: 'modified', note: '' })) });
 
+const CARD_LINES = 10;
+const THIRTY_SECONDS = 30_000;
 describe('a report has to answer the brief it was sent', () => {
   it('says where one names another brief, judging the work all the same, and takes silence for what it is', async () => {
     const dir = await tempRepo();
@@ -1381,6 +1384,7 @@ describe('a task runs the checks that cover what it changed, and each test file 
     const changed = ['src/harness/verify.test.ts'];
     for (const selected of [
       { ok: false, evidence: 'selector exited 1' },
+      { ok: false, exit: 1, evidence: 'selector exited 1' },
       { ok: false, timedOut: true, evidence: 'selector timed out' },
       { ok: true, ungated: true, evidence: '[]' },
       { ok: true, evidence: '' },
@@ -1398,6 +1402,26 @@ describe('a task runs the checks that cover what it changed, and each test file 
       expect(result.ok).toBe(true);
       expect(result.evidence).toContain('own test passed\n· test selection failed, so the full declared check ran; select `');
       expect(result.evidence).toMatch(/`; exit: .+; first error line: .+$/su);
+      // A red run keeps its exit status (`verify.ts command`), and the note says it.
+      expect(result.evidence).toContain(`; exit: ${'exit' in selected ? String(selected.exit) : 'unavailable'};`);
+    }
+  });
+
+  it('quotes a red by the run’s own words, whatever Briefy says before or after them: scoped, or stopped at its limit', async () => {
+    const said = 'boom\nexpected 1 to be 2';
+    const red: Check = { name: 'test', ok: false, exit: 1, ...failedBy({ exit: 1, killed: false, stdout: said, stderr: '' }, said, said) };
+    const select = vi.fn(() => Promise.resolve({ name: 'test', ok: true, evidence: '{"picked":["src/harness/verify.test.ts"],"left":0}' }));
+    const scoped = await scopedOn(['src/harness/verify.test.ts'], select, vi.fn(() => Promise.resolve(red)));
+    expect(scoped.evidence).toContain('\n· scoped to 1 changed file');
+    expect([failedLine(scoped), failedLines(scoped, CARD_LINES)]).toEqual(['expected 1 to be 2', ['boom', 'expected 1 to be 2']]);
+    const limit = 'timed out, not failed — stopped at 30s: it ran past its time';
+    for (const { out, row, card } of [
+      { out: '', row: limit, card: [limit] },
+      { out: said, row: `${limit} — it said last: expected 1 to be 2`, card: [`${limit} — it said last:`, 'boom', 'expected 1 to be 2'] },
+    ]) {
+      const stopped = saidTimedOut({ name: 'test', ok: false, timedOut: true, ...failedBy({ exit: null, killed: true, stdout: out, stderr: '' }, out, out, THIRTY_SECONDS) });
+      expect([statusOf(stopped), stopped.evidence.startsWith(limit)]).toEqual(['timed out', true]);
+      expect([failedLine(stopped), failedLines(stopped, CARD_LINES)]).toEqual([row, card]);
     }
   });
 
@@ -1466,7 +1490,7 @@ describe('check execution evidence', () => {
     const result = await scopedCheck(check, { run: 'selected', files: ['src/cli.test.ts'] }, passes(() =>
       command(process.cwd(), 'test', unjailed().wrap('/bin/sh', ['-c', `printf '%s\\n' '${error}'; exit 1`]))));
     const h = bootHarness();
-    const onBase = vi.fn<ReadBase>().mockResolvedValue({ branch: 'main', red: [{ name: 'test', run: 'bun test', tests: 0 }] });
+    const onBase = vi.fn<ReadBase>().mockResolvedValue({ branch: 'main', red: [{ name: 'test', run: 'bun test', tests: 0 }], since: [] });
     const next = await afterRefusal({ ...h, onBase, nobodyAsked: () => true }, { taskId: '1', line: 'fix the cli' },
       { v: { passed: false, checks: [result] }, report: report([]) }, { retries: 0, refused: '' });
     expect(onBase.mock.calls).toEqual([['1', [result]]]);

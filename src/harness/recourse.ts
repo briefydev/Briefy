@@ -9,7 +9,7 @@ import { correctionCause, keepRefusals, refusalDecision, renewAttempts, type Dur
 // out whose fault a red is. One fact is read first (`base-red.ts`): a check red the same way before the task began is set
 // apart, said on the task, and never sent back or held — unless the task asked for it to pass, as the judge reads its words where its filing does not settle it.
 import { REVIEW, WORKER } from '../core/budgets.js';
-import { CUT_BEFORE, lineFitted } from '../core/fit.js';
+import { CUT_BEFORE, lineFitted } from '../core/fit.js'; import { failedLine, failedLines } from '../core/check-words.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { ownerSaid as ownersOnTask } from './goal-requirements.js';
 import { ownersWord } from './answers.js';
@@ -22,7 +22,7 @@ import { pausedOutcome, type Progress, type TaskRunnerOptions } from './legs.js'
 import { baseRedOn, type BaseRed, type ReadBase } from './base-red.js';
 import { asksOfRed } from '../memory/work-origin.js';
 import { taskIn } from '../memory/store.js';
-import { inSeries } from '../core/series.js';
+import { inSeries } from '../core/series.js'; import { refusedSaid } from '../workers/check-door.js';
 
 /** What this reads of the runner and the task: named, so a test can hand it exactly that. `onBase`: a test seam — absent,
  *  the refused checks are run on the commit the task started from. */
@@ -30,8 +30,8 @@ type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge'
 export type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'> & { readonly lease?: Pick<Progress['lease'], 'open'> | undefined };
 /** What a prompt adds where the dial would have settled it, and this worker's is not the dial's to settle. */
 const whyAsked = (o: Pick<Deps, 'nobodyAsked'>, p: Pick<Task, 'lease'>): string => (o.nobodyAsked?.() === true && !o.nobodyAsked(p.lease) ? `\n${NOT_DIALLED_HERE}` : '');
-import { claimedBy, OWN_REFUSED, ownRefused, refusedBy, verifierPrompt, withRefused, type Check, type Verification } from './verify.js';
-import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED } from '../core/words.js';
+import { claimedBy, OWN_REFUSED, ownRefused, refusedBy, verifierPrompt, type Check, type Verification } from './verify.js';
+import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED, toldSince } from '../core/words.js';
 import { lateAlone } from './verify-scope.js';
 
 /** The original task keeps correction counts and the last refusal key across runners and routes.
@@ -44,16 +44,15 @@ export type Next = { readonly outcome: Result<Report, string> } | { readonly ret
 /** The next leg a retry asks for: on the progress it names, or the one that reported. */
 export const onto = (p: Progress, next: { readonly retry: string; readonly p?: Progress }): { readonly p: Progress; readonly input: string } => ({ p: next.p ?? p, input: next.retry });
 
-/** What the verifier said, and the report it said it of. */
-export type Refused = { readonly v: Verification; readonly report: Report };
+/** What the verifier said, and the report it said it of; `told`, what a retry adds of the checks read on the task's starting commit. */
+export type Refused = { readonly v: Verification; readonly report: Report; readonly told?: string };
 
 /** The options the card offers, in the words the answer comes back in, and what each does — the line under the
  *  row the bar is on (`card-model.ts cost`). The card's own keys (`r` · `a` · `k`) are the card model's. */
 const CHOICES = ['retry', 'accept', 'kill'] as const;
 const DOES: Readonly<Record<(typeof CHOICES)[number], string>> = { retry: 'sends it back with what failed', accept: 'takes the work as done', kill: 'stops it and keeps the branch' };
-/** Of a failed check's output, the lines the card shows: the last ten (fix 5). The judge reads twenty. */
+/** Of a failed check, the lines the card shows: up to ten of the failures it named, else its last ten lines. The judge reads twenty. */
 const CARD_TAIL = 10;
-const tailOf = (text: string): string => text.trim().split('\n').slice(-CARD_TAIL).join('\n');
 
 const names = (v: Verification): readonly string[] => v.checks.filter((c) => !c.ok).map((c) => c.name);
 const CUT = 'its run was stopped at its time limit';
@@ -95,7 +94,7 @@ const asked = async (o: Deps, p: Task, v: Verification, round: number): Promise<
 const cardOf = async (o: Deps, p: Task, { v, round }: { readonly v: Verification; readonly round: number }): Promise<string> => {
   const refused = v.checks.filter((c) => !c.ok);
   // No task number and no word about the keys: the dialog's chip and each of its rows say those.
-  const text = [`the verifier refused the report — ${refused.map((c) => `\`${c.name}\``).join(', ')} failed`, ...refused.map((c) => `${c.name}:\n${tailOf(withRefused(c))}`)].join('\n');
+  const text = [`the verifier refused the report — ${refused.map((c) => `\`${c.name}\``).join(', ')} failed`, ...refused.map((c) => [`${c.name}:`, ...failedLines(c, CARD_TAIL), refusedSaid(c)].filter((line) => line !== '').join('\n'))].join('\n');
   const answer = await cardSaid(o, p, { id: `verify-${p.taskId}-${String(round)}`, text, choices: CHOICES, does: DOES });
   if (wordOf(answer)?.kind === 'retry') o.renew?.();
   return answer;
@@ -122,13 +121,13 @@ type Settled = Exclude<Recourse, { readonly kind: 'ask' }>;
 /** A judge that still says ask with nobody to ask is unsure, and unsure ends the task rather than waits on nobody. */
 const settled = (said: Recourse): Settled => (said.kind === 'ask' ? { kind: 'kill', why: 'the judge could not settle it and nobody could be asked' } : said);
 
-/** What the first refusing check said, so a reader need not guess from its name; past the budget, the cut and what `/report` has. */
-const saidLast = (v: Verification, why: string, id: string): string => [v.checks.find((c) => !c.ok)?.evidence.split('\n')[0] ?? ''].map((e) => (e === '' || why.includes(e) ? '' : ` — it said last: ${lineFitted(e, REVIEW.claimChars, `/report ${id} has ${e.startsWith(CUT_BEFORE) ? 'what was kept of it' : 'the whole line'}`)}`)).join('');
+/** What the first refusing check failed, by name where it named it, else the last line it printed; past the budget, the cut and what `/report` has. */
+const saidLast = (v: Verification, why: string, id: string): string => v.checks.filter((c) => !c.ok).slice(0, 1).map(failedLine).map((e) => (e === '' || why.includes(e) ? '' : ` — it said last: ${lineFitted(e, REVIEW.claimChars, `/report ${id} has ${e.startsWith(CUT_BEFORE) ? 'what was kept of it' : 'the whole line'}`)}`)).join('');
 /** `by`: whose word it is. `onBase`: every red was red the same way before the task began: still red, as before. */
 type OnBase = { readonly tests: number; readonly branch: string };
-const acted = (o: Deps, p: Task, { v, report }: Refused, said: Settled & { readonly by?: 'verifier'; readonly onBase?: OnBase }): Next => {
+const acted = (o: Deps, p: Task, { v, report, told = '' }: Refused, said: Settled & { readonly by?: 'verifier'; readonly onBase?: OnBase }): Next => {
   const by = said.by ?? 'judge', failed = names(v);
-  if (said.kind === 'retry') return { retry: `${verifierPrompt(v)}\nThe ${by}’s note: ${said.note}` };
+  if (said.kind === 'retry') return { retry: `${verifierPrompt(v)}${told}\nThe ${by}’s note: ${said.note}` };
   if (said.kind === 'accept') {
     o.bus.emit({ type: 'supervisor.decided', taskId: p.taskId, what: `${ACCEPTED_OVER} ${names(v).join(', ')} failing — ${said.why}`, outcome: 'allowed', lift: '', until: 0 });
     // Said on the row and to the chat, not only in the digest, so a row never reads `done` over a `test ✗` unexplained.
@@ -251,8 +250,8 @@ const setApart = async (o: Deps, p: Task, l: Refusals, before: readonly Before[]
 const answered = async (o: Deps, p: Task, refused: Refused, { at, l }: { readonly at: Round; readonly l: Refusals }): Promise<Next> => {
   const reds = refused.v.checks.filter((c) => !c.ok), spoken = new Set(reds.flatMap((c) => (c.name === OWN_REFUSED ? (c.speaksFor ?? []) : []))), own = (refused.v.own ?? []).filter((c) => !c.ok && spoken.has(c.name));
   const before = await (o.onBase ?? baseRedOn(o.store))(p.taskId, [...reds.filter((c) => c.name !== OWN_REFUSED), ...own].filter((c) => !lateAlone(c)));
-  const { red, unasked } = await setApart(o, p, l, before.red);
-  if (red.length === 0) return judged(o, p, refused, at);
+  const { red, unasked } = await setApart(o, p, l, before.red), told = toldSince(before.since);
+  if (red.length === 0) return judged(o, p, { ...refused, told }, at);
   const apart = new Set(red.map((r) => r.name)), tests = red.reduce((n, r) => n + r.tests, 0), ownLeft = (c: Check): readonly Check[] => own.filter((o) => c.speaksFor?.includes(o.name) === true && !apart.has(o.name)), allApart = (c: Check): boolean => c.name === OWN_REFUSED && c.speaksFor?.every((n) => apart.has(n)) === true;
   const cut = [...reds, ...own].filter((c) => apart.has(c.name) && c.timedOut === true).map((c) => c.name);
   const why = `${[...apart].join(', ')} failed the same way before this task began${cut.length === 0 ? '' : `; ${cut.join(', ')} stopped at its time limit, so not all of it ran`}${unasked}`;
@@ -263,5 +262,5 @@ const answered = async (o: Deps, p: Task, refused: Refused, { at, l }: { readonl
   const held = heldUnchanged(o, p, { all: refused, left, red: why });
   if (held !== undefined) return held;
   o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${why} — not sent back to the worker` });
-  return judged(o, p, left, at);
+  return judged(o, p, { ...left, told }, at);
 };

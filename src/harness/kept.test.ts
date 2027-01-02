@@ -8,6 +8,7 @@ import { unjailed } from '../workers/jail.js';
 import { emptyReport } from '../workers/report.js';
 import { freshStore } from './fixture.js';
 import { keeping } from './kept.js';
+import { failedLine } from '../core/check-words.js';
 import { useReceipts } from './receipts.js';
 import { verifiedCheck } from './verified-check.js';
 import { verifyWorktree, type Check } from './verify.js';
@@ -65,6 +66,8 @@ describe('a check keeps the files it makes', () => {
     const t = await rendered(made);
     const kept = await keeping(t.cwd, render, green, { store: t.store, ...limit });
     expect([kept.ok, kept.evidence.split('\n')[0], kept.kept]).toEqual([false, said, undefined]);
+    // Red by Briefy's word, not the run's: the failed row says why, never the passing run's last line.
+    expect(failedLine(kept)).toBe(said);
     expect(await t.stored()).toEqual([]);
   });
 

@@ -11,14 +11,16 @@ import type { Report } from '../workers/report.js';
 import type { Check, Verification } from './verify.js';
 import { pausedOutcome } from './legs.js';
 import { err, ok } from '../core/result.js';
-import { OWNER_ACCEPTED } from '../core/words.js';
+import { OWNER_ACCEPTED, SINCE_DIFFERS } from '../core/words.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';
 import { REVIEW } from '../core/budgets.js';
 import { CUT_BEFORE } from '../core/fit.js';
+import { failedBy } from '../core/check-words.js';
 
 const REPORT: Report = { kind: 'report', summary: 'done: the sum test passes', changes: [{ path: 'sum.mjs', kind: 'modified', note: '' }], decisions: ['kept node:test'], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] };
 
-const refusedBy = (evidence: string): Verification => ({ passed: false, checks: [{ name: 'committed', ok: true, evidence: 'clean' }, { name: 'test', ok: false, evidence }] });
+/** A red `test` as the verifier's run writes it, its own words kept beside its evidence (`verify.ts command`). */
+const refusedBy = (evidence: string): Verification => ({ passed: false, checks: [{ name: 'committed', ok: true, evidence: 'clean' }, { name: 'test', ok: false, evidence, words: evidence }] });
 
 const fresh = (): Refusals => ({ retries: 0, refused: '' });
 /** The `committed` check red with `evidence`: `empty` as the verifier marks a branch that holds nothing on a clean tree. */
@@ -148,6 +150,63 @@ describe('the user’s card, when the judge says ask', () => {
     expect([await raised({ open: true }), await raised({})]).toEqual([[true, [true], true], [false, [], false]]);
   });
 
+  // A noisy run that names no failure: its first lines are a passing test's, under a warning; its end is what failed.
+  const NOISY = ['ResourceWarning: unclosed file <_io.TextIOWrapper name="data.csv">', '    self.assertEqual(load("data.csv"), ROWS)', 'F.', 'FAIL: test_sum (test_calc.TestCalc.test_sum)', 'AssertionError: 3 != 4', 'Ran 2 tests in 0.004s', 'FAILED (failures=1)'].join('\n');
+  const NAMED: Check = { name: 'test', ok: false, evidence: 'Tests  2 failed | 1 passed (3)', failedCases: ['a.test.ts > adds', 'a.test.ts > takes'] };
+
+  /** What a task ends with where the judge's word over `v` is to stop it, or the card its ask raises. */
+  const endedOver = async (v: Verification, said: 'kill' | 'ask'): Promise<string> => {
+    const h = bootHarness();
+    answering(h, 'accept');
+    const next = await afterRefusal({ ...h, judge: judgeSaying({ recourse: said === 'kill' ? { kind: 'kill', why: 'not getting there' } : { kind: 'ask' } }).judge }, TASK, { v, report: REPORT }, fresh());
+    const card = h.seen.find((e) => e.type === 'question.asked');
+    return said === 'ask' ? (card?.type === 'question.asked' ? card.text : '') : 'outcome' in next && !next.outcome.ok ? next.outcome.error : '';
+  };
+
+  it('kill: the ending quotes a failure by its name, else the last line the run printed, never a passing test’s line', async () => {
+    expect(await endedOver(refusedBy(NOISY), 'kill')).toBe('verifier: test failed — not getting there — it said last: FAILED (failures=1)');
+    expect(await endedOver({ passed: false, checks: [NAMED] }, 'kill')).toBe('verifier: test failed — not getting there — it said last: a.test.ts > adds and 1 more');
+  });
+
+  // Checks as the verifier writes them where Briefy says something before the run's own words: stopped at its limit
+  // (naming a failing file, so it is a failure and not a timeout alone), with no case names and with one; and ended at
+  // vitest's startup error.
+  const stopped = (failedCases: readonly string[]): Check => ({ name: 'test', ok: false, timedOut: true, failing: ['a.test.ts'], failedCases, ...failedBy({ exit: null, killed: true, stdout: NOISY, stderr: '' }, NOISY, NOISY) });
+  const STARTUP = '⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯\nError: [vitest-pool]: Worker exited unexpectedly\n\n\n';
+  const STARTED: Check = { name: 'test', ok: false, ...failedBy({ exit: 1, killed: false, cut: true, stdout: STARTUP, stderr: '' }, STARTUP, STARTUP) };
+
+  it('keeps what Briefy says before the run’s own words in front, on the failed row and on the card', async () => {
+    const [bare, named] = [stopped([]), stopped(['a.test.ts > adds'])];
+    expect(bare.lead).toContain('it ran past its time');
+    expect(STARTED.lead).toBe('vitest could not start (Startup Error), ended there, not at its cap: ');
+    const ended = (c: Check): Promise<string> => endedOver({ passed: false, checks: [c] }, 'kill');
+    expect([await ended(bare), await ended(named), await ended(STARTED)]).toEqual([`${bare.lead ?? ''}FAILED (failures=1)`, `${named.lead ?? ''}a.test.ts > adds`, `${STARTED.lead ?? ''}Error: [vitest-pool]: Worker exited unexpectedly`].map((said) => `verifier: test failed — not getting there — it said last: ${said}`));
+    const card = async (c: Check): Promise<readonly string[]> => (await endedOver({ passed: false, checks: [c] }, 'ask')).split('\n').slice(1);
+    expect((await card(bare)).slice(0, 2)).toEqual(['test:', (bare.lead ?? '').trimEnd()]);
+    expect((await card(bare)).at(-1)).toBe('FAILED (failures=1)');
+    expect(await card(named)).toEqual(['test:', (named.lead ?? '').trimEnd(), 'a.test.ts > adds']);
+    expect(await card(STARTED)).toEqual(['test:', (STARTED.lead ?? '').trimEnd(), 'Error: [vitest-pool]: Worker exited unexpectedly']);
+  });
+
+  it('the card lists the failures a run named, in place of its last lines', async () => {
+    expect(await endedOver({ passed: false, checks: [NAMED] }, 'ask')).toBe('the verifier refused the report — `test` failed\ntest:\na.test.ts > adds\na.test.ts > takes');
+  });
+
+  it('a retry names what is new since the task began apart from what failed before it, and says where the two runs could not be told apart', async () => {
+    const h = bootHarness();
+    const { judge } = judgeSaying({ recourse: { kind: 'retry', note: 'fix it' } });
+    const since: ReadBase = () => Promise.resolve({ branch: 'main', red: [], since: [
+      { name: 'test', since: { kind: 'new', new: ['a.test.ts > takes'], old: ['a.test.ts > adds'], by: 'names' } },
+      { name: 'lint', since: { kind: 'unread', why: SINCE_DIFFERS } },
+    ] });
+    const v: Verification = { passed: false, checks: [NAMED, { name: 'lint', ok: false, evidence: 'src/a.ts: 2 problems' }] };
+    const next = await afterRefusal({ ...h, judge, onBase: since }, TASK, { v, report: REPORT }, fresh());
+    const retry = 'retry' in next ? next.retry : '';
+    expect(retry).toContain("\n- test: new since this task began: a.test.ts > takes; failing before it too, and not this task's to fix: a.test.ts > adds");
+    expect(retry).toContain(`\n- lint was red on the commit this task began from too, and the two runs could not be told apart: ${SINCE_DIFFERS}`);
+    expect(retry.indexOf('lint was red')).toBeLessThan(retry.indexOf('The judge’s note: fix it'));
+  });
+
   it('names the check and the last ten lines it printed, offers retry · accept · kill with what each does, and is the task’s', async () => {
     const h = bootHarness();
     answering(h, 'accept');
@@ -251,7 +310,7 @@ describe('a verdict refused by timeouts alone', () => {
   it('takes a scoped test check killed at its cap here, never run on the starting commit; full-auto takes it too, said so', async () => {
     const capped: Verification = { passed: false, checks: [{ name: 'test', ok: false, tests: true, scoped: true, timedOut: true, evidence: 'timed out, not failed — stopped at 5m00s: it ran past its time' }] };
     const probes: unknown[] = [];
-    const onBase: ReadBase = (_id, red) => { probes.push(...red); return Promise.resolve({ branch: '', red: [] }); };
+    const onBase: ReadBase = (_id, red) => { probes.push(...red); return Promise.resolve({ branch: '', red: [], since: [] }); };
     const h = bootHarness();
     answering(h, 'accept');
     const next = await afterRefusal({ ...h, judge: judged().judge, onBase }, TASK, { v: capped, report: REPORT }, fresh());
@@ -278,7 +337,7 @@ describe('a verdict refused by timeouts alone', () => {
 /** A refused test check, and what the starting commit says of it. */
 const RED: Check = { name: 'test', ok: false, tests: true, evidence: 'FAIL sum.test.mjs > adds', failing: ['sum.test.mjs'] };
 const TEST_RUN = { name: 'test', run: 'node --test sum.test.mjs' };
-const onBase = (red: Awaited<ReturnType<ReadBase>>['red']): ReadBase => () => Promise.resolve({ branch: 'main', red });
+const onBase = (red: Awaited<ReturnType<ReadBase>>['red']): ReadBase => () => Promise.resolve({ branch: 'main', red, since: [] });
 const alerts = (h: ReturnType<typeof bootHarness>): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
 /** `RED` sent back once with what it said, and the same red again ending the task failed with its words. */
 const backThenFailed = async (deps: Parameters<typeof afterRefusal>[0]): Promise<void> => {
