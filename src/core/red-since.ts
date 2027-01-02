@@ -11,7 +11,7 @@ export type RedRun = { readonly ok: boolean; readonly exit?: number | null; read
 
 /** The evidence that answered: `run`, the before-run passed; `names`, both runs named every failure; `words`, both
  *  printed the same. */
-type SinceBy = 'run' | 'names' | 'words';
+export type SinceBy = 'run' | 'names' | 'words';
 /** `new`: a failure the before-run lacks, by name where the run named them. `before`: nothing new; `short` where fewer
  *  tests ran than before or a count is not known, so the names alone do not show that nothing else broke. `unread`: both
  *  red, and not told apart. */
@@ -84,3 +84,30 @@ export const asideSaid = (checks: readonly Keyed[], since: readonly Told[]): str
 export const nothingNew = (checks: readonly Keyed[], since: readonly Told[]): boolean => checks.some((c) => !c.ok && unread(c, since)) && checks.every((c) => c.ok || nothingKnown(c, since));
 /** The checks with those of which nothing new is known after the rest, so the row that quotes the first red quotes a new failure. */
 export const newFirst = <C extends Keyed>(checks: readonly C[], since: readonly Told[]): readonly C[] => [...checks.filter((c) => !nothingKnown(c, since)), ...checks.filter((c) => nothingKnown(c, since))];
+
+/** **Where a round placed each red check** (`task.placed`), by the name its `task.verified` row has: `new`, `before`
+ *  (`apart` where it was set apart from the worker), `unread`, `late` where it only ran past its time and was not read on
+ *  the starting commit, `none` where no verdict was made (no starting-commit run, or other packages). */
+export type Placed = { readonly name: string; readonly since: 'new' | 'before' | 'unread' | 'late' | 'none'; readonly by?: SinceBy; readonly apart?: true };
+type Placing = Keyed & { readonly speaksFor?: readonly string[] };
+type Base = { readonly red: readonly { readonly name: string; readonly by?: SinceBy }[]; readonly since: readonly Told[] };
+/** The weakest evidence first: a row of several `before` checks is as good as its weakest. */
+const WEAKEST: readonly SinceBy[] = ['words', 'run', 'names'];
+const placedOne = (c: Placing, base: Base, apart: readonly string[]): Placed => {
+  const before = base.red.find((r) => r.name === c.name), told = base.since.find((s) => s.name === c.name)?.since;
+  if (before !== undefined) return { name: c.name, since: 'before', ...(before.by === undefined ? {} : { by: before.by }), ...(apart.includes(c.name) ? { apart: true } : {}) };
+  if (told !== undefined) return told.kind === 'new' ? { name: c.name, since: 'new', by: told.by } : { name: c.name, since: told.kind === 'unread' ? 'unread' : 'before' };
+  return { name: c.name, since: lateAlone(c) ? 'late' : 'none' };
+};
+/** A row that speaks for the task's own checks is placed as they are: new where one is, else unplaced where one is, else
+ *  before where all are (by the weakest evidence), late where all are, else not told apart. */
+const joined = (name: string, each: readonly Placed[]): Placed => {
+  const first = each.find((p) => p.since === 'new') ?? each.find((p) => p.since === 'none');
+  if (first !== undefined) return { ...first, name };
+  const by = WEAKEST.find((b) => each.some((p) => p.by === b)), all = (since: Placed['since']): boolean => each.length > 0 && each.every((p) => p.since === since);
+  if (all('before')) return { name, since: 'before', ...(by === undefined ? {} : { by }), ...(each.every((p) => p.apart === true) ? { apart: true } : {}) };
+  return { name, since: all('late') ? 'late' : each.length === 0 ? 'none' : 'unread' };
+};
+/** Each red check of a round, placed against the starting commit's run (`recourse.ts answered`). */
+export const placed = (checks: readonly Placing[], own: readonly Placing[], base: Base, apart: readonly string[]): Placed[] =>
+  checks.filter((c) => !c.ok).map((c) => (c.speaksFor === undefined ? placedOne(c, base, apart) : joined(c.name, c.speaksFor.map((n) => placedOne(own.find((o) => o.name === n) ?? { name: n, ok: false, evidence: '' }, base, apart)))));

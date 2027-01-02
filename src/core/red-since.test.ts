@@ -1,6 +1,6 @@
 // One verdict for a red check against the same check on the tree before the work: new, before, or could not tell.
 import { describe, expect, it } from 'vitest';
-import { failureKey, redSince, type RedRun } from './red-since.js';
+import { failureKey, placed, redSince, type RedRun } from './red-since.js';
 import { SINCE_CUT, SINCE_DIFFERS } from './words.js';
 
 const counted = (failed: number, passed: number): string => `\n Test Files  1 failed (1)\n      Tests  ${String(failed)} failed | ${String(passed)} passed (${String(failed + passed)})`;
@@ -76,5 +76,26 @@ describe('the key a failed round is compared on', () => {
   it('leaves out a check of which nothing new is known: not told apart from its red before, or only past its time', () => {
     expect(failureKey([red(WRONG, 1)], [{ name: 'test', since: { kind: 'unread', why: SINCE_DIFFERS, then: '' } }])).toBe('');
     expect(failureKey([{ ...red(WRONG, 1), timedOut: true }])).toBe('');
+  });
+});
+
+describe('where a round placed each red check', () => {
+  const red = (name: string, more: object = {}): { readonly name: string; readonly ok: false; readonly evidence: string } => ({ name, ok: false, evidence: '', ...more });
+  const base = {
+    red: [{ name: 'lint', by: 'words' as const }, { name: 'a', by: 'names' as const }, { name: 'b', by: 'run' as const }],
+    since: [{ name: 'test', since: { kind: 'new' as const, new: ['x'], old: [], by: 'names' as const } }, { name: 'e2e', since: { kind: 'unread' as const, why: SINCE_DIFFERS, then: '' } }, { name: 'c', since: { kind: 'new' as const, new: ['y'], old: [], by: 'run' as const } }],
+  };
+  it('names every red check once: new, before with how and whether set apart, not told apart, only late, or no verdict', () => {
+    expect(placed([red('test'), red('lint'), red('e2e'), red('slow', { timedOut: true }), red('types'), { name: 'ok', ok: true, evidence: '' }], [], base, ['lint'])).toEqual([
+      { name: 'test', since: 'new', by: 'names' }, { name: 'lint', since: 'before', by: 'words', apart: true }, { name: 'e2e', since: 'unread' }, { name: 'slow', since: 'late' }, { name: 'types', since: 'none' },
+    ]);
+  });
+  it.each([
+    ['a new failure in one', ['a', 'c'], { since: 'new', by: 'run' }],
+    ['no verdict for one, and none new', ['a', 'gone'], { since: 'none' }],
+    ['all before, by the weakest evidence', ['a', 'b'], { since: 'before', by: 'run' }],
+    ['before beside not told apart', ['a', 'e2e'], { since: 'unread' }],
+  ] as const)('places a row speaking for the task’s own checks as they are: %s', (_what, speaksFor, as) => {
+    expect(placed([red('own', { speaksFor })], speaksFor.map((n) => red(n)), base, [])).toEqual([{ name: 'own', ...as }]);
   });
 });

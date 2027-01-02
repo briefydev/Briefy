@@ -16,6 +16,7 @@ import { NOT_DIALLED_HERE } from '../core/profile.js';
 import { REVIEW } from '../core/budgets.js';
 import { CUT_BEFORE } from '../core/fit.js';
 import { failedBy } from '../core/check-words.js';
+import type { Stamped } from '../core/events.js';
 
 const REPORT: Report = { kind: 'report', summary: 'done: the sum test passes', changes: [{ path: 'sum.mjs', kind: 'modified', note: '' }], decisions: ['kept node:test'], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] };
 
@@ -42,6 +43,9 @@ it('sends all-unrun checks to the judge, which may ask for a retry', async () =>
   expect(asked.recourse).toHaveLength(1);
   expect(l.retries).toBe(1);
 });
+
+/** What each refused round recorded of where its red checks stand against the starting commit. */
+const placements = (h: { readonly seen: readonly Stamped[] }): unknown[] => h.seen.flatMap((e) => (e.type === 'task.placed' ? [e.red] : []));
 
 describe('what the judge’s word does to the task', () => {
   // No words of the summary are read. An empty branch whose report claims no change ends done as it said, the summary's
@@ -371,6 +375,8 @@ describe('a red check not told apart from its red before the task began', () => 
     const card = h.seen.find((e) => e.type === 'question.asked');
     expect(card?.type === 'question.asked' ? card.text.split('\n')[0] : '').toBe(unreadHeld(`${notToldApart(['test'])}${said}`));
     expect([held, asked.recourse.length]).toEqual([{ outcome: ok(REPORT) }, 0]);
+    // One placement a round, each naming every red check by what its round knew of it.
+    expect(placements(h)).toEqual([0, 1].map(() => [{ name: 'test', since: 'unread' }, ...late.map((c) => ({ name: c.name, since: 'late' }))]));
   });
 
   it('spends no round beside a new failure: the rounds, the same failure again and the failed row are the new one’s', async () => {
@@ -428,6 +434,8 @@ describe('a check already red before the task began', () => {
     expect(next).toEqual({ outcome: ok(REPORT) });
     expect([l.retries, asked.recourse, asked.wanted]).toEqual([0, [], [{ taskId: '1', task: TASK.line, owner: '', check: 'test', run: 'node --test sum.test.mjs' }]]);
     expect(alerts(h)).toEqual(['still red, as before: 1 test already failing on main — the verifier: test failed the same way before this task began']);
+    // Placed before the report is taken, so the work that ends done over an old red is on record.
+    expect(placements(h)).toEqual([[{ name: 'test', since: 'before', apart: true }]]);
   });
 
   it('beside a red of the task’s own, only that one goes back to the worker', async () => {
@@ -435,6 +443,8 @@ describe('a check already red before the task began', () => {
     const next = await afterRefusal({ ...h, judge: judgeOn({ asked: false }).judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED, types] }, report: REPORT }, fresh());
     expect('retry' in next ? next.retry : '').toContain('TS2322: expected number');
     expect('retry' in next ? next.retry : '').not.toContain('sum.test.mjs');
+    // A check the starting commit gave no verdict on is said to have none, never left out.
+    expect(placements(h)).toEqual([[{ name: 'test', since: 'before', apart: true }, { name: 'typecheck', since: 'none' }]]);
     expect(alerts(h)).toEqual(['test failed the same way before this task began — not sent back to the worker']);
   });
 
