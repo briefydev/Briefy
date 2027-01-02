@@ -302,7 +302,7 @@ export const keep = async (cwd: string, taskId: string, o: Keeping = {}): Promis
 
 /** A report leaves out Briefy's own files, past the rules text git keeps (`keepRulesOut`), read first. */
 const omittedBy = async (cwd: string, message: string | undefined): Promise<readonly string[]> =>
-  message === undefined ? [] : keepRulesOut(cwd).then(async (tracked) => (await ownPaths(cwd)).filter((p) => !tracked.includes(p)));
+  message === undefined ? [] : keepRulesOut(cwd).then(async ({ tracked }) => (await ownPaths(cwd)).filter((p) => !tracked.includes(p)));
 
 /** A stopped task's commit, in words for how it ended. Which work it was is its trace, never a number in the subject. */
 const stoppedCommit = (cwd: string, taskId: string, paths: readonly string[], o: { readonly ended: Ended | undefined; readonly unkept: string }): Promise<Result<string, string>> => {

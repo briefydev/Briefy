@@ -208,12 +208,13 @@ const changedIn = async (dir: string): Promise<readonly string[]> => {
   return (await Promise.all(record.groups.map(async (g) => ((await asCut(g)) ? [] : g.names)))).flat();
 };
 
-/** **The checkout's uncommitted work, with what git cannot show of it**: a changed file of these names is named as
- *  `git status` would name it, so every reader of that list — the verifier, a reclaim, a recycle — counts it. */
-export const withUnfaithfulEdits = async (dir: string, status: Result<string, Error>): Promise<Result<string, Error>> => {
+/** **The checkout's uncommitted work, with what git cannot show of it**: a changed file of these names, and each `hidden`
+ *  one (a rules file git could not be given to hold), is named as `git status` would name it, so every reader of that
+ *  list — the verifier, a reclaim, a recycle — counts it. */
+export const withUnfaithfulEdits = async (dir: string, status: Result<string, Error>, hidden: readonly string[] = []): Promise<Result<string, Error>> => {
   if (!status.ok) return status;
   const shown = new Set(status.value.split('\n').map((l) => l.slice(PATH_AT)));
-  const changed = (await changedIn(dir)).filter((p) => !shown.has(p));
+  const changed = [...new Set([...(await changedIn(dir)), ...hidden])].filter((p) => !shown.has(p));
   return changed.length === 0 ? status : ok(`${status.value}${changed.map((p) => ` M ${p}\n`).join('')}`);
 };
 

@@ -356,8 +356,8 @@ export const ownPaths = async (path: string): Promise<readonly string[]> => [...
  *  it is named here rather than hidden with the block. So is an edit to a file the checkout could not hold as its
  *  commit has it, which git is told to leave alone and never names (`unfaithful.ts`). */
 export const uncommittedWork = async (path: string, o: { readonly eachNew?: true } = {}): Promise<Result<string, Error>> => {
-  const tracked = await keepRulesOut(path);
-  return withUnfaithfulEdits(path, await daemonGit(path, [...(o.eachNew === true ? ['--no-optional-locks'] : []), 'status', '--porcelain', ...(o.eachNew === true ? ['--untracked-files=all'] : []), '--', '.', ...(await ownPaths(path)).filter((p) => !tracked.includes(p)).map((p) => `:!${p}`)], { raw: true }));
+  const { tracked, untaken } = await keepRulesOut(path);
+  return withUnfaithfulEdits(path, await daemonGit(path, [...(o.eachNew === true ? ['--no-optional-locks'] : []), 'status', '--porcelain', ...(o.eachNew === true ? ['--untracked-files=all'] : []), '--', '.', ...(await ownPaths(path)).filter((p) => !tracked.includes(p)).map((p) => `:!${p}`)], { raw: true }), untaken);
 };
 
 /** The files of a checkout that hold the worker's uncommitted work: a new folder is named by its files, which git's status

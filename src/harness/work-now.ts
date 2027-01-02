@@ -59,7 +59,7 @@ export const treeNow = async (at: string, own: readonly string[]): Promise<Resul
  *  taken in (the reading `uncommittedWork` makes). One at a time per checkout: a burst of asks reads it once each. */
 const workNow = (at: string): Promise<Result<string, string>> =>
   oneAtATime(`work-now:${resolve(at)}`, async () => {
-    const tracked = await keepRulesOut(at);
+    const { tracked } = await keepRulesOut(at);
     return treeNow(at, (await ownPaths(at)).filter((p) => !tracked.includes(p)));
   });
 
