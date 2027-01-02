@@ -159,9 +159,9 @@ describe('a room’s branch (task row 92)', () => {
 
   onHost('closes an empty room whose branch git would not delete, and says that branch stays', async () => {
     const h = await roomsOn(BACK), id = await opened(h), at = h.row(id).worktree ?? '', branch = h.row(id).branch ?? '';
-    // A branch in packed-refs is deleted only by rewriting that file, which its lock holds; moving it writes its own file.
-    gitSync(at, ['pack-refs', '--all']);
-    const lock = resolve(at, gitSync(at, ['rev-parse', '--git-path', 'packed-refs.lock']));
+    // Git deletes a branch, loose or packed, only under the repo's packed-refs lock, while moving or making a ref does not
+    // take it. Asked of the repo: a room's checkout names that lock in its own git folder, which goes with it.
+    const lock = resolve(h.repo, gitSync(h.repo, ['rev-parse', '--git-path', 'packed-refs.lock']));
     writeFileSync(lock, '');
     const closed = await h.rooms.close(id, 'done with it');
     rmSync(lock);
