@@ -3,8 +3,8 @@
 import type { EventBus } from '../core/events.js'; import { ok, valueOr, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js'; import { taskIn } from '../memory/store.js'; import { revertedParts } from '../memory/reversal.js';
 import { workBack } from '../workers/head.js';
-import { cutSaid, holds, moved, movesLeft, standing, type Move } from '../workers/moving.js';
-import { git, label, landedOutside } from './landed.js';
+import { cutLanding, cutSaid, moved, movesLeft, standing, type Move } from '../workers/moving.js';
+import { finishedForMerge, git, label, landedOutside } from './landed.js';
 import { brought, undone, withBranch, type Branched } from './results.js';
 import { putBack } from './set-aside.js';
 
@@ -12,10 +12,10 @@ type Deps = { readonly store: Store; readonly bus: EventBus };
 type Finished = { readonly line: string; readonly kept?: true };
 type Left = Move & { readonly sha: string };
 
-/** One line for each move it finished or left, for the start to say. One `for-each-ref` where there is none. */
-export const finishMoves = async (deps: Deps, repo: string): Promise<readonly string[]> => {
+/** One line for each move it finished or left, for the start to say, or of the landing of `only`. One `for-each-ref` where there is none. */
+export const finishMoves = async (deps: Deps, repo: string, only?: string): Promise<readonly string[]> => {
   const said: string[] = [];
-  for (const m of await movesLeft(repo)) {
+  for (const m of (await movesLeft(repo)).filter((l) => only === undefined || (l.id === only && l.what === 'landing'))) {
     const done = await withBranch(deps.store, m.id, (row) => (m.what === 'landing' ? landing(deps, repo, row, m) : undo(deps, repo, row, m)));
     // A row that cannot be read moved nothing this start can finish: the ref would only be read again.
     if (!done.ok || done.value.kept !== true) await moved(repo, m);
@@ -24,12 +24,10 @@ export const finishMoves = async (deps: Deps, repo: string): Promise<readonly st
   return said;
 };
 
-/** A landing's commit in its branch, on a row not merged: marked merged with that commit where its work is there as
- *  work landed outside Briefy would be (`landed.ts landedOutside`), none of it taken back since. */
-const landing = async (deps: Deps, repo: string, row: Branched, m: Left): Promise<Result<Finished, string>> => {
-  const saved = row.state === 'merged' || !(await holds(repo, m.sha, m.on)) ? ok(false) : await landedOutside(deps, repo, { ...row, vouched: true, made: m.sha }, m.on);
-  return ok(saved.ok ? { line: saved.value ? `${label(row)} landed in ${m.on} before the last stop; it is marked merged now` : '' } : { line: `${label(row)} landed in ${m.on}, but its merged state could not be saved: ${saved.error.message}`, kept: true });
-};
+/** A landing's commit in its branch, on a row not merged: marked merged with that commit where its work is there as work
+ *  landed outside Briefy would be (`landed.ts landedOutside`), a fast-forward of it cut half done finished first, or said. */
+const landing = async (deps: Deps, repo: string, row: Branched, m: Left): Promise<Result<Finished, string>> =>
+  ok(await cutLanding(repo, m, { of: label(row), id: row.id, branch: row.branch, state: row.state, waiting: finishedForMerge(row), save: () => landedOutside(deps, repo, { ...row, vouched: true, made: m.sha }, m.on) }));
 
 /** An undo of the landing the row names, or of none: saved where its reverts all stand one after another, its git part
  *  done where its rows were saved. */

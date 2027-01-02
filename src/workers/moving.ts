@@ -1,22 +1,38 @@
 // **What a cut left half done, in git's own keeping**: `refs/briefy/moving/<task|goal>/<id>/<landing|undo>/<branch>`, written before
 // a landing moves its branch or an undo reverts, and removed once its rows are saved. A process that ends between the
 // two leaves the ref, and the next start reads it (`harness/finish-moves.ts`). Its commit is never work a ref keeps:
-// nothing that asks which refs hold a commit reads this namespace.
+// nothing that asks which refs hold a commit reads this namespace. A landing keeps beside it, under `moving-from/` and
+// `moving-work/`, where its branch and its work stood as it began.
 import { stepping, stepped, stepRefused } from '../core/short-steps.js';
-import { err, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { revertsOn } from './branch-history.js';
 import { daemonGit } from './daemon-git.js';
+import { finishForward, landingSaid, NONE } from './forward-cut.js';
 import { inARow, type Reverted } from './head.js';
 import { standsUnfinished, unfinishedIn, unfinishedSaid, wayOutSaid } from './unfinished.js';
 
-const NS = 'refs/briefy/moving/';
+const NS = 'refs/briefy/moving/', FROM = 'refs/briefy/moving-from/', WORK = 'refs/briefy/moving-work/';
 /** `on`: the branch it moves, kept in the ref's name, as a branch's name is always one a ref may have. */
 export type Move = { readonly kind: 'task' | 'goal'; readonly id: string; readonly what: 'landing' | 'undo'; readonly on: string };
-const refOf = (m: Move): string => `${NS}${m.kind}/${m.id}/${m.what}/${m.on}`;
+const pathOf = (m: Move): string => `${m.kind}/${m.id}/${m.what}/${m.on}`;
+const tipAt = async (repo: string, ref: string): Promise<string> => { const at = await daemonGit(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]); return at.ok ? at.value.trim() : ''; };
 
-/** The ref written at `sha`: a landing's commit, or the landing an undo takes back; and taken away. */
-const moving = async (repo: string, m: Move, sha: string): Promise<void> => { await daemonGit(repo, ['update-ref', refOf(m), sha]); };
-export const moved = async (repo: string, m: Move): Promise<void> => { await daemonGit(repo, ['update-ref', '-d', refOf(m)]); };
+/** The ref written at `sha`: a landing's commit, or the landing an undo takes back. A landing of the branch `work` keeps
+ *  beside it where `on` and `work` stood then, so a fast-forward cut half done is finished only over the same two tips. */
+const moving = async (repo: string, m: Move, sha: string, work?: string): Promise<void> => {
+  const [from, tip] = work === undefined ? ['', ''] : await Promise.all([tipAt(repo, `refs/heads/${m.on}`), tipAt(repo, `refs/heads/${work}`)]);
+  const kept = from === '' || tip === '' ? [] : [`update ${FROM}${pathOf(m)} ${from}`, `update ${WORK}${pathOf(m)} ${tip}`];
+  await daemonGit(repo, ['update-ref', '--stdin'], { input: [`update ${NS}${pathOf(m)} ${sha}`, ...kept, ''].join('\n') });
+};
+/** The move's refs taken away, all of them in one transaction. */
+export const moved = async (repo: string, m: Move): Promise<void> => {
+  await daemonGit(repo, ['update-ref', '--stdin'], { input: [NS, FROM, WORK].map((ns) => `delete ${ns}${pathOf(m)}\n`).join('') });
+};
+/** Where a landing's branch and its work stood when it began to move, or null where it kept none. */
+const landingFrom = async (repo: string, m: Move): Promise<{ readonly from: string; readonly work: string } | null> => {
+  const [from, work] = await Promise.all([tipAt(repo, `${FROM}${pathOf(m)}`), tipAt(repo, `${WORK}${pathOf(m)}`)]);
+  return from === '' || work === '' ? null : { from, work };
+};
 
 /** Every move a cut left, with its commit: one read, nothing where there is none. */
 export const movesLeft = async (repo: string): Promise<readonly (Move & { readonly sha: string })[]> => {
@@ -31,16 +47,16 @@ export const movesLeft = async (repo: string): Promise<readonly (Move & { readon
 export const standingOn = async (repo: string): Promise<string> => { const on = await daemonGit(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']); return on.ok ? on.value.trim() : ''; };
 
 /** Whether `sha` is in `branch`'s history. */
-export const holds = async (repo: string, sha: string, branch: string): Promise<boolean> =>
+const holds = async (repo: string, sha: string, branch: string): Promise<boolean> =>
   sha !== '' && branch !== '' && (await daemonGit(repo, ['merge-base', '--is-ancestor', sha, branch])).ok;
 
 /** A move begun where nothing refuses it: the stop waits for it from here (`core/short-steps.ts`), and its ref says what it
  *  was. Why not, where its attachment is stopping. A ref that cannot be written refuses nothing. */
-export const begun = async (repo: string, m: Move, sha: string): Promise<string | null> => {
+export const begun = async (repo: string, m: Move, sha: string, work?: string): Promise<string | null> => {
   const refused = stepRefused(repo);
   if (refused !== null) return refused;
   stepping(repo, m.id);
-  await moving(repo, m, sha);
+  await moving(repo, m, sha, work);
   return null;
 };
 /** A move over: its ref gone where its rows are saved, or where it never began, and the stop no longer waits for it. */
@@ -81,4 +97,26 @@ export const cutSaid = async (repo: string, of: string, m: Move, o: { readonly c
   if (o.stands.size === 0) return { line: (await cleanAt(repo)) ? `no revert of ${of}'s merge stands on ${m.on}; nothing was changed, and ${of} is still merged` : `${cut} before any revert commit stood, and your checkout has uncommitted changes, which may be what it wrote — \`git status\` shows them; ${of} is still merged` };
   if (rest.length > 0) return { line: `${cut} with ${String(o.stands.size)} of ${String(o.commits.length)} revert commits on ${m.on}; ${still}. \`git revert --no-edit ${rest.join(' ')}\` reverts the rest, and the next start saves the undo`, kept: true };
   return o.undo?.unknown === '' ? null : { line: `${cut}, and its revert commits are on ${m.on} with another commit between them, so they are not taken as its undo; ${still}` };
+};
+
+/** `merge` of the work `id`, after the landing of it a cut left is finished or said by `finish`, as the start does it:
+ *  before anything reads the checkout, which may hold part of that landing. Answered alone only where that landing is
+ *  kept for more, or finished and `merged`; else said before the merge, which goes on as any other. */
+export const afterCut = async (repo: string, id: string, o: { readonly finish: () => Promise<readonly string[]>; readonly merged: () => boolean; readonly merge: () => Promise<Result<string, string>> }): Promise<Result<string, string>> => {
+  const said = (await o.finish()).join(' · ');
+  if (said === '') return o.merge();
+  if ((await movesLeft(repo)).some((m) => m.id === id && m.what === 'landing')) return err(said);
+  if (o.merged()) return ok(said);
+  const merged = await o.merge();
+  return merged.ok ? ok(`${said} · ${merged.value}`) : err(`${said} · ${merged.error}`);
+};
+
+/** A landing `m` a cut left, of the work `of` (`id`, on `branch`, its row's `state`, `waiting` with no worker on it): a fast-forward of it cut half done
+ *  finished in your checkout first, from the tips its record kept, or said; then, where its commit is in its branch, its
+ *  row saved by `save`; and the start's line for it. */
+export const cutLanding = async (repo: string, m: Move & { readonly sha: string }, o: { readonly of: string; readonly id: string; readonly branch: string; readonly state: string; readonly waiting: boolean; readonly save: () => Promise<Result<boolean, Error>> }): Promise<ReturnType<typeof landingSaid>> => {
+  const kept = o.state === 'merged' ? null : await landingFrom(repo, m);
+  const cut = kept === null ? NONE : await finishForward(repo, { on: m.on, sha: m.sha, branch: o.branch, waiting: o.waiting, ...kept });
+  const inIt = cut.kind !== 'left' && o.state !== 'merged' && (await holds(repo, m.sha, m.on));
+  return landingSaid({ of: o.of, on: m.on, id: o.id }, cut, inIt ? await o.save() : ok(false));
 };

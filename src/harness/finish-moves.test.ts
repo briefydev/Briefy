@@ -1,6 +1,6 @@
 // A landing or an undo cut between git and its rows is finished at the next start from git's own record, once; anything
 // else is let go unchanged. And a merge asked while its repo stops is refused before the branch moves.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { orError } from '../core/result.js';
@@ -80,6 +80,61 @@ it.each([
   expect([board(r.store, r.id)?.state, landedOf(r), left(r)]).toEqual(['merged', sha, '']);
   expect(await finish(r)).toEqual([]);
   expect([board(r.store, r.id)?.state, landedOf(r), at(r.repo, 'HEAD')]).toEqual(['merged', sha, head]);
+});
+
+/** The task's work of two files landed by merge, with the record a landing keeps, and then taken back off `main` as a cut
+ *  before its fast-forward moved the branch leaves it, WORK.md already written: the landing's commit. */
+const cutForward = (r: Ready, kind: 'task' | 'goal' = 'task', id = r.id): string => {
+  writeFileSync(join(r.path, 'OTHER.md'), 'the worker wrote this too\n');
+  git(r.path, ['add', 'OTHER.md']);
+  git(r.path, ['commit', '-q', '-m', 'more']);
+  const from = at(r.repo, 'main'), work = at(r.repo, branchOf(r));
+  git(r.repo, ['merge', '--no-ff', '-q', '-m', 'land it', branchOf(r)]);
+  const sha = at(r.repo, 'HEAD');
+  git(r.repo, ['reset', '-q', '--hard', from]);
+  for (const [ns, to] of [['moving', sha], ['moving-from', from], ['moving-work', work]] as const) git(r.repo, ['update-ref', `refs/briefy/${ns}/${kind}/${id}/landing/main`, to]);
+  writeFileSync(join(r.repo, 'WORK.md'), 'the worker wrote this\n');
+  return sha;
+};
+const records = (r: Ready): string => git(r.repo, ['for-each-ref', '--format=%(refname)', 'refs/briefy/moving/', 'refs/briefy/moving-from/', 'refs/briefy/moving-work/']).trim();
+const FINISHED = 'task #1 was landing in main when the last stop cut it; its fast-forward is finished; it is marked merged now';
+
+it('finishes a fast-forward of your checkout a cut left half done, and marks the landing merged, once', async () => {
+  const r = await ready(), sha = cutForward(r);
+  expect(await finish(r)).toEqual([FINISHED]);
+  expect([board(r.store, r.id)?.state, landedOf(r), at(r.repo, 'HEAD'), readFileSync(join(r.repo, 'OTHER.md'), 'utf8'), records(r)]).toEqual(['merged', sha, sha, 'the worker wrote this too\n', '']);
+  expect(await finish(r)).toEqual([]);
+});
+
+it('says a half-done fast-forward holding a file neither main’s nor the landing’s, keeps it, and /merge finishes it once that is put back', async () => {
+  const r = await ready(), sha = cutForward(r), from = at(r.repo, 'main');
+  writeFileSync(join(r.repo, 'OTHER.md'), 'the worker wr');
+  expect(await finish(r)).toEqual([`task #1 was landing in main when the last stop cut it, and your checkout holds part of it, and OTHER.md holds other text: \`git --literal-pathspecs stash push --include-untracked -- 'OTHER.md'\` puts them back as main holds them and keeps what is in them in your stash — then /merge ${r.id} finishes it`]);
+  expect([board(r.store, r.id)?.state, at(r.repo, 'HEAD'), readFileSync(join(r.repo, 'OTHER.md'), 'utf8'), records(r).split('\n').length]).toEqual(['done', from, 'the worker wr', 3]);
+  git(r.repo, ['--literal-pathspecs', 'stash', 'push', '-q', '--include-untracked', '--', 'OTHER.md']);
+  expect(await merge(r)).toBe(FINISHED);
+  expect([board(r.store, r.id)?.state, landedOf(r), at(r.repo, 'HEAD'), records(r), git(r.repo, ['stash', 'list']).split('\n').length]).toEqual(['merged', sha, sha, '', 1]);
+});
+
+it('says once, and lets go, a cut landing of which nothing is proven in your checkout, leaving the file for /merge to ask about', async () => {
+  const r = await ready(), from = at(r.repo, 'main');
+  cutForward(r);
+  rmSync(join(r.repo, 'WORK.md'));
+  writeFileSync(join(r.repo, 'OTHER.md'), 'yours');
+  expect(await finish(r)).toEqual(['task #1 was landing in main when the last stop cut it; OTHER.md holds neither what main has nor what the landing brings: it may be what git was writing, or your own change']);
+  expect([board(r.store, r.id)?.state, at(r.repo, 'HEAD'), readFileSync(join(r.repo, 'OTHER.md'), 'utf8'), records(r)]).toEqual(['done', from, 'yours', '']);
+});
+
+// A goal awaiting its judgment is at rest, as `landed.ts finishedForMerge` counts it: the user's /merge lands it, and a cut
+// landing of it is finished as a task's is.
+it('finishes a goal’s landing cut half done in your checkout, and marks the goal merged', async () => {
+  const r = await ready(), added = r.store.addGoal('ship it');
+  if (!added.ok) throw added.error;
+  r.store.updateGoal(added.value, { state: 'awaiting', branch: branchOf(r), base: at(r.repo, 'main') });
+  const sha = cutForward(r, 'goal', added.value);
+  expect(await finish(r)).toEqual([`goal ${added.value} was landing in main when the last stop cut it; its fast-forward is finished; it is marked merged now`]);
+  const goal = r.store.goal(added.value);
+  expect([goal.ok ? goal.value?.state : '', at(r.repo, 'HEAD'), records(r)]).toEqual(['merged', sha, '']);
 });
 
 /** A task of two commits that change something and one that changes nothing, landed by rebase on a main that moved on. */
