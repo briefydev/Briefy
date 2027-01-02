@@ -39,7 +39,14 @@ stop waits for one that has already moved a branch until its row says so. Where 
 crash, git keeps a note of it under `refs/briefy/moving/`, and the next start finishes it. A merge whose commit is in
 the work's landing branch, and none of what it brought reverted since, is marked merged with that commit, whatever was
 changed there after it and whether or not the work's branch is still there; one into any other branch is let go, as
-work merged there by hand is. An undo whose
+work merged there by hand is. A merge cut while git was writing its files into your checkout, before your branch moved,
+is finished where the checkout is still on that branch at the commit the merge began from, the work has not changed
+since and no worker is on it: each file is checked against what the merge brings, as git itself would check it out, and
+git then finishes the fast-forward. Where some file is proven the merge's but another is missing, empty, staged or holds
+something else, or your checkout has a git operation in progress or a held `index.lock`, nothing is written: the start
+names those files with the `git stash push` that puts them back and keeps what was in them, and `/merge` of that work
+finishes it once they are back. Where no file is proven the merge's, what differs may be your own change: the start says
+so once, and `/merge` treats it as any change in your checkout. An undo whose
 revert commits all stand, one after another, is saved. Anything else changes nothing. An undo cut between its reverts says how many are in and gives the `git revert` for the rest; the
 start after that saves it.
 

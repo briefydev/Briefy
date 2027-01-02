@@ -40,7 +40,7 @@ import { checkoutBranch, tipOf } from '../workers/branch-history.js';
 import { refusedLanding } from './land-fix.js';
 import { nameTaken, readThrough, setAsideMerged } from './set-aside.js';
 import type { RowReview } from '../core/board-row.js';
-import { rowSaved } from './task-row.js'; import { restoreReversal } from './goal-tasks.js'; import { begun, ended, standingOn, throughMove } from '../workers/moving.js'; import { stepped } from '../core/short-steps.js'; import { afterUndo } from './finish-moves.js'; import { creditedBack } from '../memory/undo-credit.js'; import { CUT_OFF, unlessCut, type Off } from '../core/cut-off.js';
+import { rowSaved } from './task-row.js'; import { restoreReversal } from './goal-tasks.js'; import { afterCut, begun, ended, standingOn, throughMove } from '../workers/moving.js'; import { stepped } from '../core/short-steps.js'; import { afterUndo, finishMoves } from './finish-moves.js'; import { creditedBack } from '../memory/undo-credit.js'; import { CUT_OFF, unlessCut, type Off } from '../core/cut-off.js';
 import { saveFinal } from './kept-saved.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { exportsWritten } from './exports-guard.js';
@@ -256,7 +256,7 @@ type MergeDeps = OwnDeps & { readonly reviewing?: (taskId: string) => boolean };
 const mergeNote = (deps: MergeDeps, id: string, by: MergeBy): string => [by.note ?? '', by.auto === true ? '' : reviewingNote(deps.store, id, deps.reviewing)].filter((n) => n !== '').join(' · ');
 export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: string, id: string, by: MergeBy = {}): Promise<Result<string, string>> =>
   // However it ended, the stop no longer waits for it: a move cut by a throw keeps its ref for the next start.
-  whileMerging(id, () => oneAtATime(repo, () => by.off?.() === CUT_OFF ? Promise.resolve(err(CUT_OFF)) : withBranch(deps.store, id, (row) => withRecoveredCheckout(git, repo, label(row), async () => {
+  whileMerging(id, () => oneAtATime(repo, () => by.off?.() === CUT_OFF ? Promise.resolve(err(CUT_OFF)) : afterCut(repo, id, { finish: () => finishMoves(deps, repo, id), merged: () => { const now = rowOf(deps.store, id); return now.ok && now.value.state === 'merged'; }, merge: () => withBranch(deps.store, id, (row) => withRecoveredCheckout(git, repo, label(row), async () => {
     const onWord = (reply: Result<string, string>): Result<string, string> => reply.ok ? ok(`${ownerMergeWord(row, by)}${reply.value}`) : reply;
     // **Where it lands is the work's own** (task row 123, `lands-on.ts`): the branch kept when it opened — your setting's, else
     // the one your checkout was on — never the one your checkout happens to stand on now. Off your checkout's branch it
@@ -275,7 +275,7 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     const reviews = { before: await clearCarried(deps, repo, row), now: () => clearCarried(deps, repo, row), tip: { began: await tipOf(repo, row.branch), now: () => tipOf(repo, row.branch) } };
     const clean = stillClear(deps.store, { id: row.id, label: label(row) }, { ...reviews, ...by }, deps.reviewing);
     // Its last read, just before the branch moves (`merge-into.ts gated`): from there a stop waits for the row, and a queued one is the queue's.
-    const still: typeof clean = async (sha) => (await clean(sha)) ?? (sha === undefined || queue.ref !== null ? null : begun(repo, { kind: row.kind, id: row.id, what: 'landing', on: landing.value }, sha));
+    const still: typeof clean = async (sha) => (await clean(sha)) ?? (sha === undefined || queue.ref !== null ? null : begun(repo, { kind: row.kind, id: row.id, what: 'landing', on: landing.value }, sha, row.branch));
     const clear = await clearedToMerge(deps, repo, row, { ...by, into, reviews: reviews.before });
     if (!clear.ok) return clear;
     const { onto, cleared } = clear.value;
@@ -295,7 +295,7 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     const was = { onto, into: landing.value, auto: by.auto === true, ...(note === '' ? {} : { note }), said: [cleared.said, back], landed: landed.value, tip: reviews.tip.began };
     if (queue.ref !== null && landed.value.nothing !== true) return onWord(await queuedSaid(deps, repo, row, { ...was, ref: queue.ref, said: [behind, ...was.said] }));
     return onWord(await mergedSaid(deps, repo, row, was));
-  })))).finally(() => { stepped(repo, id); });
+  })) }))).finally(() => { stepped(repo, id); });
 
 /** A landing once it is in, by the merge itself or queued, and what its line ends on. */
 type Was = { readonly onto: string; readonly into: string; readonly auto: boolean; readonly note?: string; readonly said: readonly string[]; readonly landed: Landed2; /** The branch's tip the merge took: the version whose completion is kept as final. */ readonly tip: string };
