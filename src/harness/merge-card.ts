@@ -77,7 +77,7 @@ export const ONCE_CLEAN = 'Briefy tries the merge again by itself once your chan
 /** The step the card clears the way for, in its words, and what its refusal with nobody to ask says comes next: a merge
  *  is made again by itself (`watchClean`), an undo waits for the next `^Z`. */
 export type Step = { readonly doing: string; readonly does: string; readonly not: string; readonly stays: string; readonly name: string; readonly later: string };
-export const MERGING: Step = { doing: 'merging', does: 'merges', not: 'merged', stays: 'stays ready', name: 'merge', later: `${ONCE_CLEAN}, or run \`/merge\` yourself and the card offers to commit them, set them aside, or leave it` };
+const MERGING: Step = { doing: 'merging', does: 'merges', not: 'merged', stays: 'stays ready', name: 'merge', later: `${ONCE_CLEAN}, or run \`/merge\` yourself and the card offers to commit them, set them aside, or leave it` };
 export const UNDOING: Step = { doing: 'undoing the merge of', does: 'undoes it', not: 'undone', stays: 'stays merged', name: 'undo', later: 'press ^Z again once they are committed or put away, and the card offers to do either' };
 const CLEAN_EVERY_MS = 15_000;
 export type CleanWatch = { readonly held: (id: string, why: string, retry: () => void) => Promise<void>; readonly tick: () => Promise<void>; readonly stop: () => void };
