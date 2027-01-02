@@ -14,6 +14,7 @@ import { createWorktree, type Worktree } from '../workers/worktree.js';
 import { abortRecorded, heldSaid, recordedMerge, unfinishedIn } from '../workers/unfinished.js';
 import type { Report } from '../workers/report.js';
 import type { TaskRow } from '../memory/store.js';
+import { namesOf, shownPath } from '../core/changes.js';
 
 /** landed: the branch is in the goal branch · conflict: nothing was merged, these paths disagree. */
 export type Landing = { readonly kind: 'landed' } | { readonly kind: 'conflict'; readonly files: readonly string[] };
@@ -33,7 +34,7 @@ const inGoal = (goal: Worktree, args: readonly string[]): ReturnType<typeof daem
 export const isLanded = async (goal: Worktree, branch: string): Promise<boolean> => (await inGoal(goal, ['merge-base', '--is-ancestor', branch, `refs/heads/${goal.branch}`])).ok;
 
 const unmerged = async (goal: Worktree): Promise<readonly string[]> =>
-  valueOr(await inGoal(goal, ['diff', '--name-only', '--diff-filter=U']), '').split('\n').filter((p) => p !== '');
+  namesOf(valueOr(await inGoal(goal, ['diff', '--name-only', '-z', '--diff-filter=U']), ''));
 
 /** Tracked changes only. Files the checks left behind (a `.build/`, a cache) are nobody's work: git's own merge refuses
  *  only where landing would overwrite one: Briefy's own leftovers never hold work. */
@@ -108,7 +109,7 @@ export const fixBrief = (o: { readonly goalId: string; readonly taskId: string; 
     guarded(asIntent(o.was ?? ''), {
       task: [
         `${o.marker ?? FIX_MARKER}: \`git merge ${o.branch}\`${o.at === undefined ? '' : ` (at ${o.at})`} in this checkout conflicts.`,
-        `Conflicting paths: ${o.files.join(', ')}.`,
+        `Conflicting paths: ${o.files.map(shownPath).join(', ')}.`,
         `What ${o.whose ?? `task #${o.taskId}`} was for: ${o.intent}`,
         ...takenBack(o.files),
         "Run that merge here, resolve every conflict so both intents survive, run the repo's own checks, and commit the merge with `git commit -m '<what it brings in, in words>'`: never git's own `Merge branch '…'` subject, which names a branch (a repo's commit hook may refuse a subject that names a branch or an id).",
@@ -131,8 +132,8 @@ const asIntent = (brief: string): Intent => {
 /** What the verifier checks the integrated branch against: git names the changed paths; the goal's tasks,
  *  including reviews and fixes, supply their explanations for those paths (S237). */
 export const goalReport = async (goal: Worktree, summary: string, rows: readonly Pick<TaskRow, 'report'>[] = []): Promise<Report> => {
-  const changed = await inGoal(goal, ['diff', '--name-only', `${goal.base}..HEAD`]);
-  const paths = changed.ok ? changed.value.split('\n').filter((p) => p !== '') : [];
+  const changed = await inGoal(goal, ['diff', '--name-only', '-z', `${goal.base}..HEAD`]);
+  const paths = changed.ok ? namesOf(changed.value) : [];
   const notes = new Map<string, string[]>();
   for (const row of rows) {
     const report = parseWorkerOutput(row.report);

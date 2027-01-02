@@ -1263,6 +1263,13 @@ describe('a task runs the checks that cover what it changed, and each test file 
     expect(await again.lines()).toEqual(['typecheck', 'dup', 'lint src/a.ts']);
   });
 
+  // Changed paths are read whole (`diff -z`), whatever characters a name holds.
+  it('reads a changed file whose name git would quote as the file it is', async () => {
+    const { log, lines } = await logged();
+    await after(wholeRepo(log), { 'src/a.ts': 'a' }, (dir) => commitFiles(dir, { 'src/café.ts': 'b' }, 'code'));
+    expect(await lines()).toEqual(['typecheck', 'dup', 'lint src/café.ts']);
+  });
+
   it('runs a check the task was filed to turn green in full, whatever the change touched', async () => {
     const [uncovered, scoped] = [await logged(), await logged()];
     await after(wholeRepo(uncovered.log), { 'src/a.ts': 'a' }, (dir) => commitFiles(dir, { 'docs/a.md': 'y' }, 'docs'), ['lint']);

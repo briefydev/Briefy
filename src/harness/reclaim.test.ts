@@ -721,6 +721,25 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     expect(labelOn(text, `task #${r.other.id} (done)`)).toBe(`task #${r.other.id} (done): Named ${SHOWN} — 1 file uncommitted: ${UNCOMMITTED} (${r.other.path}); ${UNCOMMITTED} is not on main`);
   });
 
+  /** The cleanup card, once up, and its line on `row`. */
+  const cardLineOf = async (r: Awaited<ReturnType<typeof dirtyPair>>, row: string): Promise<string | undefined> => {
+    r.attach();
+    return labelOn((await r.nextCard()).text, row);
+  };
+
+  // Held files are read whole (`status -z`): a name git would quote is named as it is, and its landed copy is found.
+  it('names held files whose names git quotes as they are, and finds their copies on the landing branch', async () => {
+    const r = await dirtyPair(), names = ['A -> b.md', 'Café.md', 'My Notes.md'];
+    for (const name of names) writeFileSync(join(r.repo, name), 'kept on main\n');
+    git(r.repo, ['add', '--', ...names]);
+    git(r.repo, ['commit', '-q', '-m', 'the same files on main']);
+    for (const name of names) writeFileSync(join(r.path, name), 'kept on main\n');
+    r.store.updateTask(r.id, { name: 'Names', landsOn: 'main' });
+    const sha = git(r.repo, ['log', '-1', '--format=%h']).trim(), same = (name: string): string => `${name} is on main, last changed there in ${sha}, and this checkout's copy is the same`;
+    const row = `task #${r.id} (done)`;
+    expect(await cardLineOf(r, row)).toBe(`${row}: Names — 4 files uncommitted: A -> b.md, Café.md, My Notes.md and 1 more (${r.path}); ${names.map(same).join('; ')}`);
+  });
+
   it('shows only a short label for a finished goal', async () => {
     const r = await dirtyPair();
     const goal = r.store.addGoal(BRIEF);

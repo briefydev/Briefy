@@ -6,7 +6,7 @@
 // before the merge, never the ones the branch brought (`checks.ts`). They run as the task's own gate ran them, in a throwaway
 // checkout of the merge (`throwaway.ts`), never in the developer's: jailed, with localhost and no further, or as the work's own
 // workers ran where none of them had a sandbox (`workers/shared-checks.ts`). A check is capped by `KILL.verifyTimeoutMs`.
-import { plural } from '../core/words.js'; import { isLockFile, lockSaid } from '../core/changes.js';
+import { plural } from '../core/words.js'; import { isLockFile, lockSaid, shownPath } from '../core/changes.js';
 import { tmpdir } from 'node:os';
 import { checkLimitMs, covered, type DeclaredCheck } from './checks.js';
 import { ok, type Git, type Result } from '../core/result.js';
@@ -172,7 +172,7 @@ const MERGE_FILES = 6;
  *  the empty folder fills, and saying which paths changed closes the loop the ⇡ row opened (R27). */
 export const landedLine = (all: readonly string[]): string => {
   // Its lock files are counted as every other surface counts the change: out, said once (`changes.ts lockSaid`).
-  const names = all.filter((name) => !isLockFile(name)), lock = all.filter(isLockFile), locks = lockSaid(lock.map((file) => ({ file })));
+  const names = all.filter((name) => !isLockFile(name)).map(shownPath), lock = all.filter(isLockFile).map(shownPath), locks = lockSaid(lock.map((file) => ({ file })));
   if (names.length === 0) return lock.length === 0 ? '' : ` — only ${plural(lock.length, 'lock file')} landed: ${lock.join(', ')}`;
   return ` — ${plural(names.length, 'file')} landed: ${names.slice(0, MERGE_FILES).join(', ')}${names.length > MERGE_FILES ? ` … +${String(names.length - MERGE_FILES)} more` : ''}${locks === '' ? '' : `, ${locks}`}`;
 };

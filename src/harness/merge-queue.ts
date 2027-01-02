@@ -13,6 +13,7 @@ import { defaultBranch } from '../workers/daemon-git.js';
 import { pushChecked } from '../workers/landed-secrets.js';
 import { landedLine, said } from './merge-after.js';
 import { unaskedHolds } from './merge-wait.js';
+import { namesOf } from '../core/changes.js';
 
 type Work = { readonly id: string; readonly kind: 'task' | 'goal'; readonly landed: string | null };
 
@@ -127,8 +128,8 @@ export const fromQueue = async (deps: { readonly store: Store; readonly bus: Eve
   if (state === 'waiting') return ok(`${w.label} waits in the merge queue as ${w.ref}: main moves to it once the whole suite passes with it`);
   if (state === 'out') return sentBack(deps, w);
   const behind = await caughtUp(deps.git, repo, { onto: w.onto, queued: true });
-  const changed = await deps.git(repo, ['diff', '--name-only', `${w.sha}^1`, w.sha]);
-  const files = changed.ok ? changed.value.split('\n').filter((f) => f !== '') : [];
+  const changed = await deps.git(repo, ['diff', '--name-only', '-z', `${w.sha}^1`, w.sha]);
+  const files = changed.ok ? namesOf(changed.value) : [];
   const saved = await merged(files, w.sha);
   return saved.ok ? ok(`merged ${w.label} (${w.branch}) into ${w.onto} through the merge queue${landedLine(files)}${said(behind)}${said(saved.value)}`) : saved;
 };

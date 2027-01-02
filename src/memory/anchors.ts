@@ -12,6 +12,7 @@
 // show, and they are older than the fact.
 import type { Report } from '../workers/report.js';
 import type { Memory, Store } from './store.js';
+import { namesOf } from '../core/changes.js';
 
 const FILE = 'file:';
 const SECOND = 1000;
@@ -52,23 +53,27 @@ export const anchoredIn = (store: Store, repo: string): readonly Anchored[] => {
 };
 
 /** The one `git log` a brief asks: every commit since the oldest such fact that touched any of their files, each a
- *  NUL, its sha and its author's time, then the files it touched. */
+ *  \x01, its sha and its author's time, then the files it touched, each whole (`-z`) and matched literally. */
 export const logArgs = (anchored: readonly Anchored[], base: string): readonly string[] => {
   const since = Math.floor(Math.min(...anchored.map((a) => a.m.at)) / SECOND);
-  return ['log', '--no-renames', `--since=@${String(since)}`, '--format=%x00%H %at', '--name-only', base, '--', ...new Set(anchored.flatMap((a) => a.files))];
+  return ['log', '--no-renames', '-z', `--since=@${String(since)}`, '--format=%x01%H %at', '--name-only', base, '--', ...new Set(anchored.flatMap((a) => a.files.map((f) => `:(literal)${f}`)))];
 };
 
 type Commit = { readonly sha: string; readonly at: number; readonly files: ReadonlySet<string> };
 
-const commitsIn = (log: string): readonly Commit[] =>
-  log
-    .split('\0')
-    .slice(1)
-    .map((block) => {
-      const [head = '', ...files] = block.split('\n').filter((l) => l !== '');
-      const [sha = '', at = '0'] = head.split(' ');
-      return { sha, at: Number(at) * SECOND, files: new Set(files) };
-    });
+/** A commit's line as `logArgs` asks it, after the newline that ends one with no names. A file named like one, \x01 then
+ *  hex, a space and digits, would be read as a commit: then only a fact's lapse may be misread. */
+const HEAD = /^\n?\x01([0-9a-f]+) (\d+)$/u;
+/** Each field is whole: a commit's line, then its names, the first of them after the newline git ends that line with. */
+const commitsIn = (log: string): readonly Commit[] => {
+  const out: { readonly sha: string; readonly at: number; readonly files: Set<string> }[] = [];
+  for (const field of namesOf(log)) {
+    const head = HEAD.exec(field), last = out.at(-1);
+    if (head !== null) out.push({ sha: head[1] ?? '', at: Number(head[2]) * SECOND, files: new Set() });
+    else last?.files.add(last.files.size === 0 ? field.replace(/^\n/u, '') : field);
+  }
+  return out;
+};
 
 /** Lapse every fact a commit after it touched a file of — its own task's landing aside — and lift the fixed expiry
  *  of every other whose task has landed. A read skips a lapsed fact from this moment; the curator's sweep takes the

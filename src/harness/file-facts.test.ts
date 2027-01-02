@@ -91,6 +91,18 @@ describe('a fact about a file', () => {
     expect(calls).toHaveLength(2);
   });
 
+  // The log is read whole (`-z`): a name git would quote is still the file a fact is tied to.
+  it('lapses when a file whose name git quotes changes', async () => {
+    const dir = await fixtureRepo({ 'src/café.ts': 'a\n' }, 'init');
+    const store = freshStore();
+    expect(store.insertMemory({ text: 'src/café.ts keeps one export', kind: 'decision', tags: ['file:src/café.ts'], source: 'task:5', provenance: 'worker', repo: dir }).ok).toBe(true);
+    await lapseChanged(store, { repo: dir, cwd: dir, base: 'HEAD' });
+    expect(live(store, dir)).toEqual(['src/café.ts keeps one export']);
+    await later(dir, { 'src/café.ts': 'a, changed\n' }, 'change it');
+    await lapseChanged(store, { repo: dir, cwd: dir, base: 'HEAD' });
+    expect(live(store, dir)).toEqual([]);
+  });
+
   it('is not lapsed by its own task landing: the squash that put the change on the base is the change it is about', async () => {
     const { store, dir, ids } = await learnt();
     await later(dir, { 'src/a.ts': 'a, as the task left it\n' }, 'the task, squashed');

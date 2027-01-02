@@ -1,4 +1,5 @@
 import { lstat } from 'node:fs/promises';
+import { shownPath } from '../core/changes.js';
 import { join } from 'node:path';
 import type { Result } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
@@ -30,13 +31,13 @@ const pathFact = async (git: Git, checkout: string, at: At): Promise<string> => 
   if (!(await lstat(join(checkout, at.path))).isFile()) return '';
   const blob = await onBranch(git, checkout, at);
   if (blob === undefined) return '';
-  if (blob === null) return `${at.path} is not on ${at.branch}`;
+  if (blob === null) return `${shownPath(at.path)} is not on ${at.branch}`;
   const [last, copy] = await Promise.all([
     literal(git, checkout, ['log', '-1', '--format=%h', at.branch, '--', at.path]),
     literal(git, checkout, ['hash-object', '--', at.path]),
   ]);
   if (!last.ok || !copy.ok || last.value === '') return '';
-  return `${at.path} is on ${at.branch}, last changed there in ${last.value}, and this checkout's copy ${copy.value === blob ? 'is the same' : 'differs'}`;
+  return `${shownPath(at.path)} is on ${at.branch}, last changed there in ${last.value}, and this checkout's copy ${copy.value === blob ? 'is the same' : 'differs'}`;
 };
 
 /** **What the landing branch holds of the paths a checkout keeps uncommitted**, as facts: on it or not, the commit that
