@@ -222,7 +222,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   byTask('task.drop', (id, off) => dropTask({ store, bus: b.bus, tasks: b.tasks, asker: b.asker, off }, id));
   // `remove from the crew` in the row menu, `^A X` on the row: an agent's room is closed for good first.
   byTask('task.remove', (id) => removeRow({ store, bus: b.bus, ...(b.tasks.roomClose === undefined ? {} : { close: b.tasks.roomClose }) }, id));
-  byTask('task.revert', (id, off) => inRepo((root) => revertMerge({ store, bus: b.bus, off }, root, id)));
+  byTask('task.revert', (id, off) => inRepo((root) => revertMerge({ store, bus: b.bus, asker, off }, root, id)));
   // The change one piece at a time, and taking one back: what the review pane steps through (`diff-pane.ts`).
   handlers.set('task.hunks', paneHandler({ store, bus: b.bus, inRepo }));
   handlers.set('task.reject', taking(hunkParams, 'task.reject needs {taskId, file, lines}', async (p, who) => (await heardFrom(who))(p.taskId, () => inRepo((root) => rejectHunk({ store, bus: b.bus }, root, p.taskId, { file: p.file, lines: p.lines })))));
