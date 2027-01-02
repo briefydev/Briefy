@@ -43,13 +43,13 @@ export const treeNow = async (at: string, own: readonly string[]): Promise<Resul
     // Everything but what of Briefy's git would take in — a `node_modules` no `.gitignore` names was read whole at every
     // look — then Briefy's names back to HEAD, as `/done` does it. Only those: an `:!` naming an ignored file fails the
     // whole add (git 2.50), and an absent or ignored path is no error to `reset`.
-    const takes = own.length === 0 ? null : await inCheckout(at, ['ls-files', '--others', '--exclude-standard', '--directory', '-z', '--', ...own], index);
-    const skip = takes?.ok === true ? takes.value.split('\0').filter((p) => p !== '') : [];
+    const takes = own.length === 0 ? err('') : await inCheckout(at, ['ls-files', '--others', '--exclude-standard', '--directory', '-z', '--', ...own], index);
+    const skip = takes.ok ? takes.value.split('\0').filter((p) => p !== '') : [];
     const added = await inCheckout(at, ['add', '-A', '--', '.', ...skip.map((p) => `:(exclude,literal)${p}`)], index);
     if (!added.ok) return added;
     // `--no-refresh`: the plain reset looks at every file, for an index that is thrown away below. Git before 2.36 refuses it.
-    if (own.length > 0 && !(await inCheckout(at, ['reset', '-q', '--no-refresh', '--', ...own], index)).ok) await inCheckout(at, ['reset', '-q', '--', ...own], index);
-    return await inCheckout(at, ['write-tree'], index);
+    const out = own.length === 0 || (await inCheckout(at, ['reset', '-q', '--no-refresh', '--', ...own], index)).ok ? ok('') : await inCheckout(at, ['reset', '-q', '--', ...own], index);
+    return out.ok ? await inCheckout(at, ['write-tree'], index) : out;
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

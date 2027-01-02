@@ -105,8 +105,8 @@ const commitLeft = async (l: Leased, row: Pick<TaskRow, 'id' | 'brief'>, store: 
   // Everything, then Briefy's own files back out — a path that is absent or ignored is no error to `reset` — then the
   // repo's part of a rules file it tracks staged again, which that reset took back to HEAD with the rest.
   const added = await git(at, ['add', '-A']);
-  if (!added.ok) return added;
-  await git(at, ['reset', '-q', '--', ...(await ownPaths(at))]);
+  const out = added.ok ? await git(at, ['reset', '-q', '--', ...(await ownPaths(at))]) : added;
+  if (!out.ok) return err(added.ok ? `Briefy's own files could not be taken back out, so nothing is committed and everything is staged (${out.error}) — /done again commits without them` : out.error);
   await keepRulesOut(at);
   // Briefy's line only where the repo asked for its lines (task row 107): a room is your own CLI's work. Its co-author
   // line only where the credit allows it (`credit.ts`), and the repo's commit-msg hook takes it — asked in the repo, by a
