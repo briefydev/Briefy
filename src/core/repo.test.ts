@@ -1,15 +1,15 @@
 // How a folder is named to a reader (§P4): under the home as a tilde, and — when it is gone — as a sentence
 // with the one thing to do about it in it, never an errno.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { POINTER_BYTES } from './git-pointer.js';
 import { ok } from './result.js';
 import { refusal, withoutGit } from './git-fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
-import { asideFolder, asideLabel, folderState, fromHome, GIT_ENV, gitUntilExit, goneFrom, headOf, leftBriefy, mainCheckoutOf, previousKey, renewedLine, repoIdOf, repoRoot, underHome } from './repo.js';
+import { asideFolder, asideLabel, folderState, fromHome, GIT_ENV, gitUntilExit, goneFrom, headOf, leftBriefy, mainCheckoutOf, onDisk, previousKey, renewedLine, repoIdOf, repoRoot, underHome } from './repo.js';
 
 describe('underHome', () => {
   it('is a tilde under the home, the home itself, or the path as it is', () => {
@@ -33,6 +33,32 @@ describe('underHome', () => {
     expect(underHome('/private/tmp/p4home/Desktop/f2', '/tmp/p4home')).toBe('~/Desktop/f2');
     expect(underHome('/tmp/p4home/Desktop/f2', '/private/tmp/p4home')).toBe('~/Desktop/f2');
     expect(underHome('/private/var/x/f2', '/var/x')).toBe('~/f2');
+  });
+});
+
+describe('onDisk', () => {
+  /** A folder holding a file, a link to nothing, and a file where a folder of the asked path would be. */
+  const folder = (): string => {
+    const at = mkdtempSync(join(tmpdir(), 'briefy-on-disk-'));
+    onTestFinished(() => { rmSync(at, { recursive: true, force: true }); });
+    writeFileSync(join(at, 'there.txt'), 'x');
+    writeFileSync(join(at, 'file.txt'), 'x');
+    symlinkSync(join(at, 'nowhere'), join(at, 'dangling'));
+    return at;
+  };
+
+  it('keeps what is there, a dangling link included, and leaves out only what the OS says is gone', async () => {
+    expect(await onDisk(folder(), ['there.txt', 'dangling', 'missing.txt', 'file.txt/child'])).toEqual(ok(['there.txt', 'dangling']));
+  });
+
+  // Root reads every folder, so only another user meets a folder it may not search.
+  it.skipIf(process.getuid?.() === 0)('refuses where the OS gives no answer on a path, naming it', async () => {
+    const at = folder();
+    mkdirSync(join(at, 'shut'));
+    writeFileSync(join(at, 'shut', 'f'), 'x');
+    chmodSync(join(at, 'shut'), 0o000);
+    const said = await onDisk(at, ['there.txt', 'shut/f']).finally(() => { chmodSync(join(at, 'shut'), 0o755); });
+    expect(said.ok ? said.value : said.error).toMatch(/^shut\/f: EACCES/u);
   });
 });
 

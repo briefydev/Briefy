@@ -128,8 +128,7 @@ export const sheetOf = async (probe: Probe, file: string, facts: KeptFacts): Pro
   if (!('sound' in facts)) return null;
   const rate = facts.seconds === null || facts.seconds <= 0 ? '1' : `${String(SHEET_SIDE * SHEET_SIDE)}/${String(facts.seconds)}`;
   // `-reinit_filter 0`: a film joined from pieces can change its stream's colour tags mid-film, and ffmpeg then starts
-  // its filters afresh and drops the tiles it held — seen live, 2026-11-29: a right six-second cut drew a sheet of its
-  // last four seconds, six frames and three black, and read as a wrong film.
+  // its filters afresh and drops the tiles it held, so a right cut draws a sheet of its end alone and reads as wrong.
   const made = await probe('ffmpeg', ['-v', 'error', '-y', '-reinit_filter', '0', '-i', file, '-vf', `fps=${rate},scale=${String(FRAME_WIDTH)}:-2,tile=${String(SHEET_SIDE)}x${String(SHEET_SIDE)}`, '-frames:v', '1', to], { dir: dirname(file), film: file });
   return made.ok ? to : null;
 };

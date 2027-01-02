@@ -36,7 +36,7 @@ import { probeIn } from './kept-probe.js';
 /** `rule`: the constraint this check enforces, when it is one — the S2 gate names it (M12, §4a). `warning`: what
  *  the check saw is said and the report holds — `ok` stays true, so every reader of "what refused it" stays right —
  *  and the next leg is told (`verifierPrompt`). `ungated`: it ran nothing — neither a pass nor the worker's failure
- *  (row 41, 2026-10-01) — so it holds nothing back and vouches for nothing. `timedOut`: killed at its cap — it proved
+ *  — so it holds nothing back and vouches for nothing. `timedOut`: killed at its cap — it proved
  *  nothing either way (`verify-scope.ts statusOf`). `scoped`: it ran its scoped form, on what the task changed (`checks.ts scopedRun`).
  *  `failing`: the test files a red check named (`check-words.ts failingFiles`) — what a red main is re-run with alone.
  *  `tests`: its declared check takes the tests of what changed (`checks.ts takesTests`) and it ran them — whatever it printed. `unrun`: red with no test run, from a selection error or empty budget: no test to ask the base of.

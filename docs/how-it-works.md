@@ -38,12 +38,14 @@ request, or with no commit Briefy made, is named with why, and `^Z` goes no furt
 A review changes nothing, so reviewing a goal or its tasks, before it lands or after, never stops its `/pr` or its
 undo; a fix filed on it is a change, and does.
 
-`^Z` on a merge treats your checkout as `/merge` does: a file the undo does not write stays as it is and is named on its
-line, a change it would land on is named on a card that offers commit, stash or cancel, and a merge, revert or other git
-operation of yours in progress is named with git's own ways to end it, with nothing committed or stashed. A full-auto merge
-held by one waits, and is made again once it ends. The card is about the branch you stand on when it is asked: switch
-branch while it is open, and neither the merge nor the undo is made; what it set aside goes back, and its line names
-both branches and the way back.
+`^Z` on a merge treats your checkout as `/merge` does: a change the step does not write, tracked or not, stays as it is
+and is named on its line, with you there or not. Only a change it would land on is named on a card that offers commit,
+stash or cancel, and commit or stash takes only those paths, leaving the rest of what you changed or staged as it was. An
+undo commits its revert on top of what is staged, so for `^Z` anything staged is in the way too. A merge, revert or other
+git operation of yours in progress is named with git's own ways to end it, with nothing committed or stashed. A full-auto
+merge held by one waits, and is made again once it ends. The card is about the branch you stand on when it is asked, and
+the branch is read again between your answer and the commit or stash: switch branch while it is open, and nothing is
+committed, stashed, merged or undone, and its line names both branches and the way back.
 
 ## Merges and conflicts
 

@@ -27,10 +27,9 @@ export type TaskWatch = {
   readonly rotated: () => void;
 };
 
-/** **What the task's earlier runs spent** (Dependable, part 15, 2026-10-28): the legs on its row and its ledger's
- *  tokens (`spend.ts spentBefore`), which a run's watch starts from. `kept` is told the task's legs and weighted
- *  tokens after each leg and each ask, so the run after this one starts from them too and the board row reads the
- *  watch's own number. */
+/** **What the task's earlier runs spent**: the legs on its row and its ledger's tokens (`spend.ts spentBefore`), which a
+ *  run's watch starts from. `kept` is told the task's legs and weighted tokens after each leg and each ask, so the run
+ *  after this one starts from them too and the board row reads the watch's own number. */
 export type Before = Pick<Spent, 'weighted'> & { readonly legs: number; readonly kept: (now: { readonly legs: number; readonly weighted: number }) => void };
 
 /** A watch travels with the task (§27.1 row 1.29). `before`: what the task spent before this run, where it has run

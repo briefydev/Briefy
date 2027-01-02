@@ -8,6 +8,7 @@ import type { EventBus } from '../core/events.js';
 import { goalIn, taskIn, type Origin, type Store } from '../memory/store.js';
 import { originLine } from '../memory/origin-text.js';
 import { existsSync } from 'node:fs';
+import { onDisk } from '../core/repo.js';
 import { droppedLine, messageFor } from './merge-way.js';
 import { landedLine, said } from './merge-after.js';
 import { brought, landWhere, type Brought, type Landed2 } from './merge-into.js'; import { submodulesIn, submodulesSaid } from '../core/submodules.js';
@@ -25,7 +26,7 @@ import { oneAtATime } from '../core/serialize.js';
 import { isGoalRef } from '../core/goal.js';
 import { mayBriefy, unattendedIf, type OwnDeps } from './own-delivery.js';
 import { findingsOf } from './findings.js';
-import { clearForMerge, clearHooks, NOTHING_CLEARED, ONCE_CLEAN, stillOn, switchedFrom, UNDOING, type Cleared } from './merge-card.js';
+import { changesOf, clearForMerge, clearHooks, NOTHING_CLEARED, ONCE_CLEAN, switchedFrom, UNDOING, type Change, type Cleared } from './merge-card.js';
 import { putAsideBack, stashCheckout, withRecoveredCheckout } from './merge-stash.js';
 import { hookPathsIn } from './hook-paths.js';
 import { askedChecks, keptAt, keptLine, noCleared } from '../core/declared-keep.js'; import { landedNothing } from '../memory/landings.js'; import { DECLARATION } from '../core/prefer.js'; import { refusedSaid } from '../core/sentences.js';
@@ -230,14 +231,14 @@ const clearedToMerge = async (deps: MergeDeps, repo: string, row: Work & { reado
   if (how.into !== null) return ok({ onto: onto.value, cleared: NOTHING_CLEARED });
   // **A dirty checkout is a question, not a refusal**: the card offers commit, stash or cancel with the consequence
   // under each, and carries this merge on with the answer.
-  const cleared = await clearForMerge({ asker, status: () => checkout(repo, { to: '/merge', needs: 'any', ...(asker === undefined ? { once: ` — ${ONCE_CLEAN}` } : {}) }), touched: () => writtenBy(repo, `HEAD...${row.branch}`), label: label(row), onto: onto.value, commit: (message, keep) => commitCheckout(repo, message, keep), stash: () => stashCheckout(git, repo, label(row)) });
-  return cleared.ok ? stillOn(repo, { label: label(row), id: row.id, onto: onto.value }, cleared.value) : err(cleared.error);
+  const cleared = await clearForMerge({ asker, status: () => checkout(repo, { to: '/merge', ...(asker === undefined ? { once: ` — ${ONCE_CLEAN}` } : {}) }), touched: () => writtenBy(repo, `HEAD...${row.branch}`), label: label(row), onto: onto.value, commit: (message, paths) => commitCheckout(repo, message, paths), stash: (paths) => stashCheckout(git, repo, label(row), paths), moved: () => switchedFrom(repo, onto.value, `/merge ${row.id}`) });
+  return cleared.ok ? ok({ onto: onto.value, cleared: cleared.value }) : err(cleared.error);
 };
 
 /** The paths a step writes in your checkout, a rename as both: `HEAD...branch` for a merge, `from..landed` for an undo. */
 const writtenBy = async (repo: string, range: string): Promise<Result<readonly string[], string>> => {
-  const changed = await git(repo, ['diff', '--name-only', '--no-renames', range]);
-  return changed.ok ? ok(changed.value.split('\n').filter((l) => l !== '')) : changed;
+  const changed = await git(repo, ['diff', '--name-only', '--no-renames', '-z', range]);
+  return changed.ok ? ok(changed.value.split('\0').filter((l) => l !== '')) : changed;
 };
 
 /** `reviewing` is the review loop's (`review.ts`): absent — a test, an eval — nothing is ever in flight. */
@@ -327,28 +328,27 @@ const mergedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was
   return ok(`merged ${label(row)} (${row.branch}) into ${was.onto}${landedLine(landed.files)}${was.auto ? '' : said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(landed.line)}${said(declared)}${said(offered)}${said(saved.value)}${said(droppedLine(landed))}${said(landed.omitted)}${said(submodulesSaid(submodules))}${said(exported)}`);
 };
 
-/** One read of your checkout, its paths: a commit needs some, and the card of a merge or an undo only asks (`any`). */
-const checkout = async (repo: string, want: { readonly to: string; readonly needs: 'changes' | 'any'; /** Said after a refusal an unattended merge waits on. */ readonly once?: string }): Promise<Result<readonly string[], string>> => {
-  const dirty = await git(repo, ['status', '--porcelain']);
+/** One read of your checkout for the card of a merge or an undo, each change as git names it. */
+const checkout = async (repo: string, want: { readonly to: string; /** Said after a refusal an unattended merge waits on. */ readonly once?: string }): Promise<Result<readonly Change[], string>> => {
+  const dirty = await git(repo, ['status', '--porcelain', '-z']);
   if (!dirty.ok) return dirty;
-  // Never trimmed at the front: porcelain's first column is a space for a change not staged (` M MINE.md`), and the
-  // card reads each path from the fourth character on.
-  const paths = dirty.value.split('\n').filter((l) => l !== '');
+  const paths = changesOf(dirty.value);
   // A git operation of yours standing here takes no card: a commit would end it under Briefy's words, and a stash drops
   // its MERGE_HEAD. It is said with git's own ways out instead.
-  if (want.needs === 'any' && paths.length > 0 && standsUnfinished(await unfinishedIn(repo))) return err(`${await notCleanSaid(repo, want.to)}${want.once ?? ''}`);
-  return want.needs === 'changes' && paths.length === 0 ? err(`nothing to ${want.to} — your checkout is clean`) : ok(paths);
+  return paths.length > 0 && standsUnfinished(await unfinishedIn(repo)) ? err(`${await notCleanSaid(repo, want.to)}${want.once ?? ''}`) : ok(paths);
 };
 
-/** The card's commit (`clearForMerge`), one of two ways to clear your checkout with `merge-stash.ts stashCheckout`: all
- *  but `keep`, untracked paths the merge does not write, which stay where they are. */
-const commitCheckout = async (repo: string, message: string, keep: readonly string[]): Promise<Result<string, string>> => {
-  const paths = await checkout(repo, { to: 'commit', needs: 'changes' });
-  if (!paths.ok) return paths;
-  const added = await git(repo, ['add', '-A', '--', '.', ...keep.map((p) => `:(exclude,literal)${p}`)]);
+/** The card's commit (`clearForMerge`), one of two ways to clear your checkout with `merge-stash.ts stashCheckout`: the
+ *  paths in the step's way and no other, so whatever else you had staged or changed stays as it was. Only a path still
+ *  there is added; `--only` takes a deleted or renamed-away one as the checkout has it, gone. */
+const commitCheckout = async (repo: string, message: string, paths: readonly string[]): Promise<Result<string, string>> => {
+  // A path the OS gives no answer on stops it before anything is staged: `git add` only warns of one, and adds the rest.
+  const there = await onDisk(repo, paths), spec = paths.map((p) => `:(literal)${p}`);
+  if (!there.ok) return err(`nothing was committed or staged — ${there.error}`);
+  const added = there.value.length === 0 ? ok('') : await git(repo, ['add', '-A', '--', ...there.value.map((p) => `:(literal)${p}`)]);
   if (!added.ok) return added;
-  const committed = await git(repo, ['commit', '-m', message]);
-  return committed.ok ? ok(`committed ${String(paths.value.length - keep.length)} changed paths`) : err(committed.error);
+  const committed = await git(repo, ['commit', '-m', message, '--only', '--', ...spec]);
+  return committed.ok ? ok(`committed ${plural(paths.length, 'path')}`) : err(committed.error);
 };
 
 /** A merge undone: the row `done` again, and mergeable — its branch back where it was set aside (task row 107). */
@@ -422,7 +422,7 @@ export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBu
     if (!seen.ok) return seen;
     // Cleared as for a merge (`merge-card.ts`), then all of it read again, as the card waits for you, who may switch branch
     // or commit meanwhile: the answer was about the branch stood on then. Git still refuses, before writing, a path it would write.
-    const before = await standingOn(repo), cleared = await clearForMerge({ asker: deps.asker, status: () => checkout(repo, { to: 'undo', needs: 'any' }), touched: () => writtenBy(repo, `${seen.value.onto}..${seen.value.landed}`), label: label(first), onto: before, commit: (message, keep) => commitCheckout(repo, message, keep), stash: () => stashCheckout(git, repo, label(first)), step: UNDOING });
+    const before = await standingOn(repo), cleared = await clearForMerge({ asker: deps.asker, status: () => checkout(repo, { to: 'undo' }), touched: () => writtenBy(repo, `${seen.value.onto}..${seen.value.landed}`), label: label(first), onto: before, commit: (message, paths) => commitCheckout(repo, message, paths), stash: (paths) => stashCheckout(git, repo, label(first), paths), moved: () => switchedFrom(repo, before, 'undo it again'), step: UNDOING });
     if (!cleared.ok) return err(cleared.error);
     // What the card set aside goes back however the undo ends, a stop refusing it included.
     const out = await withBranch(deps.store, id, async (row) => {

@@ -220,7 +220,7 @@ export const storeCheck = (where: Pick<typeof paths, 'home' | 'db'> = paths): Ch
 
 /** What a repo with no commit says after its path: a task branches from the last commit, so the first needs one made. */
 const UNBORN = ` · no commits yet — ${FIRST_COMMIT_NEXT}`;
-const DIRTY = ' · uncommitted changes (a merge will refuse until they are in)';
+const DIRTY = ' · uncommitted changes (a merge or ^Z asks about the ones it would write; the rest stay as they are)';
 
 /** **A folder that is not a repo is where you stand, not something broken**: Briefy opens in such a folder and offers
  *  to make it a repo, so the row says that, or why this folder is no place for one (`refuse-init.ts placeSaid`), and is

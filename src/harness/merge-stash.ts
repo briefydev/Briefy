@@ -66,13 +66,17 @@ const newest = async (git: Git, repo: string): Promise<string> => valueOr(await 
 /** Your checkout set aside, untracked files and all; what comes back is the stash's commit, which `putAsideBack` puts
  *  back by — never `stash@{0}`, which is whatever was stashed last. A push that stashed nothing is refused, so an older
  *  stash of yours is never taken for this one. */
-export const stashCheckout = async (git: Git, repo: string, work: string): Promise<Result<string, string>> => {
+export const stashCheckout = async (git: Git, repo: string, work: string, paths: readonly string[]): Promise<Result<string, string>> => {
   const ref = refOf(work);
   if (ref === null) return err('cannot set aside changes for an invalid merge work identity');
   const pending = await git(repo, ['rev-parse', '--verify', '--quiet', ref]);
   if (pending.ok) return err(`restore the changes already set aside for this merge at ${ref} before stashing again`);
   const before = await newest(git, repo);
-  const stashed = await git(repo, ['stash', 'push', '--include-untracked', '-m', `${ASIDE} for ${work}`]);
+  // Unstaged first, or a staged deletion or rename matches no path the stash can take. A stop between the two leaves
+  // those files as they were, only no longer staged.
+  const spec = paths.map((p) => `:(literal)${p}`), unstaged = await git(repo, ['reset', '-q', '--', ...spec]);
+  if (!unstaged.ok) return err(unstaged.error);
+  const stashed = await git(repo, ['stash', 'push', '--include-untracked', '-m', `${ASIDE} for ${work}`, '--', ...spec]);
   if (!stashed.ok) return err(stashed.error);
   const after = await newest(git, repo);
   if (after === '' || after === before) return err('nothing to stash — your checkout is clean');

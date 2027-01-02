@@ -1,10 +1,6 @@
-// P16's one hand-back: what happens when Briefy's own light worker cannot get a report past the verifier.
-//
-// It lives beside the runner rather than inside it because `tasks.ts` is at its line cap (R6, §23.5) and this is
-// a decision of its own — one worth reading next to the rule it enforces: **once**. A light worker is preferred
-// for a small, well-specified task (`light.ts`); when that reading turns out to have been wrong, the task goes
-// to the vendor's worker with the same spec and the checks that refused the first report, and that is the end of
-// it. A second hand-back would be a loop, and there is no third kind of worker to hand it to.
+// When Briefy's own light worker (`light.ts`) cannot get a report past the verifier, the task goes **once** to the
+// vendor's worker with the same spec and the checks that refused the first report. A second hand-back would be a loop,
+// and there is no third kind of worker to hand it to.
 import type { EventBus } from '../core/events.js';
 import { attempt, err, orThrow, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';

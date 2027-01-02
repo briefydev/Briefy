@@ -77,10 +77,9 @@ const same = (a: string, b: string): boolean => a.length === b.length && timingS
 export const answersBrief = (claimed: string, id: string): boolean => !namesABrief(claimed) || same(claimed.trim(), id);
 
 /** **What a claim is spelled with** (`briefId`): hex and its one dot. A `brief` field that holds words names no brief,
- *  as an empty one does: a worker can copy the mark it was handed or leave it out, and words copy nothing. A goal's
- *  judge wrote its verdict's headline there (the fourth walk, 2026-11-29: `Goal verdict: met`), the gate read it as
- *  another brief's mark, and a goal whose every task was done and reviewed waited on "the report answers Goal verdict:
- *  met, not this brief". A mark that is cut, or another task's, is still a claim, and still refused. */
+ *  as an empty one does: a worker can copy the mark it was handed or leave it out, and words copy nothing, so words
+ *  there (a verdict's headline) are never read as another brief's mark. A mark that is cut, or another task's, is still
+ *  a claim, and still refused. */
 const CLAIM = /^[0-9a-f.]+$/iu;
 export const namesABrief = (claimed: string): boolean => CLAIM.test(claimed.trim());
 

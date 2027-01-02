@@ -5,7 +5,6 @@ import { err, mapOk, ok, type Result } from '../core/result.js'; import { placeO
 import { plural } from '../core/words.js';
 import { git } from '../core/git-output.js';
 import { unfinishedIn, unfinishedSaid } from '../workers/unfinished.js'; import { standingOn } from '../workers/moving.js';
-import { putAsideBack } from './merge-stash.js'; import { said } from './merge-after.js';
 import { WORKER } from '../core/budgets.js';
 import { NO_CLIENT, WITHDRAWN, type Asker } from './ask.js';
 import { blockingIn, mustFixLine } from './severity.js';
@@ -23,16 +22,19 @@ const CANCEL = 'cancel';
 export type Blocked = {
   readonly asker: Asker | undefined;
   /** One read of the checkout: the paths `git status --porcelain` named, as it named them. */
-  readonly status: () => Promise<Result<readonly string[], string>>;
+  readonly status: () => Promise<Result<readonly Change[], string>>;
   /** What is waiting: `task #4` or `goal g1`, in the words the rest of the results loop uses. */
   readonly label: string;
   /** The branch the merge would land on, decided before the checkout is read (`mergeTarget`). */
   readonly onto: string;
   /** The paths the merge writes in your checkout (`git diff --name-only`): what an untracked path is weighed against. */
   readonly touched: () => Promise<Result<readonly string[], string>>;
-  readonly commit: (message: string, keep: readonly string[]) => Promise<Result<string, string>>;
-  /** Sets the checkout aside, and comes back with the stash it took. */
-  readonly stash: () => Promise<Result<string, string>>;
+  /** Commits exactly these paths, and nothing else staged or changed. */
+  readonly commit: (message: string, paths: readonly string[]) => Promise<Result<string, string>>;
+  /** Sets these paths aside, and comes back with the stash it took. */
+  readonly stash: (paths: readonly string[]) => Promise<Result<string, string>>;
+  /** Why the step the card was about is no longer the one to take, read between the answer and the act; null where it is. */
+  readonly moved: () => Promise<string | null>;
   /** The step the card clears the way for, in its words: absent, the merge. */
   readonly step?: Step;
 };
@@ -51,30 +53,41 @@ const shortList = (items: readonly string[]): string => {
 
 /** The paths as a person would name them, off git's own porcelain (`XY path`), so a rename or an untracked file
  *  reads as the file and not as git's status letters. */
-const named = (paths: readonly string[]): string => shortList(paths.map((line) => line.slice(NAME_AT).split(' -> ').at(-1) ?? line));
-/** Porcelain v1 puts two status letters and a space before the path. */
+const named = (changes: readonly Change[]): string => shortList(changes.map((c) => c.path));
+/** One change `git status --porcelain -z` names: its two status letters, its path, and where a rename or copy came from. */
+export type Change = { readonly mark: string; readonly path: string; readonly from?: string };
+/** `-z` output read as data, no quoting to undo: a rename or copy is its new path, then the old one as the next field. */
+export const changesOf = (z: string): readonly Change[] => {
+  const fields = z.split('\0').filter((f) => f !== ''), out: Change[] = [];
+  while (fields.length > 0) {
+    const field = fields.shift() ?? '', mark = field.slice(0, NAME_AT - 1);
+    out.push({ mark, path: field.slice(NAME_AT), ...(/[RC]/u.test(mark) ? { from: fields.shift() ?? '' } : {}) });
+  }
+  return out;
+};
+/** Porcelain puts two status letters and a space before the path. */
 const NAME_AT = 3;
 
 /** The commit the card would make: what it is and what it was in front of, readable later in the developer's own history. */
 export const commitMessage = (label: string, step: Step = MERGING): string => `Your own changes, committed before ${step.doing} ${label}`;
 
 /** What each answer costs, under its row: what is written, where it lands, and how to get it back. */
-const consequencesFor = (b: Blocked, paths: readonly string[], kept: readonly string[], s: Step): Readonly<Record<string, string>> => ({
-  [COMMIT]: `commits ${plural(paths.length - kept.length, 'path')} on ${b.onto} as "${commitMessage(b.label, s)}"${kept.length === 0 ? '' : `, leaves ${shortList(kept)} untracked as ${kept.length === 1 ? 'it is' : 'they are'}`}, then ${s.does}`,
+const consequencesFor = (b: Blocked, paths: readonly Change[], left: readonly Change[], s: Step): Readonly<Record<string, string>> => ({
+  [COMMIT]: `commits ${plural(paths.length, 'path')} on ${b.onto} as "${commitMessage(b.label, s)}"${left.length === 0 ? '' : `, leaves ${named(left)} as ${left.length === 1 ? 'it is' : 'they are'}`}, then ${s.does}`,
   [STASH]: `sets ${plural(paths.length, 'path')} aside, ${s.does}, then puts them back — where they do not go back cleanly, the stash keeps them`,
   [CANCEL]: `nothing is committed, stashed or ${s.not}; ${b.label} ${s.stays} and your changes stay as they are`,
 });
 
 /** What the card asks, the paths named in it: the first question anybody has is "*what* is uncommitted". */
-const inTheWay = (label: string, paths: readonly string[], s: Step): string =>
+const inTheWay = (label: string, paths: readonly Change[], s: Step): string =>
   `${named(paths)} ${paths.length === 1 ? 'is' : 'are'} uncommitted in your checkout, and ${s.doing} ${label} would land on top of ${paths.length === 1 ? 'it' : 'them'}`;
 
 export const ONCE_CLEAN = 'Briefy tries the merge again by itself once your changes are committed or put away';
 /** The step the card clears the way for, in its words, and what its refusal with nobody to ask says comes next: a merge
  *  is made again by itself (`watchClean`), an undo waits for the next `^Z`. */
-export type Step = { readonly doing: string; readonly does: string; readonly not: string; readonly stays: string; readonly name: string; readonly later: string };
+export type Step = { readonly doing: string; readonly does: string; readonly not: string; readonly stays: string; readonly name: string; readonly later: string; /** It commits on top of the index, so anything staged is in its way (`git revert`). */ readonly index?: true };
 const MERGING: Step = { doing: 'merging', does: 'merges', not: 'merged', stays: 'stays ready', name: 'merge', later: `${ONCE_CLEAN}, or run \`/merge\` yourself and the card offers to commit them, set them aside, or leave it` };
-export const UNDOING: Step = { doing: 'undoing the merge of', does: 'undoes it', not: 'undone', stays: 'stays merged', name: 'undo', later: 'press ^Z again once they are committed or put away, and the card offers to do either' };
+export const UNDOING: Step = { doing: 'undoing the merge of', does: 'undoes it', not: 'undone', stays: 'stays merged', name: 'undo', later: 'press ^Z again once they are committed or put away, and the card offers to do either', index: true };
 const CLEAN_EVERY_MS = 15_000;
 export type CleanWatch = { readonly held: (id: string, why: string, retry: () => void) => Promise<void>; readonly tick: () => Promise<void>; readonly stop: () => void };
 /** **A merge your unsaved changes held is made again by itself**: Briefy's own care never stalls work. Only a refusal
@@ -158,7 +171,7 @@ export const clearHooks = async (h: Hooked): Promise<Result<string, string>> => 
 };
 
 /** Porcelain's mark for a path git does not track. */
-const UNTRACKED = '?? ';
+const UNTRACKED = '??';
 
 /** Whether the merge writes `path` or anything under it: an untracked `notes/` is in the way of a merge that adds
  *  `notes/a.md`, and so is an untracked file `notes`. */
@@ -167,28 +180,34 @@ const writes = (touched: readonly string[], path: string): boolean => {
   return touched.some((t) => t === path || t.startsWith(under));
 };
 
-/** **Untracked — or, unattended, any edit — and nothing the step writes**: git's fast-forward and revert keep a file
- *  they do not write, and refuse one they would. Null where a person is asked about a tracked path, the merge writes one, or its writes cannot be read. */
-const outOfTheWay = async (b: Blocked, paths: readonly string[]): Promise<string | null> => {
-  if (!paths.every((p) => p.startsWith(UNTRACKED)) && b.asker !== undefined) return null;
+/** Every path a change moves: both sides of a rename. */
+const pathsOf = (c: Change): readonly string[] => (c.from === undefined ? [c.path] : [c.path, c.from]);
+/** Porcelain's first letter: a change already staged. */
+const staged = (c: Change): boolean => !c.mark.startsWith(' ') && c.mark !== UNTRACKED;
+
+/** **What stands in the way**: a path the step writes, and for a step that commits on top of the index, anything staged.
+ *  Git keeps every other change as it is, so the card asks only about these; every path where the writes cannot be read. */
+const inTheWayOf = async (b: Blocked, paths: readonly Change[]): Promise<readonly Change[]> => {
   const touched = await b.touched();
-  if (!touched.ok || paths.some((p) => writes(touched.value, p.slice(NAME_AT)))) return null;
-  const one = paths.length === 1;
-  return `${named(paths)} ${one ? 'is' : 'are'} ${paths.every((p) => p.startsWith(UNTRACKED)) ? 'untracked' : 'uncommitted'} and the ${(b.step ?? MERGING).name} writes nothing there, so ${one ? 'it was' : 'they were'} left as ${one ? 'it is' : 'they are'}`;
+  if (!touched.ok) return paths;
+  return paths.filter((p) => pathsOf(p).some((n) => writes(touched.value, n)) || (b.step?.index === true && staged(p)));
 };
 
-/** **A commit takes your changes, not every file lying about**: untracked paths the merge does not write stay. None
- *  where its writes cannot be read. */
-const untrackedKept = async (b: Blocked, paths: readonly string[]): Promise<readonly string[]> => {
-  const touched = await b.touched();
-  return touched.ok ? paths.filter((p) => p.startsWith(UNTRACKED) && !writes(touched.value, p.slice(NAME_AT))).map((p) => p.slice(NAME_AT)) : [];
+/** The changes left where they are, said: nothing the step writes. */
+const leftSaid = (b: Blocked, left: readonly Change[]): string => {
+  const one = left.length === 1;
+  return left.length === 0 ? '' : `${named(left)} ${one ? 'is' : 'are'} ${left.every((p) => p.mark === UNTRACKED) ? 'untracked' : 'uncommitted'} and the ${(b.step ?? MERGING).name} writes nothing there, so ${one ? 'it was' : 'they were'} left as ${one ? 'it is' : 'they are'}`;
 };
 
-/** The answer the card was given, done: a commit leaves nothing to put back, a stash its own. */
-const answered = async (b: Blocked, answer: string, paths: readonly string[], kept: readonly string[]): Promise<Result<Cleared, string>> => {
-  if (answer === COMMIT) return mapOk(await b.commit(commitMessage(b.label, b.step), kept), () => NOTHING_CLEARED);
-  if (answer !== STASH) return err(`nothing was ${(b.step ?? MERGING).not} and nothing was changed — ${plural(paths.length, 'path')} still uncommitted in your checkout`);
-  const stash = await b.stash();
+/** The answer the card was given, done where the step is still the one it was about: a commit leaves nothing to put back, a stash its own. */
+const answered = async (b: Blocked, answer: string, paths: readonly Change[]): Promise<Result<Cleared, string>> => {
+  const s = b.step ?? MERGING;
+  if (answer !== COMMIT && answer !== STASH) return err(`nothing was ${s.not} and nothing was changed — ${plural(paths.length, 'path')} still uncommitted in your checkout`);
+  const moved = await b.moved();
+  if (moved !== null) return err(`${b.label} was not ${s.not}, and nothing was committed or stashed: ${moved}`);
+  const names = paths.flatMap(pathsOf);
+  if (answer === COMMIT) return mapOk(await b.commit(commitMessage(b.label, s), names), () => NOTHING_CLEARED);
+  const stash = await b.stash(names);
   return stash.ok ? ok({ said: '', stash: stash.value }) : stash;
 };
 
@@ -198,12 +217,6 @@ export const switchedFrom = async (repo: string, was: string, again: string): Pr
   const now = await standingOn(repo);
   return now === was ? null : `the card was about ${was || 'no branch'}, and your checkout is on ${now || 'no branch'} now — ${was === '' ? 'go back' : `\`git switch ${was}\``}, then ${again}`;
 };
-/** A merge's card answered, refused where the checkout stands on another branch since: what it set aside goes back. */
-export const stillOn = async (repo: string, m: { readonly label: string; readonly id: string; readonly onto: string }, cleared: Cleared): Promise<Result<{ readonly onto: string; readonly cleared: Cleared }, string>> => {
-  const moved = await switchedFrom(repo, m.onto, `/merge ${m.id}`);
-  return moved === null ? ok({ onto: m.onto, cleared }) : err(`${m.label} did not merge: ${moved}${said(cleared.said)}${said(await putAsideBack(git, repo, cleared.stash))}`);
-};
-
 /** Read the checkout; where it is dirty, raise the card and do what it was answered with. `ok`: the checkout is clear,
  *  asked or not; `err`: the sentence the person reads, with nothing written. Cancel is first, so Enter commits nothing,
  *  and a card nobody answers comes down on the clock every card has, never holding the checkout's lock for ever. */
@@ -212,11 +225,10 @@ export const clearForMerge = async (b: Blocked): Promise<Result<Cleared, string>
   if (!read.ok) return read;
   const paths = read.value;
   if (paths.length === 0) return ok(NOTHING_CLEARED);
-  const aside = await outOfTheWay(b, paths);
-  if (aside !== null) return ok({ said: aside, stash: null });
+  const blocking = await inTheWayOf(b, paths), left = paths.filter((p) => !blocking.includes(p)), stays = leftSaid(b, left);
+  if (blocking.length === 0) return ok({ said: stays, stash: null });
   const s = b.step ?? MERGING;
-  if (b.asker === undefined) return err(`${inTheWay(b.label, paths, s)} — ${s.later}`);
-  const kept = await untrackedKept(b, paths);
-  const answer = await askBefore(b.asker, `${inTheWay(b.label, paths, s)} — what should happen to your changes?`, [CANCEL, COMMIT, STASH], { id: `checkout-${b.label}`, consequences: consequencesFor(b, paths, kept, s) });
-  return answered(b, answer, paths, kept);
+  if (b.asker === undefined) return err(`${inTheWay(b.label, blocking, s)} — ${s.later}`);
+  const answer = await askBefore(b.asker, `${inTheWay(b.label, blocking, s)} — what should happen to your changes?`, [CANCEL, COMMIT, STASH], { id: `checkout-${b.label}`, consequences: consequencesFor(b, blocking, left, s) });
+  return mapOk(await answered(b, answer, blocking), (c) => ({ ...c, said: stays }));
 };

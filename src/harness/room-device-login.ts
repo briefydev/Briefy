@@ -1,10 +1,8 @@
-// **Sign in from any device** (sign in on the fly, 2026-10-05): a client with no terminal to hand a login to — the phone,
-// `/drive` typed into `briefy say` — still never strands you. Where the CLI's own login is a device grant (RFC 8628: it
-// prints a link and a one-time code, then polls until the sign-in is finished elsewhere), the daemon runs it itself, as
-// you and outside the jail like every sign-in, reads the link and the code out of what it prints, and puts them on a
-// card — the one surface every client already draws and answers, the phone's included. The login lands in your CLI's
-// own home, so every room copies it after; once it does, the room you asked for opens on its own. `cancel` on the card
-// stops the login. One sign-in per CLI at a time: a second ask points at the card already up.
+// **Sign in from any device**: a client with no terminal to hand a login to (the phone, `/drive` typed into `briefy say`)
+// still never strands you. Where the CLI's own login is a device grant (RFC 8628: a link and a one-time code, then a poll),
+// the daemon runs it itself, as you and outside the jail like every sign-in, and puts the link and code on a card, the one
+// surface every client draws and answers. The login lands in your CLI's own home, so every room copies it after, and the
+// room you asked for opens on its own. `cancel` stops the login; a second ask for one CLI points at the card already up.
 import { spawn } from 'node:child_process';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Asker } from './ask.js';

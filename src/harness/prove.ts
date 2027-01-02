@@ -220,10 +220,9 @@ export const proveClaims = async (d: ProofRequest, o: { readonly head: string; r
   const claims = o.claims.slice(0, MOST);
   return runWritten(d.cwd, o.head, claims, await written(d.cwd, { ...o, claims }, d.job));
 };
-/** **A run names its file by path, by its own name or as a module** (the 17-job matrix, 2026-11-30): what proves the
- *  file ran is its own marker line in a counted run (`unobserved`), never the command's words — a Go check runs by
- *  package and test name (bank, 2026-12-05). Each must-fix's own check (`round-check.ts`), as its reviewer wrote it, run
- *  once on `head` in a throwaway checkout: no model is asked, and only the exit code and the marker line are read. */
+/** **A run names its file by path, by its own name or as a module**: what proves the file ran is its own marker line in
+ *  a counted run (`unobserved`), never the command's words. Each must-fix's own check (`round-check.ts`), as its reviewer
+ *  wrote it, run once on `head` in a throwaway checkout: no model is asked, and only the exit code and marker are read. */
 export const runChecks = (cwd: string, head: string, checks: readonly (Omit<Claim, 'suggestion'> & { readonly check: FindingCheck })[]): Promise<readonly Proof[]> =>
   runWritten(cwd, head, checks.map(({ path, line, claim }) => ({ path, line, claim, suggestion: '' })), { by: '', tests: checks.map((c, i) => ({ ...c.check, n: i + 1 })), not: new Map(), positive: true, replace: true });
 

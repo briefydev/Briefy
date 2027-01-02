@@ -154,8 +154,7 @@ export const createRoomRace = (d: RaceDeps): RoomRace => {
       });
   };
   /** A reading of a raced room: at rest after its CLI was asked the prompt, its turn has ended. A rest before that is
-   *  the CLI starting — a spinner, then a dialog of its own (the second CLI's folder screen) — never the turn: live, that
-   *  sent a room to its checks before its prompt ran, and it lost a race it never ran (2026-09-30). */
+   *  the CLI starting (a spinner, then a dialog of its own), never the turn, or a room goes to its checks unprompted. */
   const heard = (entry: Entry, state: string, at: number): void => {
     // A room whose CLI closed mid-race is at rest too: its checks settle it, or the race waited on it for ever.
     if (entry.sent === 0 && entry.asked && (state === 'idle' || state === 'closed')) send(entry, at);
@@ -202,8 +201,7 @@ export const createRoomRace = (d: RaceDeps): RoomRace => {
       starting -= 1;
     });
     if (!opened.ok) return opened;
-    // Named by its first room, so no two races in a repo's conversation share a name — a count began again at each
-    // restart, and "race rr1" came twice in one conversation (live, 2026-09-30).
+    // Named by its first room, so no two races in a repo's conversation share a name, across restarts too.
     const id = `rr${opened.value.slice(0, 1).join('')}`;
     const entries: Entry[] = opened.value.map((taskId, i) => ({ taskId, cli: clis[i] ?? '', since, asked: early.get(taskId)?.asked === true, sent: 0, verdict: null }));
     races.set(id, entries);

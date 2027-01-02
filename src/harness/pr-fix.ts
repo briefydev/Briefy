@@ -75,8 +75,7 @@ const fixBrief = (pr: PrRow, fix: Fix, tails: ReadonlyMap<string, string>, previ
     ...(previous === '' ? [] : [`Previous fixes (do not repeat a change that left this check red):\n${previous}`]),
     ...fix.checks.flatMap((c) => [`- CI check \`${c.name}\` failed (${c.url})`, ...((tails.get(c.name) ?? '') === '' ? [] : ['  its log ends:', ...(tails.get(c.name) ?? '').split('\n').map((l) => `    ${l}`)])]),
     ...fix.said.map((s) => `- ${s.author} said${s.path === '' ? '' : ` on ${s.path}`}: "${bodyOf(pr, s)}"`),
-    // "Into your checkout, where HEAD is": "merge into it" sent two fixes to check the PR's branch out by name, which a
-    // worker may not write — the merge was made and could never be committed (proof runs 10 and 11, 2026-09-26).
+    // "Into your checkout, where HEAD is": a worker may not check the PR's branch out by name, so a merge made there could never be committed.
     ...(fix.conflict ? [`- the branch conflicts with ${pr.base}: merge origin/${pr.base} into your checkout, where HEAD already is, and resolve every conflict — never check out a branch by name`] : []),
     ...(fix.checks.some(fromCi) ? ['For each failed CI check, find the command that reproduces it on this machine and put it in your lessons as `check <name>: <command>`.'] : []),
     ...(fix.said.length === 0 ? [] : ['If a comment teaches something to do every time, put it in your lessons as one sentence.']),
