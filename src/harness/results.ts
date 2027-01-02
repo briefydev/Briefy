@@ -18,6 +18,7 @@ import { plural } from '../core/words.js';
 import { shortHash } from './identity.js';
 import { leftSaid } from '../core/changes.js'; import { removeWorktree, uncommittedFiles, uncommittedWork, type Worktree } from '../workers/worktree.js'; import { toTask, type Said } from '../workers/ignored-aside.js'; import type { Pool } from '../workers/pool.js'; import { keepInstalls } from '../workers/scratch.js';
 import { rulesEditedIn } from '../workers/rules-files.js';
+import { notCleanSaid } from '../workers/unfinished.js';
 import { advanceBranch, reverted, type Reverted } from '../workers/head.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { oneAtATime } from '../core/serialize.js';
@@ -347,7 +348,7 @@ const checkout = async (repo: string, want: { readonly to: string; readonly need
   // card reads each path from the fourth character on.
   const paths = dirty.value.split('\n').filter((l) => l !== '');
   // The merge has a card of its own (`merge-card.ts`); the undo, the only other caller, has git.
-  if (want.needs === 'clean' && paths.length > 0) return err(`your checkout has uncommitted changes, and ${want.to} needs a clean one — commit them or set them aside first`);
+  if (want.needs === 'clean' && paths.length > 0) return err(await notCleanSaid(repo, want.to));
   return want.needs === 'changes' && paths.length === 0 ? err(`nothing to ${want.to} — your checkout is clean`) : ok(paths);
 };
 

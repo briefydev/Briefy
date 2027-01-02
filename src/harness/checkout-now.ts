@@ -6,6 +6,7 @@
 // merge in progress. Through the daemon's own door (`daemonGit`), so no program the checkout's config names runs.
 import { plural } from '../core/words.js';
 import { daemonGit } from '../workers/daemon-git.js';
+import { opsSaid, unfinishedIn, type Unfinished } from '../workers/unfinished.js';
 import { remotesOf } from '../workers/repo-origin.js';
 import { plantedConfig, SHUT_PAST_CLOSED, UNREAD_STORE } from './git-shut.js';
 import { programsOf } from './git-programs.js';
@@ -22,8 +23,8 @@ type CheckoutNow = {
   readonly behind: number;
   readonly changed: number;
   readonly conflicted: number;
-  /** MERGE_HEAD's commit, or '' where no merge is in progress. */
-  readonly merging: string;
+  /** Whether a merge is in progress. */
+  readonly merging: boolean;
 };
 
 /** One `# branch.<key>` header of `status --porcelain=v2 --branch`, or '' where git wrote none. */
@@ -32,7 +33,7 @@ const header = (lines: readonly string[], key: string): string => {
   return lines.find((l) => l.startsWith(lead))?.slice(lead.length) ?? '';
 };
 
-const parsed = (status: string, merging: string): CheckoutNow => {
+const parsed = (status: string, left: Unfinished): CheckoutNow => {
   const lines = status.split('\n');
   const ab = /^\+(\d+) -(\d+)$/u.exec(header(lines, 'ab'));
   const [ahead = 0, behind = 0] = (ab ?? []).slice(1).map(Number);
@@ -45,7 +46,7 @@ const parsed = (status: string, merging: string): CheckoutNow => {
     behind,
     changed: lines.filter((l) => /^[12?] /u.test(l)).length,
     conflicted: lines.filter((l) => l.startsWith('u ')).length,
-    merging,
+    merging: left.read && left.ops.includes('merge'),
   };
 };
 
@@ -62,7 +63,7 @@ const upstreamSaid = (c: CheckoutNow, remotes: readonly string[]): string => {
 };
 
 const treeSaid = (c: CheckoutNow): string => {
-  if (c.merging !== '') return `a merge is in progress (MERGE_HEAD ${c.merging.slice(0, SHORT)}), ${plural(c.conflicted, 'path')} in conflict, not committed — \`git merge --abort\` undoes it`;
+  if (c.merging) return `a merge is in progress, ${plural(c.conflicted, 'path')} in conflict, not committed — \`git merge --abort\` undoes it`;
   if (c.conflicted > 0) return `${plural(c.conflicted, 'path')} in conflict`;
   return c.changed === 0 ? 'clean' : `${plural(c.changed, 'path')} changed, not committed`;
 };
@@ -82,8 +83,8 @@ export const checkoutLine = async (repo: string): Promise<string> => {
   if (planted !== null) return `${UNSAFE_CHECKOUT}: ${planted}`;
   // A driver the config names that a line could change is shut for this read too (`git-programs.ts`).
   const { overrides } = await programsOf(repo);
-  const [status, merge] = await Promise.all([daemonGit(repo, [...SHUT_PAST_CLOSED, ...overrides, '--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--ignore-submodules=dirty'], { raw: true }), daemonGit(repo, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'])]);
+  const [status, left] = await Promise.all([daemonGit(repo, [...SHUT_PAST_CLOSED, ...overrides, '--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--ignore-submodules=dirty'], { raw: true }), unfinishedIn(repo)]);
   if (!status.ok) return '';
-  const c = parsed(status.value, merge.ok ? merge.value.trim() : '');
-  return `${whereSaid(c)} · ${upstreamSaid(c, c.upstream === '' ? await remotesOf(repo) : [])} · ${treeSaid(c)}`;
+  const c = parsed(status.value, left);
+  return [whereSaid(c), upstreamSaid(c, c.upstream === '' ? await remotesOf(repo) : []), treeSaid(c), opsSaid(left.read ? { ...left, ops: left.ops.filter((op) => op !== 'merge') } : left)].filter((part) => part !== '').join(' · ');
 };

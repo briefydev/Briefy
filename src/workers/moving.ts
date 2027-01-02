@@ -7,6 +7,7 @@ import { err, type Result } from '../core/result.js';
 import { revertsOn } from './branch-history.js';
 import { daemonGit } from './daemon-git.js';
 import { inARow, type Reverted } from './head.js';
+import { standsUnfinished, unfinishedIn, unfinishedSaid, wayOutSaid } from './unfinished.js';
 
 const NS = 'refs/briefy/moving/';
 /** `on`: the branch it moves, kept in the ref's name, as a branch's name is always one a ref may have. */
@@ -66,11 +67,18 @@ export const standing = async (repo: string, commits: readonly string[], m: Move
   return { stands, undo: stands.size === commits.length ? await inARow(repo, all[0] ?? '', all) : null };
 };
 
-/** What an undo a stop cut leaves the user, `of` the work, said with how to go on; null where it is all there. */
-export const cutSaid = (of: string, m: Move, o: { readonly commits: readonly string[]; readonly stands: ReadonlyMap<string, string>; readonly undo: Reverted | null }): { readonly line: string; readonly kept?: true } | null => {
-  const cut = `the undo of ${of} was cut by the last stop`, still = `nothing else was changed, and ${of} is still merged`;
-  const rest = o.commits.filter((c) => !o.stands.has(c));
-  if (o.stands.size === 0) return { line: `no revert of ${of}'s merge stands on ${m.on}; nothing was changed, and ${of} is still merged` };
+/** Whether the checkout at `repo` reads clean; not where it cannot be read. */
+const cleanAt = async (repo: string): Promise<boolean> => { const status = await daemonGit(repo, ['status', '--porcelain']); return status.ok && status.value.trim() === ''; };
+
+/** What an undo a stop cut leaves the user in the checkout at `repo`, `of` the work, said with how to go on; null where it
+ *  is all there. A revert left standing is said with git's ways to end it, and kept for the next start to read again;
+ *  "nothing was changed" only where the checkout reads clean, as the undo began on a clean one. */
+export const cutSaid = async (repo: string, of: string, m: Move, o: { readonly commits: readonly string[]; readonly stands: ReadonlyMap<string, string>; readonly undo: Reverted | null }): Promise<{ readonly line: string; readonly kept?: true } | null> => {
+  const cut = `the undo of ${of} was cut by the last stop`, still = `nothing else was changed, and ${of} is still merged`, now = await unfinishedIn(repo);
+  const rest = o.commits.filter((c) => !o.stands.has(c)), made = o.stands.size === 0 ? '' : ` with ${String(o.stands.size)} of ${String(o.commits.length)} revert commits on ${m.on}`;
+  const way = wayOutSaid(now);
+  if (standsUnfinished(now)) return { line: `${cut}${made}, and in your checkout ${unfinishedSaid(now)}${way === '' ? '' : `: ${way}`}; ${of} is still merged, and the next start reads this again`, kept: true };
+  if (o.stands.size === 0) return { line: (await cleanAt(repo)) ? `no revert of ${of}'s merge stands on ${m.on}; nothing was changed, and ${of} is still merged` : `${cut} before any revert commit stood, and your checkout has uncommitted changes, which may be what it wrote — \`git status\` shows them; ${of} is still merged` };
   if (rest.length > 0) return { line: `${cut} with ${String(o.stands.size)} of ${String(o.commits.length)} revert commits on ${m.on}; ${still}. \`git revert --no-edit ${rest.join(' ')}\` reverts the rest, and the next start saves the undo`, kept: true };
   return o.undo?.unknown === '' ? null : { line: `${cut}, and its revert commits are on ${m.on} with another commit between them, so they are not taken as its undo; ${still}` };
 };

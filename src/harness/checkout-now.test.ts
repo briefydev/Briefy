@@ -5,6 +5,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkoutLine, UNSAFE_CHECKOUT } from './checkout-now.js';
 import { commitAll, gitIn, headSha, tempDir, tempRepo } from '../workers/fixture.js';
+import { attempt } from '../core/result.js';
 
 const commit = async (repo: string, file: string): Promise<string> => {
   await writeFile(join(repo, file), `${file}\n`);
@@ -49,6 +50,18 @@ describe('the checkout as it is now', () => {
     gitIn(repo, ['remote', 'add', 'origin', repo]);
     expect(await checkoutLine(repo)).toBe(`detached HEAD at ${head} · no upstream · 2 paths changed, not committed`);
     expect(await checkoutLine('')).toBe('');
+  });
+
+  // Read on every turn, where an agent reads it too: what stands is said, and how to end it is not.
+  it('says a revert in progress as it stands, with no command in it', async () => {
+    const repo = await tempRepo();
+    await commit(repo, 'a.txt');
+    const made = headSha(repo);
+    await writeFile(join(repo, 'a.txt'), 'changed\n');
+    commitAll(repo, 'changed');
+    expect(attempt(() => gitIn(repo, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'revert', '--no-edit', made])).ok).toBe(false);
+    const line = await checkoutLine(repo);
+    expect([line.endsWith(' · 1 path in conflict · a revert is in progress'), line.includes('git ')]).toEqual([true, false]);
   });
 });
 

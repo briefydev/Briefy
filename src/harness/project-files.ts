@@ -21,6 +21,7 @@ import { gitSaid } from '../core/sentences.js';
 import { oneAtATime } from '../core/serialize.js';
 import { fileSize, listed as listedAs, plural } from '../core/words.js';
 import { ensureCommitIdentity, gitIn } from '../workers/worktree.js';
+import { countedPaths } from '../workers/unfinished.js';
 import type { Asker } from './ask.js';
 import { commitOnly } from './checks.js';
 import { CHUNK, copiedInto, copying, COPY_STOPPED, DISKS, leftBehind, nearest, NOT_LET, unreadable, type Disks } from './copied-in.js';
@@ -193,9 +194,10 @@ export const sizeAsk = onKeptRoom((kept, { n, bytes }) => {
 /** What a failed commit leaves, taken back — every file it was to keep out of the index, and off the disk the copies this
  *  call made, never a file of yours — so a retry keeps them afresh, rather than finding their bytes there and filing a task
  *  whose checkout does not have them. */
-const takenBack = async (repo: string, placed: readonly Placed[]): Promise<void> => {
-  await gitIn(repo, ['--literal-pathspecs', 'reset', '-q', '--', ...keeping(placed).map((p) => p.at)]);
+const takenBack = async (repo: string, placed: readonly Placed[]): Promise<string> => {
+  const unstaged = await gitIn(repo, ['--literal-pathspecs', 'reset', '-q', '--', ...keeping(placed).map((p) => p.at)]);
   await Promise.all(copying(placed).map((p) => rm(join(repo, p.at), { force: true })));
+  return unstaged.ok ? '' : `, but your staging still holds ${countedPaths(keeping(placed).length, 'git diff --cached --name-only')}: taking them back out failed (${gitSaid(unstaged.error.message)}), and \`git reset -q --\` with those paths takes them out`;
 };
 
 /** **The copies in the project's safety net before the task forks**, so its checkout has them: one commit of exactly
@@ -211,8 +213,7 @@ const committedIn = async (repo: string, placed: readonly Placed[]): Promise<Res
     const made = identity.ok ? await commitOnly(repo, kept.map((p) => p.at), message, { force: true }) : err(gitSaid(identity.error.message));
     // The commit's own sha, read inside the checkout's turn: what `files.copied` names and `^Z` rewinds.
     if (made.ok) return ok(made.value);
-    await takenBack(repo, placed);
-    return err(`the copies could not be kept in the project’s safety net (git): ${made.error}; nothing was copied`);
+    return err(`the copies could not be kept in the project’s safety net (git): ${made.error}; nothing was copied${await takenBack(repo, placed)}`);
   });
 };
 

@@ -554,9 +554,30 @@ describe('undoing work a rebase landed', () => {
   it('changes nothing where one of its commits no longer reverts', async () => {
     const r = await landed();
     yours(r, 'WORK.md', 'yours since\n');
-    const before = at(r.repo, 'HEAD');
-    expect(await undoSays(r)).toContain('the revert did not apply and was aborted');
+    const before = at(r.repo, 'HEAD'), said = await undoSays(r);
+    expect([said.startsWith('the revert did not apply: '), said.endsWith(' — it was aborted, so nothing was changed')]).toEqual([true, true]);
     expect([at(r.repo, 'HEAD'), git(r.repo, ['status', '--porcelain']), board(r.store, r.id)?.state]).toEqual([before, '', 'merged']);
+  });
+
+  // ^Z begins its revert only over nothing unfinished: its own abort then ends its own revert, never one of yours.
+  it('begins no revert over one of yours left standing: says it with git’s ways out, and leaves its conflict as it was', async () => {
+    const r = await landed();
+    yours(r, 'YOURS.md', 'one\n');
+    const mine = at(r.repo, 'HEAD');
+    yours(r, 'YOURS.md', 'two\n');
+    expect(() => git(r.repo, ['revert', '--no-edit', mine])).toThrow();
+    const conflict = readFileSync(join(r.repo, 'YOURS.md'), 'utf8'), before = at(r.repo, 'HEAD');
+    expect(await undoSays(r)).toBe(`your checkout has uncommitted changes, and a revert is in progress in ${r.repo}: \`git revert --continue\` keeps what was resolved and goes on, and \`git revert --abort\` throws that away and puts back what stood before it began; undo needs a clean one`);
+    expect([at(r.repo, 'HEAD'), existsSync(join(r.repo, '.git', 'REVERT_HEAD')), readFileSync(join(r.repo, 'YOURS.md'), 'utf8'), board(r.store, r.id)?.state]).toEqual([before, true, conflict, 'merged']);
+  });
+
+  // Git refuses a revert under a held lock but leaves its sequence's folder, which the abort cannot end under that lock.
+  it('starts no revert under a held lock on your index, leaves no sequence behind, and never takes the lock away', async () => {
+    const r = await landed();
+    const lock = join(r.repo, '.git', 'index.lock'), before = at(r.repo, 'HEAD');
+    writeFileSync(lock, '');
+    expect(await undoSays(r)).toBe(`the revert did not apply: ${lock} is held in ${r.repo}, so nothing was started: a git may still be running there; once none is, remove ${lock}`);
+    expect([at(r.repo, 'HEAD'), existsSync(lock), existsSync(join(r.repo, '.git', 'sequencer')), board(r.store, r.id)?.state]).toEqual([before, true, false, 'merged']);
   });
 
   it('reverts the last commit and says the rest may still be in, where the landing left no record', async () => {

@@ -180,6 +180,23 @@ describe('the tree of a checkout as it stands', () => {
   });
 });
 
+// The undo moves the files back, then puts your staging back on HEAD: where that fails, what is staged is said.
+describe('an undo whose staging could not be put back on HEAD', () => {
+  it('takes the files back and says what is still staged, with the command that puts it back', async () => {
+    const { w } = await workedCheckout('feat/staged');
+    const ledger = turnLedger(w);
+    await ledger.asked('add b');
+    put(w.path, 'b.txt', 'b\n');
+    gitSync(w.path, ['add', 'b.txt']);
+    await ledger.ended();
+    const LOCKED = 'fatal: Unable to create index.lock: File exists.', real = daemonGitModule.daemonGit;
+    const held = vi.spyOn(daemonGitModule, 'daemonGit').mockImplementation((at, args, io) => (args.join(' ') === 'reset -q' ? Promise.resolve(err(new Error(LOCKED))) : real(at, args, io)));
+    const undone = await (async () => { try { return await ledger.undo(null); } finally { held.mockRestore(); } })();
+    expect(undone.ok ? undone.value.split(' · ').slice(0, 3) : undone.error).toEqual(['back to before turn 1', '1 file back as it was', `your staging could not be put back on HEAD (${LOCKED}), so what was staged before the undo still is — \`git reset -q\` in ${w.path} puts it back`]);
+    expect([existsSync(join(w.path, 'b.txt')), gitSync(w.path, ['diff', '--cached', '--name-only'])]).toEqual([false, 'b.txt']);
+  });
+});
+
 describe('Briefy’s plugin in the checkout of a Goose tab with no sandbox', () => {
   it.each(['a checkout of its own', 'the user’s own checkout'])('is in no commit, diff, review or kept turn, in %s', async (where) => {
     const { path, branch, repo } = where === 'a checkout of its own' ? (await workedCheckout()).w : await tempRepo().then((made) => ({ path: made, branch: 'main', repo: made }));

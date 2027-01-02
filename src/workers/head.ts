@@ -17,6 +17,7 @@ import { aimOf, leftByCheckout, SHORT, type Aim } from './branch-aim.js';
 import { asWorkers, daemonGit, pinnedGitdir } from './daemon-git.js';
 import { toLog, type Said } from './ignored-aside.js';
 import { withRulesAside } from './rules-files.js';
+import { ownStep } from './unfinished.js';
 import { gitDirsOf, uncommittedWork, type Worktree } from './worktree.js';
 
 /** Where this worktree's HEAD is, and the branch moved to meet it. One owner (R7): the poll, the end of a leg
@@ -128,11 +129,9 @@ export type Reverted = { readonly revert: string; readonly unknown: string; read
 /** The commits reverted, newest first, all of them or none. Which commits the reverts are is git's own record — your next
  *  commit may already stand on them, or between them. */
 export const reverted = async (repo: string, commits: readonly string[], parent: readonly string[]): Promise<Result<Reverted, string>> => {
-  const made = await git(repo, ['revert', '--no-edit', ...parent, ...commits]);
-  if (!made.ok) {
-    await git(repo, ['revert', '--abort']);
-    return err(`the revert did not apply and was aborted: ${made.error}`);
-  }
+  // Its abort ends only a revert this one began: one left standing before it is said, never ended.
+  const made = await ownStep(repo, { step: () => git(repo, ['revert', '--no-edit', ...parent, ...commits]), undo: () => git(repo, ['revert', '--abort']), ends: ['revert', 'sequence'] });
+  if (!made.ok) return err(`the revert did not apply: ${made.error}`);
   const reverts = commits.length, kept = await daemonGit(repo, ['log', '-g', `-${String(reverts)}`, '--grep-reflog=^revert: ', '--format=%H', 'HEAD']);
   const [revert = ''] = kept.ok ? kept.value.trim().split('\n') : [];
   if (!kept.ok || revert === '') return ok({ revert: '', unknown: 'git keeps no reflog here, so which commit is the revert is not known', reverts });

@@ -38,7 +38,7 @@ const undo = async (deps: Deps, repo: string, row: Branched, m: Left): Promise<R
   const [, ...parents] = valueOr(await git(repo, ['rev-list', '--parents', '-n', '1', m.sha]), '').trim().split(/\s+/u);
   const { commits, ...was } = await brought(repo, row, m.sha, parents), { stands, undo: made } = await standing(repo, commits, m), reverted = { ...was, revert: '', unknown: '', reverts: commits.length, ...made, landed: m.sha };
   if (row.state !== 'merged') { await afterUndo(deps.store, repo, row, { ...reverted, parts: row.kind === 'goal' ? revertedParts(deps.store, row.id) : [] }); return ok({ line: '' }); }
-  const left = cutSaid(label(row), m, { commits, stands, undo: made });
+  const left = await cutSaid(repo, label(row), m, { commits, stands, undo: made });
   if (left !== null) return ok(left);
   const out = await undone(deps, repo, row, reverted);
   return ok(out.ok ? { line: `the last stop cut an undo: ${out.value}` } : { line: out.error, kept: true });
