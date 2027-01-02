@@ -7,43 +7,27 @@ import { inSeries } from '../core/series.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { reachingAs } from '../workers/check-door.js';
-import { loadedRunOf } from '../core/check-words.js';
+import { loadedRunOf } from '../core/check-words.js'; import { redSince, type Since } from '../core/red-since.js';
 import { declaredChecks, taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
 import { runnerIn } from './merge-after.js';
-import { failedCasesOf, withFiles } from './red-alone.js';
+import { withFiles } from './red-alone.js';
 import { git } from './results.js';
 import { checkoutAt } from './throwaway.js';
 import type { Check } from './verify.js';
 
 /** The checks already red before the change, by name and the command run on the base, with how many cases each fails —
- *  0 where its run counts none — and the branch they were red on. */
-export type BaseRed = { readonly branch: string; readonly red: readonly { readonly name: string; readonly run: string; readonly tests: number }[] };
+ *  0 where its run counts none — and the branch they were red on; `since`, the others read there: what is new, or why not told. */
+export type BaseRed = { readonly branch: string; readonly red: readonly { readonly name: string; readonly run: string; readonly tests: number }[]; readonly since: readonly { readonly name: string; readonly since: Since }[] };
 /** What reads it: a test seam, the real one below. */
 export type ReadBase = (taskId: string, red: readonly Check[]) => Promise<BaseRed>;
 /** What runs a check in a checkout: jailed, every line it printed kept. */
 export type Runs = (dir: string) => Result<(c: DeclaredCheck) => Promise<Check>, string>;
 const jailed: Runs = (dir) => runnerIn(dir, { whole: true });
 
-const NONE: BaseRed = { branch: '', red: [] };
+const NONE: BaseRed = { branch: '', red: [], since: [] };
 
 /** The test files a red check named it failed in. */
 const filesOf = (c: Check): readonly string[] => [...new Set([...(c.failing ?? []), ...(c.execution?.setupFailed ?? [])])];
-
-type Ran = { readonly check: Pick<Check, 'ok' | 'evidence' | 'failedCases' | 'digest'> };
-/** The cases a run failed, by full name; null where it did not count them or names fewer than it counted. */
-const casesOf = (c: Pick<Check, 'evidence' | 'failedCases'>): readonly string[] | null => {
-  const failed = loadedRunOf(c.evidence)?.failed ?? 0, cases = c.failedCases === undefined ? failedCasesOf(c.evidence) : c.failedCases;
-  return failed > 0 && cases !== null && cases.length >= failed ? cases : null;
-};
-/** How many cases fail with the change, where the base fails the same way: every one of them by its full name, or, where
- *  a run names no cases or never started, the same whole output (`digest`), which a run cut short has none of. Null where that is not shown. */
-export const sameRed = (head: Ran, base: Ran): number | null => {
-  if (head.check.ok || base.check.ok) return null;
-  const failed = loadedRunOf(head.check.evidence)?.failed ?? 0;
-  const [now, before] = [casesOf(head.check), casesOf(base.check)];
-  if (now !== null && before !== null) return now.every((c) => before.includes(c)) ? failed : null;
-  return head.check.digest !== undefined && head.check.digest === base.check.digest ? failed : null;
-};
 
 /** The branch the work lands on, in words: a planned work's own, else the default one. */
 const landsOn = (store: Pick<Store, 'goal'>, row: TaskRow): string => {
@@ -88,10 +72,11 @@ const redOnBase = async (store: Pick<Store, 'goal'>, { runs, row, red }: { reado
     const each = await inSeries(ask.asked, async ({ check, run }) => {
       const ran = await tryCatch(() => runner.value(run));
       // Two runs are compared only where both had what the task's commands have, or neither had.
-      const tests = ran.ok && ran.value.open === check.open ? sameRed({ check }, { check: ran.value }) : null;
-      return tests === null ? [] : [{ name: check.name, run: run.run, tests }];
+      const since = ran.ok && ran.value.open === check.open ? redSince(check, ran.value) : null;
+      if (since === null) return { red: [], since: [] };
+      return since.kind === 'before' ? { red: [{ name: check.name, run: run.run, tests: loadedRunOf(check.evidence)?.failed ?? 0 }], since: [] } : { red: [], since: [{ name: check.name, since }] };
     });
-    return { branch: landsOn(store, row), red: each.flat() };
+    return { branch: landsOn(store, row), red: each.flatMap((e) => e.red), since: each.flatMap((e) => e.since) };
   } finally {
     await out.value.drop();
   }

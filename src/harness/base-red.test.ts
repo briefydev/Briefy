@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { ok } from '../core/result.js';
 import { outputKey } from '../core/check-words.js';
 import { fixtureRepo, gitSync, tempDir } from '../workers/fixture.js';
-import { baseRedOn, sameRed, type Runs } from './base-red.js';
+import { redSince } from '../core/red-since.js';
+import { baseRedOn, type Runs } from './base-red.js';
 import { bootHarness } from './fixture.js';
 import { command, type Check } from './verify.js';
 
@@ -60,7 +61,20 @@ describe('the same red', () => {
     expect(await same((dir) => `ImportError: no module x in ${dir}/app.py\n2 failed in 1.2s`, (dir) => `ImportError: no module x in ${dir}/app.py\n2 failed in 9.8s`)).toHaveLength(1);
     expect(await same(() => 'ImportError: no module x\n3 failed in 1.2s', () => 'ImportError: no module x\n2 failed in 1.2s')).toEqual([]);
     // A capture cut short keeps no key: the same words are then not enough.
-    expect(sameRed({ check: red('ImportError: no module x') }, { check: red('ImportError: no module x') })).toBeNull();
+    expect(redSince(red('ImportError: no module x'), red('ImportError: no module x'))?.kind).toBe('unread');
+  });
+
+  it('is the same exit status too: the same words from a run that exited otherwise are not told apart, and said so', async () => {
+    const keyed = (exit: number, dir: string): Check => red('ImportError: no module x', { exit, digest: outputKey('ImportError: no module x', [dir]) });
+    const t = await taskPast('a.ts', (dir) => keyed(2, dir));
+    const said = await t.ask(keyed(1, t.repo));
+    expect(said.red).toEqual([]);
+    expect(said.since).toEqual([{ name: 'test', since: { kind: 'unread', why: 'the two runs printed the same, but one exited with 1 and the other with 2' } }]);
+  });
+
+  it('passes on what is new by name, and what failed there too', async () => {
+    const t = await taskPast('a.ts', () => red(run('a.test.ts > adds')));
+    expect((await t.ask(red(run('a.test.ts > adds', 'a.test.ts > takes')))).since).toEqual([{ name: 'test', since: { kind: 'new', new: ['a.test.ts > takes'], old: ['a.test.ts > adds'], by: 'names' } }]);
   });
 
   // The gate keeps the tail of a red run and the starting commit's run keeps it whole: compared as kept, one run of 40
@@ -72,20 +86,20 @@ describe('the same red', () => {
     const sh = (failed: number): { readonly file: string; readonly args: readonly string[] } => ({ file: '/bin/sh', args: ['-c', failing(failed)] });
     const gate = await command(await tempDir(), 'test', sh(2)), base = await command(link, 'test', sh(2), { whole: true });
     expect(gate.evidence.length).toBeLessThan(base.evidence.length);
-    expect(sameRed({ check: gate }, { check: base })).not.toBeNull();
-    expect(sameRed({ check: gate }, { check: await command(link, 'test', sh(3), { whole: true }) })).toBeNull();
+    expect(redSince(gate, base)).toEqual({ kind: 'before', old: [], by: 'words' });
+    expect(redSince(gate, await command(link, 'test', sh(3), { whole: true }))?.kind).toBe('unread');
   });
 });
 
 describe('the starting commit', () => {
   it('is never asked of a check that did not run: a program missing on both is no red the same way', async () => {
     const t = await taskPast('a.ts', () => red('could not start: sh: node: command not found', { notChecked: true }));
-    expect([await t.ask(red('could not start: sh: node: command not found', { notChecked: true })), t.ran]).toEqual([{ branch: '', red: [] }, []]);
+    expect([await t.ask(red('could not start: sh: node: command not found', { notChecked: true })), t.ran]).toEqual([{ branch: '', red: [], since: [] }, []]);
   });
 
   it('is asked of the failing files alone, and says the red was there', async () => {
     const t = await taskPast('a.ts', () => red(FAILS));
-    expect(await t.ask(red(FAILS, { failing: ['a.test.ts'] }))).toEqual({ branch: 'main', red: [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }] });
+    expect(await t.ask(red(FAILS, { failing: ['a.test.ts'] }))).toEqual({ branch: 'main', red: [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }], since: [] });
     expect(t.ran).toHaveLength(1);
     expect(t.ran[0]).toContain('a.test.ts');
   });
@@ -121,7 +135,7 @@ describe('a check the task declared itself', () => {
 
   it('is run on the starting commit with the branch’s command, and a red the same there is set apart', async () => {
     const t = await declared({}, () => red(FAILS));
-    expect(await t.ask(failing)).toEqual({ branch: 'main', red: [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }] });
+    expect(await t.ask(failing)).toEqual({ branch: 'main', red: [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }], since: [] });
     expect(t.ran).toEqual(["npx vitest run 'a.test.ts'"]);
   });
 

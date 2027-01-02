@@ -1464,8 +1464,11 @@ When you open a CLI yourself, more of it is yours:
   Briefy's proxy ports are taken, the run has this machine alone, and a red one says so.
 - **A check that was already red is not the task's, unless the task asked for it to pass.** When a check refuses a
   report, Briefy runs that check once more on the commit the task started from, on the failing files alone where the
-  check names them. Every failing case failing there too, by its full name, or the same words from a run that names no
-  case or never started, means the failure was there before the task began. A check the task's own done-when names
+  check names them. Every failing case failing there too, by its full name, or the same words and the same exit status
+  from a run that names no case or never started, means the failure was there before the task began. Where a run
+  names its failing cases and some are new, the agent is told which cases are new since the task began and which
+  failed before it too and are not its to fix; where the two runs cannot be told apart (different words and no names,
+  a different exit status, or a run cut short), it is told that, with the reason. A check the task's own done-when names
   is the task's to turn green and is never set apart this way: when the chat files a task whose ask is to make a
   failing check pass, it gives that check's name or command as a done-when entry of its own, exactly as `.briefy.json`
   has it (`test`, `npm test`), and Briefy compares the entry with the declared name and command. For any other such

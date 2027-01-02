@@ -1,6 +1,6 @@
 // **What a run said failed**: each failing case with the first error under it, so two runs of one case can be told apart.
 import { numbersMasked } from './arbiter.js';
-import { failedCasesOf, redLinesOf } from './red-alone.js';
+import { redLinesOf } from './red-alone.js'; import { failedCasesOf } from '../core/check-words.js';
 
 /** Each case a run said failed, by full name, with the first error line under it — its numbers masked, as two rounds
  *  of one failure are compared (`arbiter.ts failureKey`): a pid in a temp path is no other failure. FAIL lines that

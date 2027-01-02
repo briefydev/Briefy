@@ -21,14 +21,14 @@ import { leftOut } from './verify-sparse.js';
 import { awayOf } from '../workers/head.js'; import { freshenInstalls, uncommittedWork } from '../workers/worktree.js'; import { lackedIn, lackedRow } from '../workers/lacked-below.js';
 import { unfaithfulNames, unfaithfulSaid } from '../workers/unfaithful.js';
 import { daemonGit, LISTING_BYTES } from '../workers/daemon-git.js';
-import { countedOutput, executionOf, failedBy, failingOf, idleRow, redDigest, vitestStartupError } from '../core/check-words.js'; import { printedSpellings } from '../core/same-path.js';
+import { countedOutput, executionOf, failedBy, failedCasesOf, failingOf, idleRow, redDigest, vitestStartupError } from '../core/check-words.js'; import { printedSpellings } from '../core/same-path.js';
 import { CHECKS_REFUSED, UNGATED, UNGATED_OWN } from '../core/words.js';
 import { notRead, reviewRan, unreadIn } from './reviewed.js';
 import { saidNo, testsTouched, TEST_FILES } from './test-files.js';
 import { inSeries } from '../core/series.js';
 import { ranOf, runCheck, runFacts, type CheckRun, type RunLoad } from './check-lane.js';
 import { recordedGate, receiptsFor, type GateProof } from './receipts.js'; import { gateChecks } from './gate-run.js';
-import { failedCasesOf, redCasesOf, type RedCase } from './red-alone.js';
+import { redCasesOf, type RedCase } from './red-alone.js';
 import { checkLog } from '../workers/check-log.js';
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
@@ -123,7 +123,7 @@ export const command = async (cwd: string, name: string, jailed: Jailed, o: { re
   if (ran.exit === 0) return { name, ok: true, evidence: o.whole === true ? said.trim() : tail(countedOutput(ran.stdout, said)), ...of };
   // Only the last words are capped: failedBy reads all of said to retain every clone's two locations.
   const evidence = o.whole === true ? said.trim() : failedBy(ran, said, tail(said), ms);
-  return { name, ok: false, evidence, ...redDigest(ran, said, await printedSpellings(cwd)), ...(await checkLog(cwd, name, said, evidence)), ...failingOf(said), redCases: redCasesOf(said), failedCases: failedCasesOf(said), ...of, ...(ran.killed ? { timedOut: true } : {}) };
+  return { name, ok: false, exit: ran.exit, evidence, ...redDigest(ran, said, await printedSpellings(cwd)), ...(await checkLog(cwd, name, said, evidence)), ...failingOf(said), redCases: redCasesOf(said), failedCases: failedCasesOf(said), ...of, ...(ran.killed ? { timedOut: true } : {}) };
 };
 
 /** The file on disk, as the blob it would be — '' when there is no file. The disk and not the index: the checks run

@@ -1353,7 +1353,7 @@ describe('a task runs the checks that cover what it changed, and each test file 
     expect('retry' in next ? next.retry : '').not.toContain('Not checked');
     expect(refusals.retries).toBe(1);
     const repeated = await afterRefusal(deps, task, refused, refusals);
-    expect('outcome' in repeated && !repeated.outcome.ok ? repeated.outcome.error : '').toBe(`verifier: test failed — the same check refused it twice with the same output — it said last: ${check.evidence.split('\n')[0] ?? ''}`);
+    expect('outcome' in repeated && !repeated.outcome.ok ? repeated.outcome.error : '').toBe(`verifier: test failed — the same check refused it twice with the same output — it said last: ${check.evidence.trim().split('\n').at(-1) ?? ''}`);
   });
 
   // S261, review of #1430: the per-file times a selecting test check's run printed are kept where the next selection
@@ -1466,7 +1466,7 @@ describe('check execution evidence', () => {
     const result = await scopedCheck(check, { run: 'selected', files: ['src/cli.test.ts'] }, passes(() =>
       command(process.cwd(), 'test', unjailed().wrap('/bin/sh', ['-c', `printf '%s\\n' '${error}'; exit 1`]))));
     const h = bootHarness();
-    const onBase = vi.fn<ReadBase>().mockResolvedValue({ branch: 'main', red: [{ name: 'test', run: 'bun test', tests: 0 }] });
+    const onBase = vi.fn<ReadBase>().mockResolvedValue({ branch: 'main', red: [{ name: 'test', run: 'bun test', tests: 0 }], since: [] });
     const next = await afterRefusal({ ...h, onBase, nobodyAsked: () => true }, { taskId: '1', line: 'fix the cli' },
       { v: { passed: false, checks: [result] }, report: report([]) }, { retries: 0, refused: '' });
     expect(onBase.mock.calls).toEqual([['1', [result]]]);
