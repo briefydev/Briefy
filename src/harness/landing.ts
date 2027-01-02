@@ -1,5 +1,6 @@
 // What of a goal is on its branch, and what to do about a conflict (A2). Pure bookkeeping over the board and git:
 // the policy — who waits, what the goal reports — stays in goals.ts, and the git itself in integrate.ts.
+import { shownPath } from '../core/changes.js';
 import type { EventBus } from '../core/events.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import { err, type Result } from '../core/result.js';
@@ -84,9 +85,9 @@ export const createLanding = (o: LandingOptions): Landing => {
   const waitingOn = new Set<string>();
   /** Each landing that waits its turn behind a fix, until it is tried again: not concluded (g228, 2026-10-30). */
   const behindFix = new Map<string, string>();
-  /** A fix still open on the goal whose conflicting paths, kept as it was filed, meet `files`. */
+  /** A fix still open on the goal whose conflicting paths, kept as its brief shows them (`shownPath`), meet `files`. */
   const openFixOn = (rows: readonly TaskRow[], files: readonly string[]): TaskRow | undefined =>
-    rows.find((r) => isFrom(r, 'merge-fix') && !TERMINAL.has(o.stateOf(r)) && r.origin?.facts?.files?.some((p) => files.includes(p)) === true);
+    rows.find((r) => isFrom(r, 'merge-fix') && !TERMINAL.has(o.stateOf(r)) && r.origin?.facts?.files?.some((p) => files.map(shownPath).includes(p)) === true);
   const fixesFor = (rows: readonly TaskRow[], taskId: string): readonly TaskRow[] => rows.filter((r) => isFrom(r, 'merge-fix') && idsOf(r.dependsOn).includes(taskId));
   const openFixes = (rows: readonly TaskRow[], taskId: string): readonly TaskRow[] =>
     [...fixesFor(rows, taskId), ...rows.filter((r) => r.id === behindFix.get(taskId))].filter((r) => !TERMINAL.has(o.stateOf(r)));
@@ -157,7 +158,7 @@ export const createLanding = (o: LandingOptions): Landing => {
   const waitedFor = (goalId: string, row: TaskRow, files: readonly string[]): boolean => {
     const busy = owns(goalId, row) ? undefined : openFixOn(o.rowsOf(goalId), files);
     if (busy === undefined) return false;
-    if (!waitingOn.has(`${row.id}:${busy.id}`)) o.bus.emit({ type: 'goal.landed', goalId, taskId: row.id, outcome: 'conflict', detail: `${files.join(', ')} — waits for fix #${busy.id} on the same files, then lands on the tip it leaves`, fixTaskId: '' });
+    if (!waitingOn.has(`${row.id}:${busy.id}`)) o.bus.emit({ type: 'goal.landed', goalId, taskId: row.id, outcome: 'conflict', detail: `${files.map(shownPath).join(', ')} — waits for fix #${busy.id} on the same files, then lands on the tip it leaves`, fixTaskId: '' });
     waitingOn.add(`${row.id}:${busy.id}`);
     behindFix.set(row.id, busy.id);
     return true;

@@ -117,10 +117,10 @@ describe('integration by git', () => {
     for (const w of [goal, first, mine, theirs]) await removeWorktree(w);
   });
 
-  it('names every path of a conflict, however many there are', async () => {
-    const { repo, opened } = await openedOn('many files');
+  /** Two tasks that each add `first.txt` and `names` with their own words, one landed: the other's landing and branch. */
+  const clashOver = async (goal: string, names: readonly string[]): Promise<{ readonly clash: Awaited<ReturnType<typeof landBranch>>; readonly theirs: string }> => {
+    const { repo, opened } = await openedOn(goal);
     if (!opened.ok) throw opened.error;
-    const names = Array.from({ length: 15 }, (_, i) => `f${String(i + 10)}.txt`);
     const branchOf = async (id: string): Promise<string> => {
       const w = await taskBranch(repo, id, 'first.txt', `${id}\n`);
       for (const name of names) writeFileSync(join(w.path, name), `${id}\n`);
@@ -129,8 +129,23 @@ describe('integration by git', () => {
     };
     const [mine, theirs] = [await branchOf('task-m'), await branchOf('task-t')];
     expect((await landBranch(opened.value, mine, 'land mine')).ok).toBe(true);
-    const clash = await landBranch(opened.value, theirs, 'land theirs');
+    return { clash: await landBranch(opened.value, theirs, 'land theirs'), theirs };
+  };
+
+  it('names every path of a conflict, however many there are', async () => {
+    const names = Array.from({ length: 15 }, (_, i) => `f${String(i + 10)}.txt`);
+    const { clash } = await clashOver('many files', names);
     expect(clash.ok && clash.value.kind === 'conflict' && [...clash.value.files].sort()).toEqual([...names, 'first.txt'].sort());
+  });
+
+  // Conflicting paths are read whole (`diff -z`): each is named as it is, and the fix's brief keeps them on one line.
+  it('names conflicting paths git would quote as they are, and keeps them on the brief’s one line', async () => {
+    const names = ['A -> b.md', 'Café.md', 'My Notes.md', 'line\nbreak.md'];
+    const { clash, theirs } = await clashOver('names', names);
+    const files = clash.ok && clash.value.kind === 'conflict' ? [...clash.value.files].sort() : [];
+    expect(files).toEqual([...names, 'first.txt'].sort());
+    const brief = fixBrief({ goalId: 'g1', taskId: '2', branch: theirs, files, intent: 'the names' });
+    expect(brief.split('\n').filter((line) => line.startsWith('Conflicting paths:'))).toEqual(['Conflicting paths: A -> b.md, Café.md, My Notes.md, first.txt, "line\\nbreak.md".']);
   });
 
   it('lands past files the checks left behind, and stops at an edit to a tracked file', async () => {

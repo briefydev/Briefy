@@ -30,6 +30,7 @@ import { writeTaskBriefAt } from '../workers/rules-files.js';
 import { secretLanding } from '../workers/landed-secrets.js';
 import { secretsHidden } from '../providers/keys.js';
 import { landWork, wayFor, worded, type Gits, type Landable, type Landed } from './merge-way.js'; import { leftAsWas } from '../core/declared-keep.js';
+import { namesOf } from '../core/changes.js';
 
 /** The branch your setting lands work on, where it is not the one your checkout is on: null where none is set, or where
  *  your checkout stands on it already — that merge is the usual one. A branch this repo does not have is said, not guessed. */
@@ -199,8 +200,8 @@ export const landElsewhere = async (git: Git, repo: string, l: Landing): Promise
   };
   const line = await gated(git, repo, { id: l.id, label: l.label, into: l.into, tip: tip.value, sha: sha.value, still: l.still, queued: typeof l.queue === 'string', own: l.own, onRed: l.onRed, move });
   if (!line.ok) return line;
-  const files = await git(repo, ['diff', '--name-only', tip.value, sha.value]);
-  return ok({ sha: sha.value, files: files.ok ? files.value.trim().split('\n').filter((f) => f !== '') : [], line: line.value.line, gated: line.value.gated, moved: null, keep: 'land', theirs: '', dropped: said.value.dropped, why: said.value.why });
+  const files = await git(repo, ['diff', '--name-only', '-z', tip.value, sha.value]);
+  return ok({ sha: sha.value, files: files.ok ? namesOf(files.value) : [], line: line.value.line, gated: line.value.gated, moved: null, keep: 'land', theirs: '', dropped: said.value.dropped, why: said.value.why });
 };
 
 /** **Where and how this merge lands** (task row 93): on your checkout's branch as it always did, or on your setting's

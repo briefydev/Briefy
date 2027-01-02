@@ -3,6 +3,7 @@
 // unattended step, so it keeps a refusal that names this card.
 import { err, mapOk, ok, type Result } from '../core/result.js'; import { placeOf } from '../core/hunks.js';
 import { plural } from '../core/words.js';
+import { shownPath, type Change } from '../core/changes.js';
 import { git } from '../core/git-output.js';
 import { unfinishedIn, unfinishedSaid } from '../workers/unfinished.js'; import { standingOn } from '../workers/moving.js';
 import { WORKER } from '../core/budgets.js';
@@ -53,20 +54,7 @@ const shortList = (items: readonly string[]): string => {
 
 /** The paths as a person would name them, off git's own porcelain (`XY path`), so a rename or an untracked file
  *  reads as the file and not as git's status letters. */
-const named = (changes: readonly Change[]): string => shortList(changes.map((c) => c.path));
-/** One change `git status --porcelain -z` names: its two status letters, its path, and where a rename or copy came from. */
-export type Change = { readonly mark: string; readonly path: string; readonly from?: string };
-/** `-z` output read as data, no quoting to undo: a rename or copy is its new path, then the old one as the next field. */
-export const changesOf = (z: string): readonly Change[] => {
-  const fields = z.split('\0').filter((f) => f !== ''), out: Change[] = [];
-  while (fields.length > 0) {
-    const field = fields.shift() ?? '', mark = field.slice(0, NAME_AT - 1);
-    out.push({ mark, path: field.slice(NAME_AT), ...(/[RC]/u.test(mark) ? { from: fields.shift() ?? '' } : {}) });
-  }
-  return out;
-};
-/** Porcelain puts two status letters and a space before the path. */
-const NAME_AT = 3;
+const named = (changes: readonly Change[]): string => shortList(changes.map((c) => shownPath(c.path)));
 
 /** The commit the card would make: what it is and what it was in front of, readable later in the developer's own history. */
 export const commitMessage = (label: string, step: Step = MERGING): string => `Your own changes, committed before ${step.doing} ${label}`;

@@ -89,9 +89,29 @@ export const lockSaid = (files: readonly { readonly file: string }[]): string =>
   return files.length === 1 ? `and ${one.file} — a lock file, not shown` : `and ${String(files.length)} lock files, not shown: ${files.map((f) => f.file).join(', ')}`;
 };
 
+/** Paths as `git diff|log --name-only -z` or `ls-tree -z` give them: each whole, with no quoting to undo, whatever
+ *  characters it holds. */
+export const namesOf = (z: string): readonly string[] => z.split('\0').filter((name) => name !== '');
+/** One change `git status --porcelain -z` names: its two status letters, its path, and where a rename or copy came from. */
+export type Change = { readonly mark: string; readonly path: string; readonly from?: string };
+/** Porcelain puts two status letters and a space before the path. */
+const NAME_AT = 3;
+/** `status --porcelain -z` read as data: a rename or copy is its new path, then the old one as the next field. */
+export const changesOf = (z: string): readonly Change[] => {
+  const fields = namesOf(z), out: Change[] = [];
+  for (let at = 0; at < fields.length; at += 1) {
+    const field = fields[at] ?? '', mark = field.slice(0, NAME_AT - 1), from = /[RC]/u.test(mark) ? fields[(at += 1)] : undefined;
+    out.push({ mark, path: field.slice(NAME_AT), ...(from === undefined ? {} : { from }) });
+  }
+  return out;
+};
+/** A path as a line of text shows it: one holding a control character, a newline above all, is written escaped and
+ *  quoted, so it stays one entry on its line. */
+export const shownPath = (path: string): string => (/[\u0000-\u001f\u007f]/u.test(path) ? JSON.stringify(path) : path);
+
 const NAMED = 20;
 /** The first `most` files by name, the rest counted. */
-export const filesNamed = (files: readonly string[], most = NAMED): string => `${files.slice(0, most).join(', ')}${files.length > most ? ` and ${String(files.length - most)} more` : ''}`;
+export const filesNamed = (files: readonly string[], most = NAMED): string => `${files.slice(0, most).map(shownPath).join(', ')}${files.length > most ? ` and ${String(files.length - most)} more` : ''}`;
 /** **What a change's worktree holds that no commit has**, so no merge takes it: '' where nothing. */
 export const leftSaid = (files: readonly string[]): string =>
   files.length === 0 ? '' : `${plural(files.length, 'file')} uncommitted in its worktree, so a merge leaves ${files.length === 1 ? 'it' : 'them'} out: ${filesNamed(files)}`;

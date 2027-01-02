@@ -12,6 +12,7 @@ import { firstFrom } from '../core/ahead.js';
 import type { Git } from '../core/result.js';
 import { shortWritten } from '../workers/jail-written.js';
 import { isTextFile } from '../core/shape.js';
+import { namesOf } from '../core/changes.js';
 
 
 /** The marker lines of a diff3 block, each at the start of a line as a multiline `^` reads one — after any line break —
@@ -76,8 +77,8 @@ export const bothInsertions = (text: string): string | null => {
 /** Settles a stopped merge whose every conflict is docs both sides only added to, and stages it: whether it did.
  *  Nothing is resolved unless every file settles: a refusal leaves the conflict for the abort that follows it. */
 export const settleDocs = async (git: Git, repo: string): Promise<boolean> => {
-  const listed = await git(repo, ['diff', '--name-only', '--diff-filter=U']);
-  const files = listed.ok ? listed.value.split('\n').filter((f) => f !== '') : [];
+  const listed = await git(repo, ['diff', '--name-only', '-z', '--diff-filter=U']);
+  const files = listed.ok ? namesOf(listed.value) : [];
   if (files.length === 0 || !files.every(isTextFile)) return false;
   const settled: (readonly [string, string])[] = [];
   for (const file of files) {

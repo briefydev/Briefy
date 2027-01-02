@@ -1,10 +1,12 @@
 // What a task changed, told whole and read in pieces (2026-09-24, task #83): a 112 KB lock file cut the diff
 // before `src/`, the pane counted "3 files +1752" for 14 files +3810, and the one-call review never saw the code.
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Store } from '../memory/store.js';
-import { commitFiles, fixtureRepo, headSha } from '../workers/fixture.js';
+import { commitFiles, fixtureRepo, gitIn, headSha } from '../workers/fixture.js';
 import { doneTask } from '../harness/fixture.js';
-import { lockSaid, numstatOf, quietIn, within } from './changes.js';
+import { changesOf, filesNamed, lockSaid, namesOf, numstatOf, quietIn, within } from './changes.js';
 import { landedLine } from '../harness/merge-after.js';
 import { git as gitRun } from '../harness/results.js';
 import { hunksFor } from '../harness/branch-diff.js';
@@ -37,6 +39,32 @@ const readOf = async (more: Readonly<Record<string, string>> = {}): Promise<Diff
   if (!read.ok) throw new Error(read.error);
   return read.value;
 };
+
+describe('paths read whole', () => {
+  // Each sorts in git's byte order, and each is one git would quote in its plain output.
+  const NAMES = ['A -> b.md', 'Café.md', 'My Notes.md', 'line\nbreak.md'];
+
+  it('reads every name as it is from a diff and from status, a rename with both its names', async () => {
+    const dir = await fixtureRepo({ 'base.txt': 'x\n' }, 'init');
+    await commitFiles(dir, Object.fromEntries(NAMES.map((name) => [name, 'x\n'])), 'names');
+    const diff = await gitRun(dir, ['diff', '--name-only', '-z', 'HEAD~1', 'HEAD']);
+    expect(namesOf(diff.ok ? diff.value : '')).toEqual(NAMES);
+    gitIn(dir, ['mv', 'Café.md', 'Renamed é.md']);
+    writeFileSync(join(dir, 'My Notes.md'), 'y\n');
+    writeFileSync(join(dir, 'new\nline.md'), 'z\n');
+    const status = await gitRun(dir, ['status', '--porcelain', '-z']);
+    expect(changesOf(status.ok ? status.value : '')).toEqual([
+      { mark: ' M', path: 'My Notes.md' },
+      { mark: 'R ', path: 'Renamed é.md', from: 'Café.md' },
+      { mark: '??', path: 'new\nline.md' },
+    ]);
+  });
+
+  it('keeps a name holding a newline one entry on its line', () => {
+    expect(filesNamed(['a b.md', 'x\ny.md'])).toBe('a b.md, "x\\ny.md"');
+    expect(landedLine(['x\ny.md', 'a.ts'])).toBe(' — 2 files landed: "x\\ny.md", a.ts');
+  });
+});
 
 describe('what a task changed', () => {
   const NUMSTAT = ['3\t1\tsrc/a.ts', '-\t-\tlogo.png', '2\t0\t', 'old.ts', 'new.ts', ''].join('\x00');

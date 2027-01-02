@@ -21,6 +21,7 @@ import { checkoutAt } from './throwaway.js';
 import { worktreesPruned } from '../workers/daemon-git.js';
 import { ownTemp } from '../workers/own-temp.js';
 import { ownStep } from '../workers/unfinished.js';
+import { namesOf } from '../core/changes.js';
 
 /** Enough of a row to land it: which branch, the checkout to replay in where it still has one, and what to call it
  *  in a sentence the developer reads. */
@@ -384,6 +385,6 @@ export const landWork = async (git: Gits, repo: string, row: Landable, how: { re
   const landed = await by(git, repo, way, { row, message, keep });
   const said: Result<Worded, string> = landed.ok ? ok({ message, dropped: [], why: '' }) : await reworded(git, repo, way, { row, message, keep, failed: landed.error });
   if (!said.ok) return said;
-  const files = await git.repo(repo, ['diff', '--name-only', 'ORIG_HEAD', 'HEAD']);
-  return ok({ files: files.ok ? files.value.trim().split('\n').filter((l) => l !== '') : [], moved, keep: kept, theirs: theirs.value.trim(), dropped: said.value.dropped, why: said.value.why, ...(said.value.own === true ? { own: true as const } : {}) });
+  const files = await git.repo(repo, ['diff', '--name-only', '-z', 'ORIG_HEAD', 'HEAD']);
+  return ok({ files: files.ok ? namesOf(files.value) : [], moved, keep: kept, theirs: theirs.value.trim(), dropped: said.value.dropped, why: said.value.why, ...(said.value.own === true ? { own: true as const } : {}) });
 };

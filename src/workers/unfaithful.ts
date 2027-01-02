@@ -18,6 +18,7 @@
 //     on the task's start line (`unfaithfulNotice`).
 // What it gives up (measured, same fixture): git refuses to move this checkout's HEAD across a commit that changes the
 // name whose file is not on disk (`Your local changes … would be overwritten`), as it refused every rebase before.
+import { changesOf } from '../core/changes.js';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readlink, realpath, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -213,10 +214,18 @@ const changedIn = async (dir: string): Promise<readonly string[]> => {
  *  list — the verifier, a reclaim, a recycle — counts it. */
 export const withUnfaithfulEdits = async (dir: string, status: Result<string, Error>, hidden: readonly string[] = []): Promise<Result<string, Error>> => {
   if (!status.ok) return status;
-  const shown = new Set(status.value.split('\n').map((l) => l.slice(PATH_AT)));
-  const changed = [...new Set([...(await changedIn(dir)), ...hidden])].filter((p) => !shown.has(p));
+  const changed = await unshownEdits(dir, new Set(status.value.split('\n').map((l) => l.slice(PATH_AT))), hidden);
   return changed.length === 0 ? status : ok(`${status.value}${changed.map((p) => ` M ${p}\n`).join('')}`);
 };
+/** The same for `status --porcelain -z`, as paths: each whole, a rename by its new name. */
+export const withUnfaithfulPaths = async (dir: string, status: Result<string, Error>, hidden: readonly string[] = []): Promise<Result<readonly string[], Error>> => {
+  if (!status.ok) return status;
+  const paths = changesOf(status.value).map((c) => c.path);
+  return ok([...paths, ...(await unshownEdits(dir, new Set(paths), hidden))]);
+};
+/** The edits git is told to leave alone, and `hidden`, that are not among the paths status `shown`. */
+const unshownEdits = async (dir: string, shown: ReadonlySet<string>, hidden: readonly string[] = []): Promise<readonly string[]> =>
+  [...new Set([...(await changedIn(dir)), ...hidden])].filter((p) => !shown.has(p));
 
 const NAMED = 12;
 /** The first `most` names of a line, and how many more there are. */
