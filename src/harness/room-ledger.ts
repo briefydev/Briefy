@@ -299,8 +299,8 @@ const keptOn = (at: string, tree: Result<string, string>, head: Result<string, s
 export const againBase = (room: Room, t: Turn, own: readonly string[]): Promise<Result<string, string>> =>
   withIndex(async (index) => {
     const read = await inRoom(room.path, ['read-tree', t.before], index);
-    if (!read.ok) return read;
-    await inRoom(room.path, ['reset', '-q', `${t.before}^`, '--', ...own], index);
+    const ready = read.ok ? await inRoom(room.path, ['reset', '-q', `${t.before}^`, '--', ...own], index) : read;
+    if (!ready.ok) return ready;
     const [tree, head] = await Promise.all([inRoom(room.path, ['write-tree'], index), git(room.repo, ['rev-parse', `${t.before}^`, `${t.before}^^{tree}`])]);
     return keptOn(room.path, tree, head, `where turn ${String(t.n)} of ${room.branch} began\n\n${t.asked}\n`);
   });

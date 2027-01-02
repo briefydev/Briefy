@@ -2,12 +2,13 @@ import { fakeDone } from './completion-fixture.js';
 // Briefy's co-author line: one reading of your setting and the repo's `attribution` (`credit.ts creditOf`), one way of
 // putting the line in (`withCredit`), and every landing honouring a repo hook that refuses it — in short, said once,
 // one commit.
-import { describe, expect, it, onTestFinished } from 'vitest';
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createBus } from '../core/events.js';
 import { err } from '../core/result.js';
 import { BRIEFY_COAUTHOR } from '../workers/coauthor.js';
+import * as daemonGitModule from '../workers/daemon-git.js';
 import { headSha, NO_RULES, tempRepo } from '../workers/fixture.js';
 import { createWorktree } from '../workers/worktree.js';
 import { holdSettings } from '../core/setting.js';
@@ -336,6 +337,29 @@ describe('a room’s /done committing what its CLI left', () => {
     expect(times(message, BRIEFY_COAUTHOR)).toBe(lines);
     expect(coauthored(message)).toBe(lines > 0);
     expect(said.filter((s) => s.startsWith(LEFT_WITHOUT))).toEqual(notices);
+  });
+});
+
+// `add -A` takes Briefy's own files with the CLI's work, and a reset takes them back out: where that reset fails,
+// nothing is committed, and the next /done commits the work without them.
+describe('a room’s /done whose own files could not be taken back out', () => {
+  it('commits nothing, says what is staged, and the next /done commits the work without them', async () => {
+    const { repo, store } = await settled({ attribution: undefined, coauthor: OFF });
+    git(repo, ['checkout', '-qb', 'fix/room']);
+    const base = headSha(repo), LOCKED = 'fatal: Unable to create index.lock: File exists.', real = daemonGitModule.daemonGit;
+    writeFileSync(join(repo, 'LEFT.md'), 'the CLI left this\n');
+    mkdirSync(join(repo, 'node_modules'));
+    writeFileSync(join(repo, 'node_modules', 'x.js'), 'installed\n');
+    const staged = (): string => git(repo, ['diff', '--cached', '--name-only']).trim();
+    const held = vi.spyOn(daemonGitModule, 'daemonGit').mockImplementation((at, args, io) => (args[0] === 'reset' ? Promise.resolve(err(new Error(LOCKED))) : real(at, args, io)));
+    const done = { brief: 'write LEFT.md', claimed: 'wrote LEFT.md' };
+    try {
+      const first = await roomDoneAt({ store, repo, branch: 'fix/room', base, ...done });
+      expect(first.done).toEqual(err(`what the CLI left could not be committed: Briefy's own files could not be taken back out, so nothing is committed and everything is staged (${LOCKED}) — /done again commits without them`));
+    } finally { held.mockRestore(); }
+    expect([headSha(repo), staged()]).toEqual([base, 'LEFT.md\nnode_modules/x.js']);
+    await roomDoneAt({ store, repo, branch: 'fix/room', base, ...done });
+    expect([git(repo, ['show', '--name-only', '--format=', 'fix/room']).trim(), staged()]).toEqual(['LEFT.md', '']);
   });
 });
 

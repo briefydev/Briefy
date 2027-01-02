@@ -1,8 +1,9 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { dirname, join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { gitSync, headSha, tempDir, tempRepo, workedCheckout } from '../workers/fixture.js';
 import { RULES_FILES } from '../workers/rules-files.js';
+import * as daemonGitModule from '../workers/daemon-git.js';
 import { err } from '../core/result.js';
 import { roomOnlyAdapters } from '../workers/index.js';
 import { unjailed } from '../workers/jail.js';
@@ -155,6 +156,27 @@ describe('the turn ledger (rooms P2, task row 6)', () => {
     await ledger.asked('first');
     expect(await ledger.undo(null)).toEqual(err('this room’s turns could not be read, so nothing was undone'));
     expect(gitSync(w.repo, ['for-each-ref', 'refs/briefy/room/feat/unlisted/'])).toBe('');
+  });
+});
+
+// The tree a room is handed on from, and what its work is read as, holds none of Briefy's own files: where the reset
+// that takes them out fails, both ways, no tree is made.
+describe('the tree of a checkout as it stands', () => {
+  it('is made of nothing where Briefy’s own files could not be taken out: git’s words, and its throwaway index gone', async () => {
+    const { w } = await workedCheckout('feat/held');
+    writeFileSync(join(w.path, 'work.txt'), 'the work\n');
+    const LOCKED = 'fatal: Unable to create index.lock: File exists.', real = daemonGitModule.daemonGit, resets: string[][] = [], indexes: string[] = [];
+    const held = vi.spyOn(daemonGitModule, 'daemonGit').mockImplementation((at, args, io) => {
+      if (args[0] !== 'reset') return real(at, args, io);
+      resets.push(args.slice(0, 3));
+      indexes.push(io?.index ?? '');
+      return Promise.resolve(err(new Error(LOCKED)));
+    });
+    try {
+      expect(await treeNow(w.path, await ownPaths(w.path))).toEqual(err(LOCKED));
+    } finally { held.mockRestore(); }
+    expect(resets).toEqual([['reset', '-q', '--no-refresh'], ['reset', '-q', '--']]);
+    expect(indexes.map((at) => at !== '' && !existsSync(dirname(at)))).toEqual([true, true]);
   });
 });
 

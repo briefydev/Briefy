@@ -2,11 +2,11 @@
 // the way an agent's edit lands — after the prompt's hook, which waits for the checkout to be kept — then `/turns`,
 // a turn's own diff, `/undo`, and `/again` opening a second room where the turn began, the prompt its first.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import * as roomFixture from '../workers/room-fixture.js';
 import { gitSync, headSha, screenText, until } from '../workers/fixture.js';
-import { ok, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { reviewChanges } from './branch-diff.js';
 import { ownWorkIn } from '../memory/store-goals.js';
 import { asPersonFor } from '../memory/work-origin.js';
@@ -14,6 +14,7 @@ import { BACK } from './room-done.js';
 import { AWAY_MS } from './room-away.js';
 import { PUT } from './room-checks.js';
 import { turnControls } from './room-turns.js';
+import * as workNow from './work-now.js';
 import type { RoomOpen } from './rooms-api.js';
 import { CLI, opened, roomsOn, typed, WAIT_MS, type Held } from './rooms-fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -200,6 +201,27 @@ describe('a room’s turns', () => {
     own.heard('phone')(id, () => ok('told'));
     const after = await again();
     expect([h.row(after).origin?.kind, own.traced(after), own.traced(before)]).toEqual(['room', false, true]);
+    await h.close();
+  });
+
+  // The reset takes Briefy's own files out of the tree the new room starts from; where it fails, no room is opened on a
+  // tree that still holds them.
+  onHost('opens no room where the turn’s start could not be kept without Briefy’s own files, and says git’s words', async () => {
+    const real = workNow.inCheckout, { h, id, c } = await roomHere();
+    await turn(h, id, 'write c.txt three');
+    const indexes: string[] = [], LOCKED = 'fatal: Unable to create index.lock: File exists.';
+    const said = vi.spyOn(workNow, 'inCheckout').mockImplementation((at, args, index, input) => {
+      if (args[0] !== 'reset') return real(at, args, index, input);
+      indexes.push(index ?? '');
+      return Promise.resolve(err(LOCKED));
+    });
+    const ids = (): readonly string[] => { const rows = h.store.tasks(); return rows.ok ? rows.value.map((r) => r.id) : []; };
+    const before = ids(), refs = gitSync(h.repo, ['for-each-ref', '--format=%(refname)', 'refs/heads']);
+    try {
+      expect(text(await c.again(CLI, id, '1'))).toBe(`refused: where turn 1 began could not be kept: ${LOCKED}`);
+    } finally { said.mockRestore(); }
+    expect([ids(), gitSync(h.repo, ['for-each-ref', '--format=%(refname)', 'refs/heads'])]).toEqual([before, refs]);
+    expect([indexes.length, indexes.some((at) => at === '' || existsSync(dirname(at)))]).toEqual([1, false]);
     await h.close();
   });
 
