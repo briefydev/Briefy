@@ -24,6 +24,7 @@ import { leasedCredit } from './credit.js';
 import { identify } from './identity.js';
 import { followed, dropEmpty, named, namesRoom, roomCut, titleOf } from './room-branch.js';
 import { carriedLanding, sayLanding, toldOf } from './lands-on.js';
+import { keptBase } from './diff-base.js';
 import { askReady, atWork, chosen, metered, ownNews, reviveAll, firstClaim, firstSpawn, ledgerOf, offerOf, roomStarted, roomOpened, rowLineOf, unavailableRoom, type OwnNews, type RoomCliOffer, type RoomOpen, type Rooms } from './rooms-api.js';
 import { closedMeanwhile, firstOf, targetFor, type Reopening } from './room-carry.js';
 import { lostPart, RETURN, roomStarts, undeliver, wordsLeft } from './room-start.js';
@@ -54,6 +55,8 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   const marks = createRoomMarks(o.bus);
   let shutting = false;
   const rowOf = (taskId: string): TaskRow | undefined => taskIn(o.store, taskId);
+  /** The rows a room opens from: the one it carries on (a hand-over), and the one whose turn it tries again. */
+  const roomsOf = (how: RoomOpen | undefined): { readonly carried?: TaskRow | undefined; readonly tried?: TaskRow | undefined } => ({ carried: rowOf(how?.of ?? ''), tried: rowOf(how?.again ?? '') });
   /** One line on the row, said to both readers: the board seeds the next client, the bus reaches the open one. A
    *  closed room's lines all start `closed`, whoever says them — its checks, `/done`, a draft's answer. */
   const say = (taskId: string, line: string): void => {
@@ -284,13 +287,13 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     ready?.set(cli, checked.ok);
     const on = await opensOn(checked, { take: door.take, repo: o.repo, how });
     if (!on.ok) return on;
-    const carried = how?.of === undefined ? undefined : rowOf(how.of);
+    const { carried, tried } = roomsOf(how);
     const brief = titleOf(cli, carried);
     const filed = fileRoomTask(o, brief, carried, how);
     if (!filed.ok) return filed;
     const taskId = filed.value;
     const session = randomUUID();
-    o.store.updateTask(taskId, { room: session, ...carriedLanding(carried) });
+    o.store.updateTask(taskId, { room: session, ...carriedLanding(carried ?? tried) });
     const h: Held = { lease: null, adapter: cli, door, phase: 'resuming', resumes: 0, since: Date.now(), asked: [], claimed: '', said: '', spawns: 0, rests: 0, due: 0, state: 'starting', checked: null, follow: null, ledger: null, seenAt: 0, line: '', quiet: null, gave: firstSpawn(how).first, given: 'first' in firstSpawn(how) };
     held.set(taskId, h);
     const id = identify({ store: o.store, repo: o.repo }, { taskId, line: brief, mode: 'implement' }, undefined);
@@ -305,7 +308,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
       }
       wordsLeft(h);
       if (!(await leased(taskId, h, got.value, () => held.get(taskId) !== h))) return closedMeanwhile(taskId);
-      await roomOpened(o, { taskId, lease: got.value, row: id, cli: on.value.cli });
+      await roomOpened(o, { taskId, lease: got.value, row: id, cli: on.value.cli, base: await keptBase(got.value, tried) });
       return ok(taskId);
     } finally {
       h.opening = undefined; started.resolve(undefined);

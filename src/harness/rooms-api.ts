@@ -24,7 +24,7 @@ import { board } from './task-row.js'; import type { Off } from '../core/cut-off
 /** How a room opens: `/again`'s — the commit its branch starts at, where that turn began, and the prompt its CLI starts
  *  on — or the `+` form's pick (2026-10-01): the prompt, and the model and effort it runs at, each absent for the CLI's
  *  own default. */
-export type RoomOpen = { /** A conversation of yours it opens on a copy of (`workers/own-chats.ts`). */ readonly chat?: string; readonly from?: string; readonly first?: string; readonly model?: string; readonly effort?: string; /** The room it carries on (a hand-over): its title, and the branch that names, are this one's (task row 92). */ readonly of?: string; /** The person opens it: its row says so (`room-done.ts fileRoomTask`). */ readonly asPerson?: AsPerson | undefined; /** …or a phone does. */ readonly byPhone?: ByPhone | undefined; /** Why it does not open, asked once its sign-in and its checks are over. */ readonly off?: Off | undefined };
+export type RoomOpen = { /** A conversation of yours it opens on a copy of (`workers/own-chats.ts`). */ readonly chat?: string; readonly from?: string; readonly first?: string; readonly model?: string; readonly effort?: string; /** The room it carries on (a hand-over): its title, and the branch that names, are this one's (task row 92). */ readonly of?: string; /** The room whose turn it tries again (`/again`): its turns before that one land with this room, so what it lands begins where that room's did, and lands where that one does. */ readonly again?: string; /** The person opens it: its row says so (`room-done.ts fileRoomTask`). */ readonly asPerson?: AsPerson | undefined; /** …or a phone does. */ readonly byPhone?: ByPhone | undefined; /** Why it does not open, asked once its sign-in and its checks are over. */ readonly off?: Off | undefined };
 
 /** A switch, in place (task row 113): the CLI the room goes on in — absent, its own — the model and effort it starts on,
  *  each absent for the CLI's own, the words it starts with — your line — what another CLI is handed (task row 122), and
@@ -90,9 +90,9 @@ export const roomStarted = (bus: Pick<EventBus, 'emit'>, at: { readonly taskId: 
 /** The most files left out of a checkout that its room's row names. */
 const LEFT_NAMED = 3;
 /** Publish a fresh room's assignment and included files before its first prompt is released. */
-export const roomOpened = async (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: Pick<EventBus, 'emit'>; readonly repo: string }, at: { readonly taskId: string; readonly lease: Leased; readonly row: Pick<TaskRow, 'rulesHash' | 'cardHash'>; readonly cli: RoomCli }): Promise<void> => {
+export const roomOpened = async (o: { readonly store: Pick<Store, 'updateTask'>; readonly bus: Pick<EventBus, 'emit'>; readonly repo: string }, at: { readonly taskId: string; readonly lease: Leased; readonly row: Pick<TaskRow, 'rulesHash' | 'cardHash'>; readonly cli: RoomCli; /** Where what it lands begins (`diff-base.ts keptBase`): its checkout's start, or the room it tries again's. */ readonly base?: string }): Promise<void> => {
   const { taskId, lease: l, row, cli } = at;
-  if (!board(o, taskId, { state: 'running', fromStates: ['queued'], workerId: l.worker.id, adapter: l.adapter, model: l.model, worktree: l.worktree.path, branch: l.worktree.branch, base: l.worktree.base, rulesHash: row.rulesHash, cardHash: row.cardHash, dismissedAt: 0 }).ok) return;
+  if (!board(o, taskId, { state: 'running', fromStates: ['queued'], workerId: l.worker.id, adapter: l.adapter, model: l.model, worktree: l.worktree.path, branch: l.worktree.branch, base: at.base ?? l.worktree.base, rulesHash: row.rulesHash, cardHash: row.cardHash, dismissedAt: 0 }).ok) return;
   const { copied, left } = await copyIncluded(o.repo, l.worktree.path);
   const said = [`your own ${l.adapter} ${cli.version}`, cli.note, `PORT ${String(l.port)}`, copied.length === 0 ? '' : `${copied.join(', ')} copied in`, left.length === 0 ? '' : `not copied in: ${filesNamed(left, LEFT_NAMED)}`];
   roomStarted(o.bus, at, said.filter((w) => w !== '').join(' · '));

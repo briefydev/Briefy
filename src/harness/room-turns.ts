@@ -93,9 +93,10 @@ const tried = async (rooms: Rooms, { cli, asPerson }: { readonly cli: string; re
   if (!t.ok) return t;
   const base = await againBase(l.room, t.value, await ownPaths(l.room.path));
   if (!base.ok) return err(`where turn ${String(t.value.n)} began could not be kept: ${base.error}`);
-  const opened = await rooms.open(adapter, { from: base.value, first: t.value.asked, asPerson: rooms.traced(l.id) ? asPerson : undefined });
+  const opened = await rooms.open(adapter, { from: base.value, again: l.id, first: t.value.asked, asPerson: rooms.traced(l.id) ? asPerson : undefined });
   if (!opened.ok) return opened;
-  return ok(`agent #${opened.value} runs #${l.id}'s turn ${String(t.value.n)} in ${cli} — ^A a on its row takes you in · /turns ${l.id} ${String(t.value.n)} and /turns ${opened.value} 1 compare the two`);
+  const carries = t.value.n === 1 ? '' : `, on its turns before it, which land with it`;
+  return ok(`agent #${opened.value} runs #${l.id}'s turn ${String(t.value.n)} in ${cli}${carries} — ^A a on its row takes you in · /turns ${l.id} ${String(t.value.n)} and /turns ${opened.value} 1 compare the two`);
 };
 
 /** The three commands on the rooms of a repo with workers — or why there are none. */
