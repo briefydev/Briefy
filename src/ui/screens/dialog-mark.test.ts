@@ -7,8 +7,10 @@ import { marked } from './dialog-mark.js';
 const said = (cells: readonly { readonly ink: string; readonly text: string }[]): readonly string[] => cells.map((cell) => `${cell.ink}:${cell.text}`);
 
 describe('inline code in a dialog row', () => {
-  it('sets a span in backticks in the accent, without the backticks', () => {
-    expect(said(marked('run `npm test` first', 'subtext0'))).toEqual(['t2:run ', 'accent:npm test', 't2: first']);
+  // In a shell line a backtick runs a command: a card that dropped them showed another command than the one it asked about.
+  it('sets a span in backticks in the accent, its backticks and every character in it kept', () => {
+    expect(said(marked('run `npm test` first', 'subtext0'))).toEqual(['t2:run ', 'accent:`npm test`', 't2: first']);
+    expect(said(marked('run: echo `rm -rf build.` done', 'subtext0'))).toEqual(['t2:run: echo ', 'accent:`rm -rf build.`', 't2: done']);
   });
 
   it('reads a path and a file name as code, and leaves plain words alone', () => {
