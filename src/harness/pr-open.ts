@@ -15,6 +15,7 @@ import { gh as realGh, type Gh } from './gh.js';
 import { git, withBranch, type Branched } from './results.js';
 import { prTitle, proofBody, videoIn } from './pr-body.js';
 import { remoteBase } from './base-sync.js';
+import { nothingNew, nothingNewSaid } from '../workers/branch-history.js';
 import { intoSet } from './lands-on.js';
 import type { Net } from './offline.js';
 import { causeIn, faulted } from '../core/fault.js';
@@ -173,6 +174,7 @@ const initial = async (d: Call, repo: string, row: Branched): Promise<Result<str
   if (plain !== null) return pushOnly(d, repo, row, plain);
   const base = await baseFor(d.store, repo, row);
   if (!base.ok) return base;
+  if (await nothingNew(repo, { base: base.value, tip: row.branch })) return err(nothingNewSaid({ work: titleOf(row.id, d.store) || 'This work', base: base.value, id: row.id }));
   const p = await ready(d, repo, row, base.value);
   if (!p.ok) return p;
   return sayingSo(d, row, async () => {

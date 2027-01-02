@@ -131,6 +131,12 @@ holds the finished work off main, naming `/publish` and `/merge`. A repository m
 has work held this way judged again; only full-auto then opens its pull request, and a lower dial leaves it held. A restart
 keeps a no and asks an unanswered card again.
 
+A pull request is not opened, and nothing is pushed, for work whose branch holds no commit that origin's copy of its
+base lacks, as last fetched: GitHub would refuse it. The reason says that every commit on it is on the base already,
+that a revert of a revert there brings back work it took back, and that `git fetch` comes first where the base has
+changed on origin since. An empty
+commit, work already on the base by content, a base never fetched and a pull request already open go on as before.
+
 Task and goal pull request titles prefer a plain change summary within 60 characters, then a branch commit subject,
 then the summary shortened at a word, and use the ask only without either; reference wording and dangling articles are removed.
 

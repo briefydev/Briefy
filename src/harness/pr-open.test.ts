@@ -664,3 +664,77 @@ describe('/pr', () => {
     expect(said).toEqual(['PR #7: could not keep CI evidence', 'PR #7: GitHub status updated', 'PR #7: could not keep CI evidence']);
   });
 });
+
+// GitHub opens no pull request of a branch that holds no commit its base lacks, so that one is refused before anything
+// is pushed; everything GitHub would open, and an open PR's update, goes on as before.
+describe('/pr of a branch with no commit its base lacks', () => {
+  /** origin's main made `at` and fetched, so the repo's own `origin/main` says it. */
+  const originMainAt = (r: Ready, at: string): void => {
+    git(r.repo, ['push', '-q', '--force', 'origin', `${at}:refs/heads/main`]);
+    git(r.repo, ['fetch', '-q', 'origin']);
+  };
+  /** `/pr`, what it said, whether its branch reached origin, and GitHub's calls past the question of where origin is. */
+  const asked = async (r: Ready, id = r.id, { gh, calls } = fakeGh()) => {
+    const said = await prTask({ store: r.store, bus: createBus(), gh }, r.repo, id);
+    return { said: said.ok ? said.value : said.error, pushed: git(r.repo, ['ls-remote', 'origin', `refs/heads/${branchOf(r)}`]).trim() !== '', asked: calls.filter((c) => c[0] !== 'repo').map((c) => c.slice(0, 2)) };
+  };
+  /** The whole refusal: one sentence true of work on the base, work a revert took back, a goal, and work with no commit of its own. */
+  const nothingSaid = (id: string, work = 'add a file'): string => `${work} has no commit that origin/main lacks, as last fetched, so GitHub would open no PR for it, and nothing was pushed — every commit on it is on main already; where a revert there took them back, a revert of that revert opens one · \`git fetch\` first if main has changed on origin since, then /pr ${id}`;
+
+  // `^Z` takes a merge back with a revert on the branch it landed on (`results.ts`); pushed, that is what origin holds.
+  it.each<{ readonly what: string; readonly set: (r: Ready) => void }>([
+    { what: 'whose commits are on the base already', set: (r: Ready) => { originMainAt(r, branchOf(r)); } },
+    { what: 'whose merge a revert on the base took back', set: (r: Ready) => {
+      git(r.repo, ['merge', '-q', '--no-ff', '--no-edit', branchOf(r)]);
+      git(r.repo, ['revert', '--no-edit', '-m', '1', 'HEAD']);
+      originMainAt(r, 'main');
+    } },
+    { what: 'with no commit of its own', set: (r: Ready) => {
+      git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, 'main']);
+      originMainAt(r, 'main');
+    } },
+  ])('refuses work $what, with nothing pushed and no PR asked for, in one sentence true of each', async ({ set }) => {
+    const r = await withOrigin();
+    set(r);
+    const { said, pushed, asked: calls } = await asked(r);
+    expect([said, pushed, calls]).toEqual([nothingSaid(r.id), false, []]);
+  });
+
+  it('refuses a goal whose branch the base already holds, through the same door', async () => {
+    const { r, id } = await publisher('goal');
+    originMainAt(r, branchOf(r));
+    const { said, pushed, asked: calls } = await asked(r, id);
+    expect([said, pushed, calls]).toEqual([nothingSaid(id, 'ship the whole change'), false, []]);
+  });
+
+  // Each of these GitHub opens, or the PR stands already: what is not certain to be refused there is not refused here.
+  it.each<{ readonly what: string; readonly set: (r: Ready) => void | Promise<void> }>([
+    { what: 'a base that moved on', set: (r: Ready) => { git(r.repo, ['commit', '-q', '--allow-empty', '-m', 'main moves on']); originMainAt(r, 'main'); } },
+    { what: 'a merge only in the local base', set: (r: Ready) => { originMainAt(r, 'main'); git(r.repo, ['merge', '-q', '--no-ff', '--no-edit', branchOf(r)]); } },
+    { what: 'a base never fetched', set: (r: Ready) => { originMainAt(r, branchOf(r)); git(r.repo, ['update-ref', '-d', 'refs/remotes/origin/main']); } },
+    { what: 'an origin that pushes elsewhere than it fetches from', set: async (r: Ready) => {
+      originMainAt(r, branchOf(r));
+      const elsewhere = await tempDir();
+      git(elsewhere, ['init', '-q', '--bare', '-b', 'main']);
+      git(r.repo, ['config', 'remote.origin.pushurl', elsewhere]);
+    } },
+    { what: 'an empty commit on work the base holds', set: (r: Ready) => {
+      originMainAt(r, branchOf(r));
+      git(r.path, ['commit', '-q', '--allow-empty', '-m', 'start the checks']);
+      git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, git(r.path, ['rev-parse', 'HEAD']).trim()]);
+      reverified(r);
+    } },
+  ])('opens the PR for $what', async ({ set }) => {
+    const r = await withOrigin();
+    await set(r);
+    const { said, asked: calls } = await asked(r);
+    expect([said, calls.filter(([, verb]) => verb === 'create')]).toEqual([expect.stringContaining('opened PR #7'), [['pr', 'create']]]);
+  });
+
+  it('updates an open PR whose work the base holds since, as before', async () => {
+    const r = await withOrigin(), github = fakeGh();
+    expect((await asked(r, r.id, github)).said).toContain('opened PR #7');
+    originMainAt(r, branchOf(r));
+    expect((await asked(r, r.id, github)).said).toContain('updated PR #7');
+  });
+});
