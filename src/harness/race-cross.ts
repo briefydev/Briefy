@@ -11,7 +11,6 @@
 // its author, in a file red on the base.
 import { placeInside } from '../core/files.js';
 import { tryCatch, type Result } from '../core/result.js';
-import { daemonGit } from '../workers/daemon-git.js';
 import type { TaskRow } from '../memory/store.js';
 import { declaredChecks, takesTests, type DeclaredCheck } from './checks.js';
 import { runnerIn } from './merge-after.js'; import { checkedFor } from '../workers/check-door.js';
@@ -23,6 +22,7 @@ import { changedIn, type Check } from './verify.js';
 import { existsIn, ownForm } from './verify-scope.js';
 import { mkdir } from 'node:fs/promises';
 import { jailWritten, wholeWritten } from '../workers/jail-written.js';
+import { asCut, laidBack, type Back } from '../workers/laid-back.js';
 import { basename, dirname, join, posix } from 'node:path';
 
 type Attempt = Pick<TaskRow, 'id' | 'branch' | 'base'>;
@@ -63,12 +63,6 @@ const laidOver = async (repo: string, dir: string, rival: Attempt, paths: readon
     else left.push(p);
   }
   return { written, left };
-};
-
-/** The checkout back to its own commit: rivals' files restored where it had them, removed where it did not. */
-const restored = async (dir: string, paths: readonly string[]): Promise<void> => {
-  await daemonGit(dir, ['checkout', 'HEAD', '--', '.']);
-  await daemonGit(dir, ['clean', '-fq', '--', ...paths]);
 };
 
 /** A path's text in the checkout at `dir`, or null: none there, a folder, or a path out of the checkout. Read without
@@ -119,12 +113,13 @@ const binding = (w: Written, bases: ReadonlyMap<string, Runs>): readonly string[
 /** `files` of a rival laid over the checkout at `dir` and each run alone, with what each needs that the checkout lacks;
  *  the checkout given back as it was. Nothing laid, nothing run — and nothing cleaned: `git clean` named no path cleans
  *  every untracked one, the packages' link among them (`throwaway.ts reinstallIn`). */
-const overlaid = async (repo: string, dir: string, w: Written, o: Ctx & { readonly base: string; readonly files: readonly string[] }): Promise<Here> => {
+const overlaid = async (repo: string, dir: string, w: Written, o: Ctx & { readonly base: string; readonly files: readonly string[]; readonly back: Back }): Promise<Here> => {
+  if (o.back.why !== '') return { runs: unknownAll(o.files, o.back.why), lacks: new Map() };
   const { written: laid, left } = await laidOver(repo, dir, w.a, o.files), unlaid = unknownAll(left, 'a link or a file stands on its path');
   if (laid.size === 0) return { runs: unlaid, lacks: new Map() };
   const lacks = new Map(await Promise.all([...laid].map(async ([file, text]) => [file, await lacking(text, file, readIn(dir))] as const)));
   const runs = await ranAlone(dir, [...laid.keys()], o);
-  await restored(dir, [...laid.keys()]);
+  o.back.why = await laidBack(dir, [...laid.keys()], o.back.before);
   return { runs: new Map([...runs, ...unlaid]), lacks };
 };
 
@@ -134,7 +129,8 @@ const onBases = async (repo: string, written: readonly Written[], o: Ctx): Promi
   for (const base of new Set(written.map((w) => w.a.base ?? ''))) {
     const of = written.filter((w) => (w.a.base ?? '') === base);
     await inCheckout(o.cut, base, async (dir) => {
-      for (const w of of) bases.set(w.a.id, (await overlaid(repo, dir, w, { ...o, base, files: w.files })).runs);
+      const back = await asCut(dir);
+      for (const w of of) bases.set(w.a.id, (await overlaid(repo, dir, w, { ...o, base, files: w.files, back })).runs);
     }, (why) => { for (const w of of) bases.set(w.a.id, unknownAll(w.files, `no checkout of the base: ${why}`)); });
   }
   return bases;
@@ -147,8 +143,8 @@ const onAttempt = async (repo: string, a: Attempt, o: Ctx & { readonly written: 
   const at = { ...o, base: a.base ?? '' };
   return inCheckout(o.cut, a.branch ?? '', async (dir) => {
     const own = mine === undefined ? new Map<string, FileRun>() : await ranAlone(dir, binding(mine, o.bases).filter(existsIn(dir)), at);
-    const here = new Map<string, Here>();
-    for (const w of rivals) here.set(w.a.id, await overlaid(repo, dir, w, { ...at, files: binding(w, o.bases) }));
+    const here = new Map<string, Here>(), back = await asCut(dir);
+    for (const w of rivals) here.set(w.a.id, await overlaid(repo, dir, w, { ...at, files: binding(w, o.bases), back }));
     return { own, rivals: here };
   }, (why) => ({ own: unknownAll(mine?.files ?? [], why), rivals: new Map(rivals.map((w) => [w.a.id, { runs: unknownAll(w.files, why), lacks: new Map() }])) }));
 };
