@@ -203,7 +203,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/forget': (o, _front, rest) => {
     const typed = rest[0] ?? '';
     const id = memoryIdOf(typed);
-    if (id !== null) return o.curator.forget(id);
+    if (id !== null) return o.curator.forget(id, { by: 'user' });
     // A bare number is a task's as much as a memory's: say both forms and forget nothing (walk 7).
     const bare = /^#?(\d+)$/u.exec(typed)?.[1];
     return bare === undefined ? 'usage: /forget <id> — the id /memory shows, as m17' : `nothing forgotten: ${typed} names no memory — a kept line is m${bare} (/forget m${bare}); task #${bare} goes with /drop ${bare}`;

@@ -173,7 +173,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     const kind = asKind(p.success ? p.data.kind : '');
     return Promise.resolve(ok(listMemories(store, { repo: b.repo, ...(kind === null ? {} : { kind }) })));
   });
-  handlers.set('memory.forget', taking(forgetParams, 'memory.forget needs {id}', (p) => b.curator.forget(p.id)));
+  handlers.set('memory.forget', taking(forgetParams, 'memory.forget needs {id}', (p) => b.curator.forget(p.id, { by: 'user' })));
   // The two reads behind the `/memory` and `/checks` screens. The commands answer with text, for a client with no screens.
   handlers.set('grants.list', () => {
     const rows = store.grants(b.repo);
@@ -258,8 +258,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
     if (!tail.ok) return err(`nothing was withdrawn: the decisions of #${p.taskId} could not be read (${tail.error.message})`);
     return (await heardFrom(who))(p.taskId, () => reverseDecision({ tail: tail.value, taskId: p.taskId, now: Date.now(), bus: b.bus, tell: (taskId, text, by) => b.tasks.tell(taskId, text, by) }));
   }));
-  // `^Z` after `/repo archive` or `/repo remove` (E7): the row comes back. Archiving wrote two fields of one
-  // config file, so this writes them the other way round — no path on disk is opened by either direction.
+  // `^Z` after `/repo archive` or `/repo remove`: the row's two config fields written back; no path on disk is opened.
   handlers.set('repo.restore', taking(repoPathParams, 'repo.restore needs {path}', async (p) => {
     const wasOut = await b.elsewhere.restore(p.path);
     b.bus.emit({ type: 'repo.joined', path: p.path, name: basename(p.path) || p.path });

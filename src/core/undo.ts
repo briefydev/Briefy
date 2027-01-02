@@ -11,20 +11,20 @@ import { CLI_OWN_WORK } from './words.js';
 import { err, ok, type Result } from './result.js';
 
 export type Undo =
-  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string; /** What `says` ends with after `: `, the confirm's promise: left out of the answer once the call says what came of it. */ readonly promised?: string; /** `says` for the person's own session, where it quotes a line or command that is not theirs (`saysTo`). */ readonly unquoted?: string }
+  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string; /** The step an answer uses up (`undo.answered`), for an inverse whose call leaves no record of its own. */ readonly seq?: number; /** What `says` ends with after `: `, the confirm's promise: left out of the answer once the call says what came of it. */ readonly promised?: string; /** `says` for the person's own session, where it quotes a line or command that is not theirs (`saysTo`). */ readonly unquoted?: string }
   | { readonly kind: 'none'; readonly says: string };
 
 /** A repo's rows set aside because its folder turned out to hold a different repo (`renew.ts`): the inverse is
  *  the same move the other way, and the mark comes back with them. A repo that moved or came back is already
  *  where it should be, so those are not undone. */
 const renewInverse = (e: Extract<Stamped, { type: 'repo.renewed' }>): Undo | null =>
-  e.how === 'moved' || e.how === 'back' ? null : { kind: 'call', method: 'repo.renew.undo', params: { path: e.path, previous: e.previous }, says: `keep the old ${e.name}'s tasks and notes for this folder`, confirm: '' };
+  e.how === 'moved' || e.how === 'back' ? null : { kind: 'call', method: 'repo.renew.undo', params: { path: e.path, previous: e.previous }, says: `keep the old ${e.name}'s tasks and notes for this folder`, confirm: '', seq: e.seq };
 
 /** The events that changed something, newest first, and what putting each back would mean. */
 /** A fork filed off the timeline (T18 row 6): stopped before it goes further. Any other filed task is what you
  *  typed, and stays. */
 const forkInverse = (e: Extract<Stamped, { type: 'task.created' }>): Undo | null =>
-  FORK.test(e.brief) ? { kind: 'call', method: 'task.kill', params: { taskId: e.taskId }, says: `stop the fork #${e.taskId} before it goes further`, confirm: '' } : null;
+  FORK.test(e.brief) ? { kind: 'call', method: 'task.kill', params: { taskId: e.taskId }, says: `stop the fork #${e.taskId} before it goes further`, confirm: '', seq: e.seq } : null;
 
 /** Each line you sent, by its key, and the tasks it filed, oldest first (`delegated.ts Said.line`) — and each such task's line. */
 type Line = { readonly id: string; readonly text: string };
@@ -76,13 +76,14 @@ const createdInverse = (e: Extract<Stamped, { type: 'task.created' }>, lines: Li
  *  undo; `/resume 3` is how it starts again. Any other stop restarts the task, as it always has. */
 const killedInverse = (e: Extract<Stamped, { type: 'task.failed' }>, lines: Lines): Undo => {
   const line = lines.of.get(e.taskId);
-  return line === undefined ? { kind: 'call', method: 'task.resume', params: { taskId: e.taskId }, says: `restart #${e.taskId} from its last checkpoint`, confirm: '' } : lineInverse(line, lines, lines.tasks.get(line.id) ?? [e.taskId]);
+  return line === undefined ? { kind: 'call', method: 'task.resume', params: { taskId: e.taskId }, says: `restart #${e.taskId} from its last checkpoint`, confirm: '', seq: e.seq } : lineInverse(line, lines, lines.tasks.get(line.id) ?? [e.taskId]);
 };
 
 /** A task's own two inverses: a merge reverted, a kill restarted — and the line that filed it, taken back; a goal's merge. */
 const taskInverse = (e: Stamped, lines: Lines): Undo | null => {
   if (e.type === 'goal.merged') return goalInverse(e);
   if (e.type === 'task.merged') {
+    if (e.nothing === true) return null;
     return {
       kind: 'call',
       method: 'task.revert',
@@ -180,9 +181,11 @@ const ranInverse = (e: Extract<Stamped, { type: 'chat.ran' }>): Undo => {
   return { kind: 'call', method: 'chat.unrun', params: { id: e.id }, says, ...(e.own === true ? {} : { unquoted: `take back a command not known to be the user’s own: ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran` }), confirm: `Take back ${quoted(e.command)}? ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran; anything changed in ${e.changed === 1 ? 'it' : 'them'} since is lost too.` };
 };
 
-/** The curator is the only writer, so putting a memory back is proposing it again — with what it said. */
-const forgetInverse = (e: Extract<Stamped, { type: 'memory.forgotten' }>): Undo => ({
-  kind: 'call', method: 'memory.restore', params: { text: e.text, kind: e.kind, here: e.here, ...(e.owner === undefined ? {} : { owner: e.owner, kept: e.kept, ...(e.kept === 'before' ? { source: e.source } : {}) }) }, says: `remember "${e.text}" again`, confirm: '',
+/** The curator is the only writer, so putting a memory back is proposing it again — with what it said. Only what the user
+ *  forgot: Briefy keeping its own notes is no step of theirs. Before `by` was kept, every forget of theirs but the
+ *  settings dialog's wrote a line in the chat, and none of Briefy's did. */
+const forgetInverse = (e: Extract<Stamped, { type: 'memory.forgotten' }>): Undo | null => (e.by ?? (e.quiet === true ? 'briefy' : 'user')) !== 'user' ? null : ({
+  kind: 'call', method: 'memory.restore', params: { text: e.text, kind: e.kind, here: e.here, ...(e.owner === undefined ? {} : { owner: e.owner, kept: e.kept, ...(e.kept === 'before' ? { source: e.source } : {}) }) }, says: `remember "${e.text}" again`, confirm: '', seq: e.seq,
   ...(e.owner === true ? {} : { unquoted: `remember m${String(e.id)} again, a line that is not the user’s own` }),
 });
 
@@ -205,9 +208,7 @@ const inverseOf = (e: Stamped, lines: Lines): Undo | null => {
   if (e.type === 'chat.ran') return ranInverse(e);
   const task = taskInverse(e, lines);
   if (task !== null) return task;
-  if (e.type === 'memory.forgotten') {
-    return forgetInverse(e);
-  }
+  if (e.type === 'memory.forgotten') return forgetInverse(e);
   // A project that left briefy (E7). The row and the chat leaving started again are the whole of what leaving did, so
   // putting both back is the whole of the inverse (task row 104) — and where `remove` also gave briefy's own checkouts
   // back, this says so rather than letting "undone" imply they are coming with it. Nothing here asks git for anything.
@@ -272,6 +273,7 @@ export const standingDecision = (tail: readonly Stamped[], taskId: string, quest
  *  project that left by its row coming back (task row 104) — a second `^Z` restored the chat again over any `/clear`
  *  made since, and reopened the folder's thread for nothing. */
 const spends = (e: Stamped, spent: Set<string>): void => {
+  if (e.type === 'undo.answered' && e.ok) spent.add(`seq:${String(e.step)}`);
   if (e.type === 'chat.unedited') spent.add(e.id);
   if (e.type === 'chat.unran') spent.add(`ran:${e.id}`);
   if (e.type === 'task.reverted') spent.add(`merge:${e.taskId}`);
@@ -304,7 +306,7 @@ const spentKey = (e: Stamped): string | null => {
 };
 const isSpent = (e: Stamped, spent: ReadonlySet<string>): boolean => {
   const key = spentKey(e);
-  return key !== null && spent.has(key);
+  return spent.has(`seq:${String(e.seq)}`) || (key !== null && spent.has(key));
 };
 
 /** A birth Briefy made for a line: a project made for it, or a safety net set up for it. */
@@ -360,7 +362,7 @@ const turnEdits = (newest: Edited, older: readonly Stamped[], sofar: ReadonlySet
 /** How far back `^Z` reads: the newest this many events an undo could be about. */
 export const UNDO_TAIL = 200;
 /** The events an undo could be about; anything else is noise between them. */
-export const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'goal.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'decision.reversed', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
+export const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'goal.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'decision.reversed', 'undo.answered', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
 
 /** One walk of a tail, newest first, with what a newer event put back and every line's tasks read over it first. */
 type Walk = { readonly spent: Set<string>; readonly lines: Lines; readonly newestFirst: readonly Stamped[] };

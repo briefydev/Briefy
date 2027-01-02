@@ -1180,8 +1180,10 @@ describe('durable task completion evidence', () => {
   });
 
   it('keeps reversal lessons about the original work while the board says its merge was undone', async () => {
-    const h = await mergedCompletionWork();
+    const h = await mergedCompletionWork(), merged = { type: 'task.merged' as const, taskId: h.id, branch: 'b', files: [], auto: true, at: 1, repo: h.repo };
     try {
+      // Merged by Briefy: a reversal lesson is only about a merge it decided on (`learned.ts candidateOf`).
+      h.store.appendEvent({ ...merged, seq: h.store.nextSeq(merged, { persist: false }) ?? 0 });
       valueOf(restoreReversal(h.store, h.bus.inject, { kind: 'task', id: h.id }, h.repo));
       const event = valueOf(h.store.events(h.id, 1, ['task.reverted']))[0];
       expect(event).toMatchObject({ type: 'task.reverted', summary: h.report.summary });

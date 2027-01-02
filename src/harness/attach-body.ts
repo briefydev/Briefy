@@ -87,7 +87,7 @@ const leftTheFile = (team: Team, listed: readonly string[] | null): readonly Mem
 const teamRulesAt = (team: Team, file: TeamFile): void => {
   for (const m of leftTheFile(team, file.listed)) {
     if (m.source !== DECLARATION || m.repo !== team.repo || saidHere(m)) team.curator.undeclare(m.id);
-    else if (team.curator.forget(m.id, { quiet: true }).ok) team.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `the team’s ${DECLARATION} no longer holds this rule, here or on ${file.landsOn}: “${m.text}” — it no longer applies` });
+    else if (team.curator.forget(m.id, { quiet: true, by: 'briefy' }).ok) team.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `the team’s ${DECLARATION} no longer holds this rule, here or on ${file.landsOn}: “${m.text}” — it no longer applies` });
   }
   for (const line of file.ask) team.curator.propose(declaredRule(line));
 };

@@ -176,6 +176,8 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat.ran'), turnId: z.string(), id: z.string(), command: z.string(), root: z.string(), changed: z.number(), code: z.boolean().optional(), /** The person's own session ran it. */ own: z.literal(true).optional(), /** Run by a command the chat's CLI began on its own. */ cliOwn: z.literal(true).optional() }),
   /** …and put back by `^Z`: the snapshot `id` names is spent. */
   z.object({ type: z.literal('chat.unran'), id: z.string() }),
+  /** **What `^Z` took back, whatever it answered** (`harness/undo-door.ts`): the step at seq `step`, used up where `ok`. */
+  z.object({ type: z.literal('undo.answered'), step: z.number(), ok: z.boolean() }),
   /** **Git repositories a line of the chat's shell made below the project's root** (`tools/repos-aside.ts`): `moved`
    *  of them moved aside into `folder` ('' where none went), never deleted, and `left` still there, each with why —
    *  `said` says which, its lists cut as it says. On the person's own row, whatever the chat's answer passes on. */
@@ -341,7 +343,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** A rule did not fit the brief's cap, so it never reached the worker (A3). Without this a dropped rule is
    *  indistinguishable from an obeyed one — the count existed, the names did not, and nothing was emitted. */
   z.object({ type: z.literal('memory.dropped'), taskId: z.string(), rules: z.array(z.string()) }),
-  z.object({ type: z.literal('memory.forgotten'), id: z.number(), kind: memoryKind, text: z.string(), /** Kept for its repo alone: ^Z puts it back there, never everywhere (row 53). */ here: z.boolean().default(false), /** It was the person's own (`store-memories.ts Memory.owner`), and is again once put back, kept when it was. */ owner: z.literal(true).optional(), kept: keptWhen.optional(), /** What recorded it, which one kept `before` has again. */ source: z.string().optional(), /** Forgotten by the settings dialog, which shows the value where it stands: no line in the chat (task row 97). */ quiet: z.boolean().optional() }),
+  z.object({ type: z.literal('memory.forgotten'), id: z.number(), kind: memoryKind, text: z.string(), /** Kept for its repo alone: ^Z puts it back there, never everywhere (row 53). */ here: z.boolean().default(false), /** It was the person's own (`store-memories.ts Memory.owner`), and is again once put back, kept when it was. */ owner: z.literal(true).optional(), kept: keptWhen.optional(), /** What recorded it, which one kept `before` has again. */ source: z.string().optional(), /** Forgotten by the settings dialog, which shows the value where it stands: no line in the chat (task row 97). */ quiet: z.boolean().optional(), /** Who forgot it: the user, or Briefy keeping its own notes. Absent before it was recorded. */ by: wireEnum(['user', 'briefy']).optional() }),
   z.object({ type: z.literal('task.answered'), taskId: z.string(), question: z.string(), answer: z.string(), from: wireEnum(['memory', 'user', 'chat', 'supervisor', 'parked']), /** The chat that filed the work was asked first, and did not know. */ chatAsked: z.literal(true).optional() }),
   /** **Briefy answered something itself, because nobody is asked at full-auto** (P12). One of these per row of the
    *  escalation contract that would otherwise have been a card — a worker's question, a grey-zone action, an
@@ -563,7 +565,7 @@ const eventSchema = z.discriminatedUnion('type', [
    *  disposition closes on it as it does on a verdict. */
   z.object({ type: z.literal('task.unreviewed'), taskId: z.string(), /** `waived`: no review was made — the task was sized trivial, or the judge asked for none · `off`: the review dial is off · `unchanged`: the branch changes no file · `quiet`: it changes only files no review reads · `clean`: a repair whose merges met no conflict · `kind`: no review reads work of its kind — a plan, a fix another row's review covers, or a repair settled so before repairs were read · `unread`: on full-auto, its review gave no verdict twice. */ why: wireEnum(['waived', 'off', 'unchanged', 'quiet', 'clean', 'kind', 'unread']) }),
   z.object({ type: z.literal('goal.landed'), goalId: z.string(), taskId: z.string(), outcome: wireEnum(['landed', 'conflict']), detail: z.string(), fixTaskId: z.string().default('') }),
-  z.object({ type: z.literal('goal.merged'), goalId: z.string(), branch: z.string(), ...mergeMade, /** Its tasks this landing moved to merged with it (`goal-tasks.ts`). */ carried: z.array(z.string()).optional() }),
+  z.object({ type: z.literal('goal.merged'), goalId: z.string(), branch: z.string(), ...mergeMade, /** Merged by a disposition rather than by the user, as `task.merged`'s. */ auto: z.boolean().optional(), /** Its tasks this landing moved to merged with it (`goal-tasks.ts`). */ carried: z.array(z.string()).optional() }),
   /** **The user undid a goal's merge** (`results.ts revertMerge`): the goal is done again, and `tasks`, the ones its landing
    *  had moved, with it. `completion` is its `goal.done` receipt, read again before the row moved. */
   z.object({ type: z.literal('goal.reverted'), goalId: z.string(), branch: z.string(), summary: z.string(), tasks: z.array(z.string()), completion: z.string().optional() }),
@@ -648,11 +650,9 @@ export const goalTally = (e: { readonly done: number; readonly failed: number; r
 
 /** **How a goal's run ended**: its report's own `state`, never guessed from its count — a goal can be not met with
  *  nothing failed (completion's parts check, every part let go). An event written before it carried one, by its count. */
-export const goalOutcome = (e: { readonly state?: string | undefined; readonly failed: number }): 'done' | 'failed' => {
-  if (e.state === undefined) return e.failed === 0 ? 'done' : 'failed';
-  // A state this build does not know is never read as met.
-  return e.state === 'done' ? 'done' : 'failed';
-};
+// A state this build does not know is never read as met.
+export const goalOutcome = (e: { readonly state?: string | undefined; readonly failed: number }): 'done' | 'failed' =>
+  (e.state ?? (e.failed === 0 ? 'done' : 'failed')) === 'done' ? 'done' : 'failed';
 
 type Listener = (event: Stamped) => void;
 /** How finely a live event's seq divides the step after its handle's last one: a power of two, so every one is exact

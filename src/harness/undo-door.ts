@@ -53,6 +53,11 @@ const alsoSaid = (method: string, value: unknown): string => ((method === 'line.
 const isAsk = (f: unknown): f is UndoAsk => typeof f === 'function';
 const askedOf = (params: unknown): UndoAsk | undefined => (typeof params === 'object' && params !== null && 'asked' in params && isAsk(params.asked) ? params.asked : undefined);
 
+/** A step whose call leaves no record of its own is used up by its answer, so a restore or a restart never holds the place. */
+const answered = (b: Pick<Booted, 'bus'>, undo: Extract<Undo, { kind: 'call' }>, done: { readonly ok: boolean }): void => {
+  if (undo.seq !== undefined) b.bus.emit({ type: 'undo.answered', step: undo.seq, ok: done.ok });
+};
+
 export const undoHandler = (b: Pick<Booted, 'asker' | 'bus' | 'store'>, handlers: ReadonlyMap<string, Handler>): Handler => async (params, signal, who) => {
   const undo = lastOf(b);
   if (undo.kind === 'none') return ok(undo.says);
@@ -64,6 +69,7 @@ export const undoHandler = (b: Pick<Booted, 'asker' | 'bus' | 'store'>, handlers
   const run = handlers.get(undo.method);
   if (!run) return err(`nothing here can ${says}`);
   const done = await run(undo.params, signal, who);
+  answered(b, undo, done);
   return done.ok ? ok(`undone: ${didOf(undo, says)}${alsoSaid(undo.method, done.value)}`) : done;
 };
 
@@ -92,10 +98,9 @@ const ofTasks = (b: Pick<Booted, 'store'>, tasks: readonly string[], field: 'wor
   });
 
 /** **A line taken back** (`core/undo.ts lineInverse`): each task it filed is stopped, and `line.undone` spends the line
- *  and those stops, so no later `^Z` restarts them. A task already over has nothing to stop. A project Briefy made for
- *  the line goes too, only what Briefy made (`made-back.ts`), and a safety net set up for it — or each stays, and why is
- *  said. Its folder is on `line.undone`, so its next birth asks (cards2-10). **What it takes is read from the log**
- *  (`lineBack`), never from the request: only the line's key is taken from that. */
+ *  and those stops, so no later `^Z` restarts them. A project Briefy made for the line goes too, only what Briefy made
+ *  (`made-back.ts`), and a safety net set up for it, or each stays and why is said; its folder is on `line.undone`, so its
+ *  next birth asks. **What it takes is read from the log** (`lineBack`): only the line's key comes from the request. */
 export const lineUndo = (b: Pick<Booted, 'bus' | 'tasks' | 'store'>): Handler => taking(lineParams, 'line.undo needs {line}', async (p) => {
   const found = lineEvents(b.store, p.line);
   if (!found.ok) return found;
