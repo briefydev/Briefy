@@ -32,7 +32,7 @@
 // side as it is cut (`cutClosed`); a folder under Briefy's worktrees that nothing pinned is refused. Only a tree
 // Briefy did not cut, the developer's own, is run as it stands. `test-policy.test.ts` counts every other way git is
 // run, file by file.
-import { BUFFER_BYTES } from '../core/git-output.js';
+import { asAnswered, BUFFER_BYTES } from '../core/git-output.js';
 import { constants } from 'node:fs';
 import { access, lstat, open, readdir } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -369,7 +369,8 @@ export const withEmptyStore = async <T>(path: string, excludes: string, use: (ru
 };
 
 /** How one call runs, for the readers that need more than a trimmed line: `raw` hands stdout back as git wrote it
- *  (a porcelain or `-z` reading, where a leading space is data, or a file's own bytes), `input` is written to git's
+ *  (a porcelain reading without `-z`, where a leading space is data, or a file's own bytes; a `-z` reading keeps its
+ *  front without it, `git-output.ts asAnswered`), `input` is written to git's
  *  stdin (a patch), `index` is an index file of the caller's own in place of the checkout's (the turn ledger's
  *  snapshots, `room-ledger.ts`: your staging is never touched), and the two bounds are the caller's own, as they
  *  were before it came through here. */
@@ -382,7 +383,7 @@ const runIn = async (args: readonly string[], where: { readonly cwd?: string; re
   // Started on the process thread (`spawn-off.ts`), never on the daemon's loop; it writes `input` and closes git's stdin.
   const r = await tryCatch(() => execOff('git', args, { maxBuffer: BUFFER_BYTES, ...bounds, ...(where.cwd === undefined ? {} : { cwd: where.cwd }), ...(input === undefined ? {} : { input }), env: { ...process.env, ...where.env, ...(index === undefined ? {} : { GIT_INDEX_FILE: index }) } }));
   if (!r.ok) return err(r.error);
-  return ok(raw === true ? r.value.stdout : r.value.stdout.trim());
+  return ok(raw === true ? r.value.stdout : asAnswered(args, r.value.stdout));
 };
 
 /** The default branch as GitHub has it: `origin/HEAD`, else `main`. One reading for every asker, so no two name

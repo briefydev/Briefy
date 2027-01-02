@@ -12,7 +12,7 @@ import * as spawnOff from './spawn-off.js';
 import { gitSync as git, NO_RULES, tempDir, tempRepo, until, workedCheckout as worked } from './fixture.js';
 import { cutClosed, daemonGit, SIGNPOST_MOVED, uncut, workerTree } from './daemon-git.js';
 import { advanceBranch, followHead } from './head.js';
-import { createWorktree, gitDirsOf, uncommittedWork } from './worktree.js';
+import { createWorktree, gitDirsOf, gitIn, uncommittedWork } from './worktree.js';
 import { gitWritableOf } from './checkout-common.js';
 import { onHost } from './jail-fixture.js';
 
@@ -29,6 +29,28 @@ const aimGitFileAt = (checkout: string, gitdir: string): void => {
 };
 
 // E171 at load 14–25 (2026-10-28): a 3.8 s hold of the daemon's loop, 62% of it git's process starts.
+/** The tree with nothing in it, which every repository has. */
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+// A name git lists with NUL may begin with a space; trimmed, the first one named a file that is not there.
+describe('names git lists with NUL', () => {
+  it('keeps a name that begins with a space whole at the front, in both runners, and trims every other answer', async () => {
+    const repo = await tempRepo();
+    writeFileSync(join(repo, ' a.txt'), 'a\n');
+    writeFileSync(join(repo, 'b'), 'b\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-q', '-m', 'base']);
+    writeFileSync(join(repo, ' a.txt'), 'changed\n');
+    writeFileSync(join(repo, 'b'), 'changed\n');
+    const [listed, status, tree, head] = await Promise.all([
+      daemonGit(repo, ['diff-tree', '-r', '-z', '--name-only', 'HEAD~1', 'HEAD']),
+      gitIn(repo, ['status', '--porcelain', '-z']),
+      daemonGit(repo, ['mktree', '-z'], { input: '' }),
+      gitIn(repo, ['rev-parse', 'HEAD']),
+    ]);
+    expect([listed, status, tree, head].map((r) => (r.ok ? r.value : r.error.message))).toEqual([' a.txt\0b\0', ' M  a.txt\0 M b\0', EMPTY_TREE, git(repo, ['rev-parse', 'HEAD'])]);
+  });
+});
+
 describe("git off the daemon's loop", () => {
   it('starts no process on the loop: both git runners answer from the process thread, stdin and git’s own words kept', async () => {
     const repo = await tempRepo();

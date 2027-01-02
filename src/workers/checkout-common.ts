@@ -7,6 +7,7 @@
 // The folder and `commondir` are read-only to the worker (`gitWritableOf`): git reads refs through
 // `commondir` even where `GIT_COMMON_DIR` is set, so the daemon's pin (`daemon-git.ts`) holds only while that file and
 // the links it leads to are Briefy's.
+import { asAnswered } from '../core/git-output.js';
 import { constants, type Stats } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -91,7 +92,7 @@ const gitOff = (args: readonly string[], at: Parameters<typeof execOff>[2]): Ret
 
 /** `git config` on one file alone, run from your common dir: no checkout's own config is read along with it. */
 const configIn = async (common: string, file: string, args: readonly string[]): Promise<string> =>
-  (await gitOff(['config', '--file', file, ...args], { cwd: common })).stdout.trim();
+  asAnswered(args, (await gitOff(['config', '--file', file, ...args], { cwd: common })).stdout);
 
 const isTrue = async (common: string, file: string, key: string): Promise<boolean> =>
   (await configIn(common, file, ['--type=bool', '--default=false', '--get', key])) === 'true';

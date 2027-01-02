@@ -11,6 +11,15 @@ const ERROR_TAIL_LINES = 2;
 const OVER_BUFFER = 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
 const TOO_BIG = `that is more than ${String(BUFFER_MB)} MB of output — too much to read here`;
 
+/** Whether git was asked for NUL-ended records (`-z`, `--null`) before any `--`. */
+const nulEnded = (args: readonly string[]): boolean => {
+  const end = args.indexOf('--');
+  return (end === -1 ? args : args.slice(0, end)).some((a) => a === '-z' || a === '--null');
+};
+/** stdout as a trimming runner answers it. NUL-ended records keep their front, where a space begins a name or a status;
+ *  their end is trimmed as any other, which leaves the last NUL, so each reader splits them as before. */
+export const asAnswered = (args: readonly string[], stdout: string): string => (nulEnded(args) ? stdout.trimEnd() : stdout.trim());
+
 const carried = (e: Error, stream: 'stdout' | 'stderr'): string => {
   const said: unknown = isObject(e) ? e[stream] : undefined;
   return typeof said === 'string' ? said.trim() : '';
