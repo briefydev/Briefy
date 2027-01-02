@@ -67,9 +67,11 @@ const backAgainOn = async (m: Mounted, key: string): Promise<void> => {
 };
 
 describe('a decision in a short dock', () => {
-  it('keeps the question, each warning and every option at 60x20', async () => {
-    await onMerge(60, 20, (m) => {
-      expect(allDrawn(m, ['Merge #1?', 'it conflicts with main', 'checks ✕ test, lint', 'changes behaviour nobody asked for', ...OPTIONS])).toEqual([]);
+  it('keeps the question, each warning and every option at 60x19', async () => {
+    await onMerge(60, 19, (m) => {
+      expect(allDrawn(m, ['Merge #1?', 'it conflicts with main', 'changes behaviour nobody asked for', ...OPTIONS])).toEqual([]);
+      // The daemon said what `/merge` would meet, so the client's own red, of commits that may no longer stand, is not.
+      expect(drawn(m, 'checks ✕')).toBe(false);
       // What a fact folds says how much is behind it and the key that opens it.
       expect(folds(m)).toBe(2);
     });
@@ -83,7 +85,7 @@ describe('a decision in a short dock', () => {
   });
 
   it('opens with ctrl+o, says the question again over the options, and folds again', async () => {
-    await onMerge(60, 20, async (m) => {
+    await onMerge(60, 19, async (m) => {
       await press(m, CTRL_O);
       const frame = m.frame();
       const ask = frame.findLastIndex((r) => r.includes('Merge #1?'));
@@ -97,7 +99,7 @@ describe('a decision in a short dock', () => {
   it('folds again after a resize there and back', async () => {
     await onMerge(80, 24, async (m) => {
       const wide = m.frame();
-      m.term.resize({ cols: 60, rows: 20 });
+      m.term.resize({ cols: 60, rows: 19 });
       await press(m, '');
       expect(folds(m)).toBe(2);
       m.term.resize({ cols: 80, rows: 24 });
@@ -126,9 +128,9 @@ describe('an option key', () => {
   });
 
   it('acts at once while every option is on screen, scrolled back or not', async () => {
-    // At 100x32 the conversation is one row taller than the dock, so a page back is one row: the legend goes, the
+    // At 100x31 the conversation is one row taller than the dock, so a page back is one row: the legend goes, the
     // options stay.
-    await onMerge(100, 32, async (m) => {
+    await onMerge(100, 31, async (m) => {
       await press(m, PAGE_UP);
       expect(drawn(m, 'press a number to choose')).toBe(false);
       expect(drawn(m, NOT_NOW)).toBe(true);

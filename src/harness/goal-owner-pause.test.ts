@@ -313,6 +313,15 @@ describe('/resume gN (S197)', () => {
     expect(s.goals.unpause(gid)).toEqual({ ok: false, error: '“ship the login” is not paused by you — /resume a task of it to carry that task on' });
     expect(s.goals.unpause('g999')).toEqual({ ok: false, error: 'no goal g999' });
   });
+
+  // A dropped goal is refused in words that name the drop, never sent to a task's /resume, which refuses it too.
+  it('refuses a dropped goal by its drop, and moves nothing', () => {
+    const { h, s, gid, calls } = goalOf();
+    expect(s.goals.kill(gid).ok).toBe(true);
+    const before = [goalRow(h, gid), calls.length];
+    expect(s.goals.unpause(gid)).toEqual({ ok: false, error: '“ship the login” was dropped, and nothing resumes it or any task of it — send what is left of it again as a new line' });
+    expect([goalRow(h, gid), calls.length]).toEqual(before);
+  });
 });
 
 // No goal is paused for its tokens: a goal is one request, and its request's allowance holds every leg of it before the

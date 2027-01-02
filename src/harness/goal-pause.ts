@@ -11,7 +11,7 @@ import { waitFor } from '../core/wait.js';
 import { isStartingRow, WITH_GOAL } from '../core/words.js';
 import { WORK_OVER, taskRows, type GoalRow, type Store, type TaskRow } from '../memory/store.js';
 import type { OwnerResume, TaskControls } from '../tools/types.js'; import { heldByUser, heldSaid, type HeldBy } from '../memory/held.js';
-import { says } from './goal-waits.js';
+import { goalShut, says } from './goal-waits.js';
 import { TERMINAL } from './landing.js';
 import { pausedOutcome } from './legs.js';
 import { workNamed } from './review-name.js';
@@ -121,6 +121,7 @@ export const createOwnerPause = (o: OwnerPauseOptions): OwnerPause => {
     unpause: (goalId, owner) => {
       const goal = o.rowOf(goalId);
       if (goal === null) return err(`no goal ${goalId}`);
+      if (goalShut({ id: goalId, state: goal.state }) !== null) return err(`${workNamed(goalId, goal.line)} was dropped, and nothing resumes it or any task of it — send what is left of it again as a new line`);
       if (!paused(goalId)) return err(`${workNamed(goalId, goal.line)} is not paused by you — /resume a task of it to carry that task on`);
       if (goal.heldBy === 'user' && owner === undefined) return err(heldSaid({ what: 'paused' }, goalId));
       if (!rowSaved(o.bus, goalId, o.store.updateGoal(goalId, { state: 'running', fromStates: ['planning', 'awaiting', 'running', 'done', 'failed'], summary: owner === undefined ? 'resumed by Briefy' : 'resumed by you', heldBy: '' }))) return err('could not save work state');

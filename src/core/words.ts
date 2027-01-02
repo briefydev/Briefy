@@ -399,11 +399,26 @@ export const notesSaid = (e: { readonly findings: readonly Marked[]; readonly fo
 export const unaskedTaken = (findings: readonly Marked[], taskId: string): string => { const said = unaskedSaid(findings, taskId); return said === '' ? '' : `${said} · ^Z takes the merge back while it is the newest thing done`; };
 
 /** A finished row from before a start, said on the row (`harness/disposition.ts resumeFinished`): never taken by itself. */
-export const finishedBefore = (id: string): string => `finished earlier, and full-auto does not take it on its own — /merge ${id} lands it, /diff ${id} reads it`;
+export const finishedBefore = (id: string, ahead = ''): string => `finished earlier, and full-auto does not take it on its own — ${ahead === '' ? `/merge ${id} lands it,` : `${ahead} ·`} /diff ${id} reads it`;
+/** What `/merge` would meet where its last try was red on the same two commits (`harness/land-fix.ts conflictsAhead`). */
+export const redAgain = (id: string, checks: readonly string[]): string => `the last try was red on these same two commits: ${checks.join(', ')} — /merge ${id} tries it again`;
 /** How many rows the one line of news for all of them names. */
 const FINISHED_NAMED = 10;
 /** …and the one line of news for all of them. */
-export const finishedBeforeNews = (ids: readonly string[]): string => {
+export const finishedBeforeNews = (ids: readonly string[], met = 0): string => {
   const one = ids.length === 1, cut = ids.length > FINISHED_NAMED ? ` ${shownOf({ shown: FINISHED_NAMED, total: ids.length, unit: 'tasks', more: 'the board lists them all' })}` : '';
-  return `${String(ids.length)} finished ${one ? 'task' : 'tasks'} from earlier ${one ? 'is' : 'are'} not taken on ${one ? 'its' : 'their'} own · #${ids.slice(0, FINISHED_NAMED).join(', #')}${cut} — /merge N lands one`;
+  return `${String(ids.length)} finished ${one ? 'task' : 'tasks'} from earlier ${one ? 'is' : 'are'} not taken on ${one ? 'its' : 'their'} own · #${ids.slice(0, FINISHED_NAMED).join(', #')}${cut} — ${met === ids.length ? 'each row says what /merge meets' : '/merge N lands one'}`;
+};
+
+/** The fix that settles a landing's conflict now (`harness/land-fix.ts nextFix`). */
+export type NextFix = { readonly kind: 'going'; readonly id: string } | { readonly kind: 'file' | 'yours' };
+/** How many of a conflict's paths its line names before it counts the rest. */
+const CONFLICT_SHOWN = 8;
+export const conflictPaths = (files: readonly string[]): string => `${files.slice(0, CONFLICT_SHOWN).join(', ')}${files.length > CONFLICT_SHOWN ? ` and ${String(files.length - CONFLICT_SHOWN)} more` : ''}`;
+/** Who settles the conflict, in the words the refusal ends on. */
+export const settledBy = (row: { readonly id: string; readonly kind: 'task' | 'goal'; readonly branch: string }, onto: string, next: NextFix): string => {
+  if (next.kind !== 'going') return `it is yours: \`git merge ${row.branch}\` in your checkout and keep both sides — /diff ${row.id} reads it`;
+  // The command closes the line, so the chat's chip is the fix's merge, never the refused one (the sixth walk, 2026-11-29).
+  const lands = row.kind === 'goal' ? `; goal ${row.id} checks itself again, then /merge ${row.id}` : ` — /merge ${next.id} lands both once it is checked and reviewed`;
+  return `task #${next.id} brings ${onto} into it and keeps both sides${lands}`;
 };

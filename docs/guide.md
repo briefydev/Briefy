@@ -484,7 +484,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   model, a model that answered and then failed with nothing done hands it to the one that takes over, and a restart
   of Briefy hands it to the task's next leg, once. One said as a run ends, before any leg took
   it, goes with the task's next run: yours among your words above the task, Briefy's own to its first leg. `/pause g1` holds **Improve uploads** (g1) even while its card is up;
-  `/resume g1` carries it on. A task or goal you pause, yourself or through the chat in a line you type, stays paused
+  `/resume g1` carries it on. A goal stopped with `/kill g1` is dropped: `/resume` brings back neither it nor any task
+  of it, and says so; send what is left of it again as a new line. A task or goal you pause, yourself or through the chat in a line you type, stays paused
   until your own `/resume`: Briefy never carries it on by itself, on full-auto or after a restart, a login or a quota
   coming back. When the chat asks to carry on a task you paused or stopped, it asks you on a card first: whose stop it
   was and when, why, which agent and model it starts on, that it spends your plan, and any words the chat wrote for it,

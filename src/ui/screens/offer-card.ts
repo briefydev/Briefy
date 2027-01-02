@@ -159,7 +159,9 @@ const factsOf = (question: Chip, o: { readonly peeks: (taskId: string) => Peek |
   const verdict = verdictOf(o.lines, id);
   const plain = (cells: readonly Cell[]): Fact => ({ role: 'plain', said: cells });
   const change = peek === null ? [] : [plain(peek.totals === undefined ? [c('t2', plural(peek.files, 'file'))] : changeCells(peek.totals, o.room)), ...(peek.locks === undefined ? [] : [plain([c('t3', peek.locks)])])];
-  const red = o.redOnMerge?.[id];
+  // Once the daemon has said what `/merge` would meet, a red it knows at these same two commits is in its words: the
+  // client's own, kept until the row is checked again, may be of commits that no longer stand.
+  const red = peek?.conflicts === undefined ? o.redOnMerge?.[id] : undefined;
   const conflicts = conflictFacts(peek);
   return [...change, ...conflicts, ...(red === undefined ? [] : [{ role: 'warns' as const, said: [c('fail', `checks ${GLYPH.failed} ${redSaid(red)}`)] }]), ...reviewFacts(verdict)];
 };

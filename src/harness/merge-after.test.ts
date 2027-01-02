@@ -15,6 +15,9 @@ import { createBus } from '../core/events.js';
 import { checksLine, gatedRecord, pinnedWhole, ranIn, runnerIn, verdictSaid } from './merge-after.js';
 import { landWhere } from './merge-into.js';
 import { markMerged } from './landed.js';
+import { conflictsAhead } from './land-fix.js';
+import { mergePreview } from '../workers/merge-preview.js';
+import { redAgain } from '../core/words.js';
 import { git, inCheckout, mergeTask } from './results.js';
 import { restoreReversal } from './goal-tasks.js';
 import { toolHome } from '../core/paths.js';
@@ -240,7 +243,7 @@ describe('the gate on the merged tree', () => {
       writeFileSync(join(repo, '.briefy.json'), DECLARED([{ name: 'guard', run: '! test -e WORK.md' }]));
       commitAll(repo, 'declare the guard');
     } });
-    const bus = createBus();
+    const bus = createBus().forRepo(ready.repo);
     let screen = initial('x');
     bus.subscribe((e) => { screen = reduce(screen, e); });
     bus.subscribe((e) => { ready.store.appendEvent(e); });
@@ -254,6 +257,8 @@ describe('the gate on the merged tree', () => {
     // Kept under the task, so a client that reads the task's history later learns it too.
     const kept = ready.store.events(ready.id, 10, ['merge.red']);
     expect(kept.ok ? kept.value : kept.error).toMatchObject([{ type: 'merge.red', taskId: ready.id, into: 'main', checks: ['guard'] }]);
+    // Kept with the two commits it was red at, so what `/merge` would meet says it while neither moves.
+    expect(await conflictsAhead(ready.store, ready.repo, ready.id, { preview: mergePreview(), reviews: () => Promise.resolve([]) })).toBe(redAgain(ready.id, ['guard']));
   });
 
   // The review of task #330: the trial read your checkout's branch with `symbolic-ref`, so a detached HEAD — which a

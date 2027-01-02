@@ -51,6 +51,10 @@ export const peeksKept = (peeks: Extra['peeks'], screen: Screen, repo: string): 
   return kept.length === entries.length ? peeks : Object.fromEntries(kept);
 };
 
+/** `peeks` with the daemon's answer taken off the cards of `ids`. */
+const unanswered = (peeks: Extra['peeks'], ids: readonly string[]): Extra['peeks'] =>
+  Object.fromEntries(Object.entries(peeks).map(([id, peek]) => [id, !ids.includes(id) ? peek : { file: peek.file, files: peek.files, lines: peek.lines, ...(peek.totals === undefined ? {} : { totals: peek.totals }), ...(peek.locks === undefined ? {} : { locks: peek.locks }) }]));
+
 export const peekEffect = (d: Deps): (() => void) => {
   const attachment = (): number => d.state().attached_seq;
   // An answer lands where it was asked for: on screen, in the cache of the project left, or nowhere after a reconnect.
@@ -89,12 +93,17 @@ export const peekEffect = (d: Deps): (() => void) => {
   };
   const fetch = oncePerAttachment({ seq: attachment, wanted: () => readyTasks(d.state().screen.lines).slice(-PEEKS_READ), read });
   let previous: { readonly screen: Screen; readonly peeks: Extra['peeks'] } | null = null;
-  let asked = { ready: '', focused: true };
-  /** The cards' conflicts asked again where the cards waiting on a merge changed or the terminal took focus back. */
+  let asked: { readonly ready: string; readonly focused: boolean; readonly red: Screen['redOnMerge'] } = { ready: '', focused: true, red: {} };
+  /** The cards' conflicts asked again where the cards waiting on a merge changed or the terminal took focus back, and a
+   *  card's alone where a red merge of it came: the answer it held was asked before that red, so it goes, and the card
+   *  says the client's own red until an answer asked after it is in. */
   const askAgain = (): void => {
     const { screen, extra, ui } = d.state();
-    const ready = readyTasks(screen.lines).slice(-PEEKS_READ), now = { ready: ready.join(' '), focused: ui?.focused ?? true };
-    if (now.ready !== asked.ready || (now.focused && !asked.focused)) for (const taskId of ready) if (extra.peeks[taskId] !== undefined) conflicts(taskId);
+    const ready = readyTasks(screen.lines).slice(-PEEKS_READ), now = { ready: ready.join(' '), focused: ui?.focused ?? true, red: screen.redOnMerge };
+    const all = now.ready !== asked.ready || (now.focused && !asked.focused);
+    const reddened = ready.filter((id) => now.red[id] !== undefined && now.red[id] !== asked.red[id]);
+    if (reddened.some((id) => extra.peeks[id]?.conflicts !== undefined)) d.setExtra((x) => ({ ...x, peeks: unanswered(x.peeks, reddened) }));
+    for (const taskId of ready) if (extra.peeks[taskId] !== undefined && (all || reddened.includes(taskId))) conflicts(taskId);
     asked = now;
   };
   return () => {

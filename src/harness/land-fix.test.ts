@@ -19,6 +19,17 @@ import { daemonGit } from '../workers/daemon-git.js';
 import { sweptOnto, whileMerging, workOf } from './landed.js';
 import { BY_CONTENT } from '../workers/branch-history.js';
 import { freshStore, keepingIn, recording } from './fixture.js';
+import { redAgain } from '../core/words.js';
+import type { CarriedReview } from './merge-wait.js';
+
+/** Your branch moves on with a commit of its own. */
+const yoursMoved = (r: Ready): void => {
+  writeFileSync(join(r.repo, 'b.txt'), 'more of yours\n');
+  git(r.repo, ['add', 'b.txt']);
+  git(r.repo, ['commit', '-q', '-m', 'your branch moved']);
+};
+/** A row no review holds. */
+const noReviews = (): Promise<readonly CarriedReview[]> => Promise.resolve([]);
 import { fakeDone } from './completion-fixture.js';
 import { approvedGoalDone, existingGoalDone } from './accepted-goal-fixture.js';
 
@@ -288,13 +299,11 @@ describe('a merge into your branch that conflicts', () => {
   it('is said on the card before the merge, and git is read again only once a tip moves', async () => {
     const r = await clashing();
     const preview = mergePreview(), merges = (): number => gitRan().filter((a) => a.includes('merge-tree')).length;
-    expect(await conflictsAhead(r.store, r.repo, r.id, preview)).toBe(`it conflicts with main in WORK.md, a.txt · /merge ${r.id} files a task that brings main into it and keeps both sides`);
-    await conflictsAhead(r.store, r.repo, r.id, preview);
+    expect(await conflictsAhead(r.store, r.repo, r.id, { preview, reviews: noReviews })).toBe(`it conflicts with main in WORK.md, a.txt · /merge ${r.id} files a task that brings main into it and keeps both sides`);
+    await conflictsAhead(r.store, r.repo, r.id, { preview, reviews: noReviews });
     expect(merges()).toBe(1);
-    writeFileSync(join(r.repo, 'b.txt'), 'more of yours\n');
-    git(r.repo, ['add', 'b.txt']);
-    git(r.repo, ['commit', '-q', '-m', 'your branch moved']);
-    await conflictsAhead(r.store, r.repo, r.id, preview);
+    yoursMoved(r);
+    await conflictsAhead(r.store, r.repo, r.id, { preview, reviews: noReviews });
     expect(merges()).toBe(2);
   });
 
@@ -303,7 +312,41 @@ describe('a merge into your branch that conflicts', () => {
     goal.store.updateTask(goal.id, { goalId: 'g1' });
     const queued = await clashing();
     git(queued.repo, ['config', 'briefy.queue', 'on']);
-    expect([await conflictsAhead(goal.store, goal.repo, goal.id, mergePreview()), await conflictsAhead(queued.store, queued.repo, queued.id, mergePreview())]).toEqual(['', '']);
+    expect([await conflictsAhead(goal.store, goal.repo, goal.id, { preview: mergePreview(), reviews: noReviews }), await conflictsAhead(queued.store, queued.repo, queued.id, { preview: mergePreview(), reviews: noReviews })]).toEqual(['', '']);
+  });
+
+  // Where the last try was red on these same two commits, that is the gate's own answer, said with its checks, and no
+  // conflict is tried under it. Once a tip moves, it says nothing of commits it never ran on.
+  it('says the last red try while both tips stand, and nothing of it once one moves', async () => {
+    const r = await clashing(), reads = { preview: mergePreview(), reviews: noReviews };
+    const tips = { tip: git(r.repo, ['rev-parse', 'main']).trim(), from: git(r.repo, ['rev-parse', branchOf(r)]).trim() };
+    keepingIn(r.store).forRepo(r.repo).emit({ type: 'merge.red', taskId: r.id, into: 'main', checks: ['test', 'lint'], ...tips });
+    expect(await conflictsAhead(r.store, r.repo, r.id, reads)).toBe(redAgain(r.id, ['test', 'lint']));
+    expect(gitRan().filter((a) => a.includes('merge-tree'))).toHaveLength(0);
+    yoursMoved(r);
+    expect(await conflictsAhead(r.store, r.repo, r.id, reads)).toContain('it conflicts with main in WORK.md, a.txt');
+  });
+
+  // A red kept without tips is of no commits that stand. The row's own watch excerpt is not the merge's gate: it may be
+  // from a run before the last, or from tests still being written, so it says nothing of what `/merge` meets.
+  it('reads a red kept without its tips as of no commits that stand, and never the row’s own watch excerpt', async () => {
+    const [old, own] = [await clashing(), await clashing()];
+    keepingIn(old.store).forRepo(old.repo).emit({ type: 'merge.red', taskId: old.id, into: 'main', checks: ['test'] });
+    own.store.updateTask(own.id, { checks: 'test ✗', excerpt: 'FAIL adds' });
+    const said = await Promise.all([old, own].map((r) => conflictsAhead(r.store, r.repo, r.id, { preview: mergePreview() })));
+    expect(said.map((line) => line.startsWith('it conflicts with main'))).toEqual([true, true]);
+  });
+
+  // In `/merge`'s order: a hold, then the reviews it asks about, then the merged tree. The card draws its review itself,
+  // so it asks none and says the conflict.
+  it('names the review /merge would ask about before the conflict, a hold before both, and none on the card', async () => {
+    const r = await clashing();
+    const standing = [{ id: r.id, label: `task #${r.id}`, reads: `/review ${r.id} again buys another`, findings: [], unread: true }];
+    const said = (): Promise<string> => conflictsAhead(r.store, r.repo, r.id, { preview: mergePreview(), reviews: () => Promise.resolve(standing) });
+    expect(await said()).toContain(`/review ${r.id} again buys another, and \`/merge\` typed yourself offers to land it anyway`);
+    expect(await conflictsAhead(r.store, r.repo, r.id, { preview: mergePreview() })).toContain('it conflicts with main in WORK.md, a.txt');
+    r.store.updateTask(r.id, { state: 'running' });
+    expect(await said()).toBe(`task #${r.id} is running; only finished work merges (its report was verified)`);
   });
 
   it('gets its fix — cut from the work’s tip, bringing yours in — and a fix spent on the same tip of yours leaves it yours', async () => {
