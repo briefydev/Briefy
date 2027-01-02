@@ -44,6 +44,25 @@ export const advanceBranch = async (w: Moving): Promise<Result<string, Error>> =
   return aim.ok ? ok(aim.value.to) : aim;
 };
 type Moving = Pick<Worktree, 'path' | 'branch' | 'repo'>;
+/** Why the branch did not take the checkout's HEAD, with where that commit is; '' where it did, or where the checkout has no
+ *  HEAD to read (gone from disk): the branch is then all there is of the work. */
+const unfollowed = async (w: Moving, moved: Result<unknown, Error>): Promise<string> => {
+  if (moved.ok) return '';
+  const head = await daemonGit(w.path, ['rev-parse', '--short', 'HEAD']);
+  return head.ok ? `${w.branch} did not take the checkout's last commit (${head.value}, in ${w.path}): ${moved.error.message.trim()}` : '';
+};
+/** `then` once the branch took the checkout's HEAD, else why not. What is read or landed next reads the branch, so a branch
+ *  that did not follow is said, never read as the work. */
+export const followedOr = async <T>(w: Moving, then: T): Promise<Result<T, string>> => {
+  const why = await unfollowed(w, await advanceBranch(w));
+  return why === '' ? ok(then) : err(why);
+};
+/** The branch's commit once it took the checkout's HEAD; null where it did not, or is not there. */
+export const followedTip = async (w: Moving): Promise<string | null> => {
+  if ((await unfollowed(w, await advanceBranch(w))) !== '') return null;
+  const tip = await daemonGit(w.repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${w.branch}`]);
+  return tip.ok ? tip.value.trim() : null;
+};
 
 /** The names a checkout's branch was renamed from in this process, each to the name it took (null where the rename
  *  failed). Set before the rename writes, so a mover that finds the old name gone always finds it here. */
@@ -91,11 +110,13 @@ export const awayOf = async (w: Pick<Worktree, 'path' | 'branch'>): Promise<stri
 };
 
 /** The branch's last move before HEAD leaves where it is, and a name for each commit there that no branch or tag has: where
- *  HEAD is, and where it was before each checkout. Answers where the branch goes, or null where it could not be moved. */
-export const lastMove = async (w: Moving, said: Said = toLog): Promise<Aim | null> => {
+ *  HEAD is, and where it was before each checkout. Answers where the branch goes, null where the checkout has no HEAD to
+ *  read, or why the branch did not take the HEAD it has. */
+export const lastMove = async (w: Moving, said: Said = toLog): Promise<Result<Aim | null, string>> => {
   const aim = await advanced(w, 'make');
   if (w.branch !== '') await strayKept(w, said);
-  return aim.ok ? aim.value : null;
+  const why = await unfollowed(w, aim);
+  return why !== '' ? err(why) : ok(aim.ok ? aim.value : null);
 };
 const HELD: readonly string[] = ['--branches', '--remotes', '--tags', '--glob=refs/briefy/left'];
 const strayKept = async (w: Pick<Worktree, 'path' | 'branch'>, said: Said): Promise<void> => {
@@ -115,7 +136,7 @@ const strayKept = async (w: Pick<Worktree, 'path' | 'branch'>, said: Said): Prom
 /** **A kept checkout as a worker takes it over**: ready for the sandbox, and on the task's last commit again where it was left
  *  on other work with nothing uncommitted. The branch it was on is not touched. One with uncommitted changes stays. */
 export const takenOver = async (w: Worktree, said: Said): Promise<void> => {
-  const aim = await lastMove(w, said);
+  const last = await lastMove(w, said), aim = last.ok ? last.value : null;
   await asWorkers(w.path);
   if (aim?.away === undefined || aim.away === null) return;
   const left = await uncommittedWork(w.path);

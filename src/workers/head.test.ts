@@ -1,14 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
-import { gitSync as git, refStoreOf, workedCheckout as worked } from './fixture.js';
+import { gitSync as git, NO_RULES, refStoreOf, workedCheckout as worked } from './fixture.js';
 import { refRootOf } from '../core/branch.js';
 import * as daemon from './daemon-git.js';
-import { advanceBranch, awayOf, followHead, renamedBranch, takenOver } from './head.js';
+import { advanceBranch, awayOf, followHead, lastMove, renamedBranch, takenOver } from './head.js';
+import { slotFrom } from './slots.js';
 import { pins } from './git-pins.js';
 import { gitDirsOf, removeWorktree, type Worktree } from './worktree.js';
 import { gitWritableOf, storeTo } from './checkout-common.js';
+import { lockedBranch } from './head-fixture.js';
 
 /** What `followHead` polls, each by its path, told here that its file has moved: no test waits for a poll. */
 const polled = vi.hoisted(() => new Map<string, () => void>());
@@ -318,5 +320,34 @@ describe('the store a checkout’s git writes to', () => {
     expect(isAncestor(w.path, first, third)).toBe(true);
     expect(() => git(repo, ['cat-file', '-t', third])).toThrow();
     expect(await advancedTo(repo, w)).toBe(third);
+  });
+});
+
+describe('a branch that does not take the checkout’s last commit', () => {
+  const unfollowed = /^feat\/add-dark-mode did not take the checkout's last commit \([0-9a-f]+, in /u;
+
+  it('keeps the checkout it would remove, unless its removal was asked for, and names the commit either way', async () => {
+    const { repo, w } = await freed();
+    // The lock is in the checkout's own git folder, so the removal asked for takes it with the checkout.
+    const work = commitIn(w, 'a.txt', 'work\n'), name = `refs/briefy/left/${w.branch}/${work.slice(0, 12)}`;
+    lockedBranch(w.path, w.branch);
+    const kept = await removeWorktree(w, { uncommitted: 'keep' });
+    expect([kept.ok ? '' : kept.error.message, existsSync(w.path), git(repo, ['rev-parse', name])]).toEqual([expect.stringMatching(unfollowed), true, work]);
+    expect((await removeWorktree(w, { uncommitted: 'discard' })).ok).toBe(true);
+    expect([existsSync(w.path), git(repo, ['rev-parse', name])]).toEqual([false, work]);
+  });
+
+  it('makes no warm slot of the checkout, which a slot would reset off its commit', async () => {
+    const { w } = await freed();
+    commitIn(w, 'a.txt', 'work\n');
+    const lock = lockedBranch(w.path, w.branch), slot = await slotFrom(w, join(dirname(w.path), 'slot'), NO_RULES);
+    expect([slot.ok ? '' : slot.error.message, existsSync(w.path)]).toEqual([expect.stringMatching(unfollowed), true]);
+    rmSync(lock);
+  });
+
+  it('answers no reason where the checkout is gone from disk: the branch is then all there is', async () => {
+    const { w } = await freed();
+    rmSync(w.path, { recursive: true, force: true });
+    expect(await lastMove(w)).toEqual({ ok: true, value: null });
   });
 });

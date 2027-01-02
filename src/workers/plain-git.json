@@ -49,7 +49,7 @@
   "src/harness/results.ts": 30,
   "src/harness/review-size.ts": 2,
   "src/harness/review-state.ts": 2,
-  "src/harness/room-branch.ts": 2,
+  "src/harness/room-branch.ts": 1,
   "src/harness/room-done.ts": 1,
   "src/harness/room-handover.ts": 2,
   "src/harness/room-ledger.ts": 6,

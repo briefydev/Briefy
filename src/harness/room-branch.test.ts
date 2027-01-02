@@ -14,6 +14,7 @@ import { BACK } from './room-done.js';
 import { handingOver, oneRoom, opened, outOfQuota, roomsOn, toldIn, typed, WAIT_MS, wentOn, type Held } from './rooms-fixture.js';
 import { needs, onHost } from '../workers/jail-fixture.js';
 import { pushWay } from '../tools/push-ask.js';
+import { lockedBranch } from '../workers/head-fixture.js';
 
 /** Whether the repo has this branch. */
 const has = (h: Held, branch: string): boolean => attempt(() => gitSync(h.repo, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`])).ok;
@@ -132,6 +133,27 @@ describe('a room’s branch (task row 92)', () => {
     expect([done.ok, done.ok ? '' : done.error.startsWith('nothing checked: the agent is on elsewhere:')]).toEqual([false, true]);
     expect([diff.ok && diff.value.includes('work.txt'), diff.ok && diff.value.includes('other.txt')]).toEqual([true, false]);
     expect([branch, 'elsewhere'].map((name) => gitSync(h.repo, ['rev-parse', name]))).toEqual([work, other]);
+    await h.close();
+  });
+
+  onHost('checks nothing, and keeps its checkout and branch at close, where the branch cannot take the room’s commit', async () => {
+    const h = await roomsOn(BACK), id = await opened(h), at = h.row(id).worktree ?? '', branch = h.row(id).branch ?? '';
+    const lock = lockedBranch(at, branch), sha = committed(h, id, 'work.txt');
+    const done = await h.rooms.done(id);
+    expect(done.ok ? '' : done.error).toContain(`nothing checked: ${branch} did not take the checkout's last commit (`);
+    const closed = await h.rooms.close(id, 'done with it');
+    expect(closed.ok ? closed.value : closed.error).toBe(`agent #${id} is closed — its checkout and branch stay`);
+    rmSync(lock);
+    expect([existsSync(at), has(h, branch), gitSync(at, ['rev-parse', 'HEAD'])]).toEqual([true, true, sha]);
+    await h.close();
+  });
+
+  onHost('gives an empty room’s branch back at its close though its checkout is gone from disk: the branch is all there is', async () => {
+    const h = await roomsOn(BACK), id = await opened(h), at = h.row(id).worktree ?? '', branch = h.row(id).branch ?? '';
+    rmSync(at, { recursive: true, force: true });
+    const closed = await h.rooms.close(id, 'done with it');
+    expect(closed.ok ? closed.value : closed.error).toBe(`agent #${id} is closed — it changed nothing, so its checkout and branch are gone`);
+    expect([has(h, branch), h.row(id).branch, h.row(id).worktree]).toEqual([false, '', '']);
     await h.close();
   });
 

@@ -6,14 +6,14 @@
 import { plural } from '../core/words.js';
 import type { RowChange } from '../core/board-row.js';
 import type { EventBus } from '../core/events.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, mapErr, ok, type Result } from '../core/result.js';
 import { startsAt, type Hunk, type Taken, type WantedHunk } from '../core/hunks.js';
 import { oneAtATime } from '../core/serialize.js';
 import type { Store } from '../memory/store.js';
 import { changedIn, leftSaid, numstatOf, pathsIn, pathsOf, quietIn, quietSaid, within, type Changed } from '../core/changes.js';
 import { totalsOf } from '../ui/screens/diff.js';
 import { hunksOff, takeOff } from '../workers/diff-hub.js';
-import { advanceBranch, awayOf } from '../workers/head.js';
+import { awayOf, followedOr } from '../workers/head.js';
 import { uncommittedWork } from '../workers/worktree.js';
 import { baseOf, DIFF_MAX_CHARS, git, inCheckout, label, rangeOf, STAT_LINES, uncommittedIn, withBranch, withWork, type Branched } from './results.js';
 import { liveTree } from './work-now.js';
@@ -231,12 +231,9 @@ export const rejectHunk = (deps: { readonly store: Store; readonly bus: EventBus
     if (!left.ok || left.value !== '') return ok(`took back ${where} in the checkout — left uncommitted, as the work around it is`);
     const committed = await inCheckout(worktree, ['commit', '-am', `Take back one hunk in ${hunk.file}\n\nRejected by you while reviewing ${label(row)}.`]);
     // Made on the worktree's detached HEAD: the branch is what the next reader looks at, so it follows at once.
-    await advanceBranch({ path: worktree, branch: row.branch, repo });
-    // Git itself may still refuse the commit — a signing key it cannot reach. The reversal is applied either way, so
-    // say where it is.
-    return committed.ok
-      ? ok(`took back ${where} — it is a commit of yours on that branch`)
-      : err(`took ${where} back, but this repo refused the commit (${committed.error.split('\n')[0] ?? ''}) — it is uncommitted in ${worktree}, commit it yourself`);
+    // Git may refuse the commit (a signing key it cannot reach), or the branch its move: either way, say where it is.
+    if (committed.ok) return mapErr(await followedOr({ path: worktree, branch: row.branch, repo }, `took back ${where} — it is a commit of yours on that branch`), (why) => `took ${where} back in a commit, but ${why}`);
+    return err(`took ${where} back, but this repo refused the commit (${committed.error.split('\n')[0] ?? ''}) — it is uncommitted in ${worktree}, commit it yourself`);
   }));
 
 /** `task.hunks`: the pane's first answer (the list and the files that fit), one file's hunks when it is opened,

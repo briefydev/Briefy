@@ -11,7 +11,7 @@ import type { Origin } from '../memory/work-origin.js'; import type { Asked } fr
 import type { RoomOpen } from './rooms-api.js';
 import { reachingAs } from '../workers/check-door.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { advanceBranch, awayOf } from '../workers/head.js';
+import { awayOf, followedOr } from '../workers/head.js';
 import { keepRulesOut } from '../workers/rules-files.js';
 import { ownPaths, uncommittedWork } from '../workers/worktree.js';
 import type { Leased } from '../workers/pool.js';
@@ -149,7 +149,8 @@ const checkRoom = async (o: Pick<DoneDeps, 'store' | 'say'>, l: Leased, row: Tas
   const left = await commitLeft(l, row, o.store);
   if (!left.ok) return err(`what the CLI left could not be committed: ${left.error}`);
   if (left.value !== '') o.say(row.id, `committed what the CLI left ${left.value}`);
-  await advanceBranch(l.worktree);
+  const followed = await followedOr(l.worktree, '');
+  if (!followed.ok) return err(`nothing checked: ${followed.error}`);
   const at = await taskDiffBase(l, row);
   if (!at.ok) return at;
   const base = at.value, changed = await changedIn(git, l.worktree.path, `${base}..HEAD`);
