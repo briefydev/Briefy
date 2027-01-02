@@ -34,7 +34,7 @@ import * as verification from './verify.js';
 import * as throwaway from './throwaway.js';
 import * as mergeAfter from './merge-after.js';
 import * as diffBase from './diff-base.js';
-import { evidenceBriefOf } from './merge-queue.js';
+import { caughtUp, evidenceBriefOf } from './merge-queue.js';
 import { fakeDone } from './completion-fixture.js';
 import { createLandFix } from './land-fix.js';
 import { cleanReviewRecord, recordCleanVerdict } from './review-fixture.js';
@@ -395,6 +395,17 @@ const onOrigin = (repo: string, ref: string): string => sh(repo, ['ls-remote', '
 const said = (r: Awaited<ReturnType<typeof mergeTask>>): string => (r.ok ? r.value : r.error);
 
 describe('the merge queue (root-fix step 1)', () => {
+  it('moves your checkout only once origin’s main is read, and says where it could not be', async () => {
+    const asked: string[] = [];
+    const on = (fetch: 'fails' | 'works', here = 'main') => (_repo: string, args: readonly string[]) => { asked.push(args[0] ?? ''); return Promise.resolve(args[0] === 'fetch' && fetch === 'fails' ? err('fatal: unable to access origin') : ok(`${here}\n`)); };
+    expect(await caughtUp(on('fails'), '/r', { onto: 'main', queued: true })).toBe("your main did not move up to origin's (unable to access origin) — `git pull --ff-only` in your checkout");
+    // On another branch, a pull or a merge would take main into that branch: the way out is the step itself.
+    expect(await caughtUp(on('fails', 'feat/mine'), '/r', { onto: 'main', queued: true })).toBe("your main did not move up to origin's (unable to access origin) — `git fetch origin main:main` in your checkout");
+    expect(asked.filter((verb) => verb === 'merge')).toEqual([]);
+    expect(await caughtUp(on('works'), '/r', { onto: 'main', queued: true })).toBe('');
+    expect(asked.at(-1)).toBe('merge');
+  });
+
   it.each(['on it', 'on another branch'])('takes no unasked merge of a phone cut off while the commits are read, the checkout %s', async (where) => {
     const r = await queued();
     if (where === 'on another branch') {

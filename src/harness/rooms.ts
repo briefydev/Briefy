@@ -359,7 +359,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
       const said = `killed by you: ${why}`;
       if (!rowSaved(o.bus, taskId, moveTask(o, taskId, { state: 'failed', fromStates: ['queued', 'running', 'done'], summary: said, lastAction: '' }, { type: 'task.failed', message: said }))) return err('could not save closed room state');
       const row = rowOf(taskId);
-      return ok(`agent #${taskId} is closed — ${row !== undefined && (await dropEmpty(o, row)) ? 'it changed nothing, so its checkout and branch are gone' : 'its checkout and branch stay'}`);
+      return ok(`agent #${taskId} is closed — ${(row === undefined ? null : await dropEmpty(o, row)) ?? 'its checkout and branch stay'}`);
     },
     // A switch (task row 113): the CLI it goes to checked while the one before still runs — one that cannot open here
     // leaves the room as it was — and a ready card about work that moves on taken down.

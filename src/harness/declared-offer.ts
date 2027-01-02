@@ -9,7 +9,7 @@ import type { EventBus } from '../core/events.js';
 import { err, mapOk, ok, tryCatch, type Git, type Result } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { NO_CLIENT, type Asker } from './ask.js';
-import { KEPT_NO, OFFERS as REFS, offerWords } from '../core/declared-keep.js';
+import { KEPT_NO, noCleared, OFFERS as REFS, offerWords } from '../core/declared-keep.js';
 import { commitDeclaration, DECLARATION } from './checks.js';
 import { movedBetween } from './declared-ratchet.js';
 
@@ -31,8 +31,8 @@ const take = (o: Offer, ref: string): Promise<Result<string, string>> =>
     const committed = await commitDeclaration(o.repo, `Take the ${DECLARATION} a worker proposed`);
     if (!committed.ok) return committed;
     await o.git(o.repo, ['update-ref', '-d', ref]);
-    await o.git(o.repo, ['update-ref', '-d', KEPT_NO]);
-    return ok(`${DECLARATION} · took the worker's version`);
+    const no = await noCleared((args) => o.git(o.repo, args));
+    return ok(`${DECLARATION} · took the worker's version${no === '' ? '' : `, but ${no}`}`);
   });
 
 /** Left: on a first offer, as it reads when answered, the project's no is kept, at the commit that was offered. */

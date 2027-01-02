@@ -2,7 +2,7 @@
 // `harness/declared-ratchet.test.ts` on real repos.
 import { describe, expect, it } from 'vitest';
 import { err, ok } from './result.js';
-import { KEPT_NO, OFFERS, askedChecks, keepFor, gatesSome, keepOf, keptLine, keptNoOf, offerWords, type KeepBy, type Moved } from './declared-keep.js';
+import { KEPT_NO, OFFERS, askedChecks, keepFor, gatesSome, keepOf, keptLine, keptNoOf, noCleared, offerWords, type KeepBy, type Moved } from './declared-keep.js';
 
 const FIRST: Moved = { tighter: ["adds the check 'unit'"], looser: [], first: true };
 const MORE: Moved = { tighter: ["adds the check 'e2e'"], looser: [] };
@@ -98,5 +98,14 @@ describe('keptNoOf', () => {
   it('reads a no where the ref is listed, none where it is not, and unread where git failed', async () => {
     const said = (r: Awaited<ReturnType<Parameters<typeof keptNoOf>[0]>>) => keptNoOf(() => Promise.resolve(r));
     expect([await said(ok(`${KEPT_NO}\n`)), await said(ok('')), await said(ok(`${KEPT_NO}/later\n`)), await said(err('fatal: not a git repository'))]).toEqual(['no', 'none', 'none', 'unread']);
+  });
+});
+
+describe('noCleared', () => {
+  it('says nothing where the no went, and that it still stands, why and the way to take it away where git kept it', async () => {
+    const asked: (readonly string[])[] = [];
+    const on = (r: Awaited<ReturnType<Parameters<typeof noCleared>[0]>>) => noCleared((args) => { asked.push(args); return Promise.resolve(r); });
+    expect([await on(ok('')), await on(err('fatal: cannot lock ref'))]).toEqual(['', `this project's no to checks still stands, so a first check file is not offered (cannot lock ref) — \`git update-ref -d ${KEPT_NO}\` takes it away`]);
+    expect(asked).toEqual([['update-ref', '-d', KEPT_NO], ['update-ref', '-d', KEPT_NO]]);
   });
 });

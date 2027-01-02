@@ -3,11 +3,11 @@
 // no card — but for files no commit has, which nothing could bring back: those are named and asked about first.
 import { WORKER } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
-import { err, mapErr, ok, type Result } from '../core/result.js'; import { unlessCut, type Asked, type Off } from '../core/cut-off.js';
+import { err, mapErr, ok, orError, type Result } from '../core/result.js'; import { unlessCut, type Asked, type Off } from '../core/cut-off.js';
 import { filesNamed } from '../core/changes.js'; import { plural } from '../core/words.js';
 import { forgetTaught, putBackLine } from '../memory/forget-task.js';
 import { WORK_OVER, taskRows, type PrRow, type Store } from '../memory/store.js';
-import { dropGoalFiles, dropScratch } from '../workers/scratch.js'; import { heldFiles } from '../workers/worktree.js';
+import { dropGoalFiles, dropScratch } from '../workers/scratch.js'; import { heldFiles } from '../workers/worktree.js'; import { followedOr } from '../workers/head.js';
 import { leaveCrew } from './crew.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { closedOutside, WATCHED } from './pr-outside.js';
@@ -38,7 +38,7 @@ const checkoutGone = (d: DropDeps, repo: string, id: string, agreed: readonly st
   const yes = holds.length > 0 && holds.join('\0') === agreed.join('\0');
   const r = await reclaim(d.store, repo, { ...now.value, ...(yes ? { uncommitted: 'discard' as const } : {}) }, { bus: d.bus });
   if (r === 'kept') return err({ said: `kept the checkout of ${label(now.value)} — ${path} holds uncommitted work: ${filesNamed(holds)}; commit it or discard it there, then /drop ${id} again`, holds });
-  if (r !== 'gone') return err({ said: `could not remove the checkout of ${label(now.value)} — ${path} is still there; remove it yourself, then /drop ${id} again`, holds: [] });
+  if (r !== 'gone') return err({ said: orError(mapErr(await followedOr({ path, branch: now.value.branch ?? '', repo }, `could not remove the checkout of ${label(now.value)} — ${path} is still there; remove it yourself, then /drop ${id} again`), (why) => `kept the checkout of ${label(now.value)} — ${why}; once git can move the branch there, /drop ${id} again`)), holds: [] });
   await dropScratch(path);
   return ok('checkout removed');
 });

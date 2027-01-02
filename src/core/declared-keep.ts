@@ -4,6 +4,7 @@
 import { access } from 'node:fs/promises';
 import { DECLARATION, type Declaration, type DeclaredCheck } from './prefer.js';
 import type { Result } from './result.js';
+import { refusedSaid } from './sentences.js';
 
 /** Where an offer's question is kept, one ref per task, at the worker's commit (`harness/declared-offer.ts`). */
 export const OFFERS = 'refs/briefy/declared/';
@@ -95,6 +96,11 @@ export const offerWords = (id: string, moved: Moved): { readonly question: strin
 
 /** git in the repo the work lands in, and the ratchet's comparison of two commits (`harness/declared-ratchet.ts`). */
 export type KeepReader = { readonly git: (args: readonly string[]) => Promise<Result<string, string>>; readonly moved: (from: string, to: string) => Promise<Moved | null> };
+
+/** The project's no to checks taken away, where a `/checks` task landed or the worker's file was taken: '' where it went,
+ *  else that it still stands, why, and the way to take it away. */
+export const noCleared = async (git: KeepReader['git']): Promise<string> =>
+  refusedSaid(await git(['update-ref', '-d', KEPT_NO]), (why) => `this project's no to checks still stands, so a first check file is not offered (${why}) — \`git update-ref -d ${KEPT_NO}\` takes it away`);
 
 /** **The project's answer to first checks, read to be relied on**: `no` where the ref stands, `none` where git listed the
  *  refs and it was not among them, `unread` where git could not list them. A door that refuses on a kept no cannot read a

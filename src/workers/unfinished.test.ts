@@ -135,6 +135,15 @@ describe('a merge Briefy records before it begins', () => {
     expect([marker(f.repo, 'MERGE_HEAD'), gitSync(f.repo, ['for-each-ref', 'refs/briefy/'])]).toEqual([false, '']);
   });
 
+  it('writes no record beside a merge that already stands, so that merge is never taken as its own', async () => {
+    const f = await forked();
+    tried(f.repo, ['merge', 'other']);
+    await recordedMerge(f.repo, { branch: 'other', into: 'main' }, () => Promise.resolve(tried(f.repo, ['merge', 'other'])));
+    expect(gitSync(f.repo, ['for-each-ref', 'refs/briefy/'])).toBe('');
+    await abortRecorded(f.repo, 'main');
+    expect(marker(f.repo, 'MERGE_HEAD')).toBe(true);
+  });
+
   it('is left as it is where no record names it: a merge someone began, or resolves, by hand', async () => {
     const f = await forked();
     tried(f.repo, ['merge', 'other']);

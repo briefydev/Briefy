@@ -5,6 +5,8 @@ import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
+import { refusedSaid } from '../core/sentences.js';
+import { log } from '../core/log.js';
 
 type Op = 'merge' | 'revert' | 'cherry-pick' | 'rebase' | 'am' | 'sequence';
 /** Every operation standing in a checkout and the lock on its index, by its absolute path; or that it could not be read,
@@ -117,20 +119,27 @@ const mergingAt = async (at: string): Promise<string> => { const head = await da
 
 /** `merge` run as Briefy's own into `into`: a record of the commit it merges written first, and taken away when it ends
  *  with that merge no longer standing. A cut, or an abort that failed, leaves the record beside the merge, which is how a
- *  merge left standing is known to be the one Briefy began. */
+ *  merge left standing is known to be the one Briefy began. Where a merge already stands no record is written: that
+ *  merge is someone's, and git refuses a second. */
 export const recordedMerge = async <T>(at: string, o: { readonly branch: string; readonly into: string }, merge: () => Promise<T>): Promise<T> => {
-  const tip = await daemonGit(at, ['rev-parse', '--verify', '--quiet', `${o.branch}^{commit}`]);
-  if (tip.ok) await daemonGit(at, ['update-ref', `${RECORD}${o.into}`, tip.value.trim()]);
+  const [tip, standing] = await Promise.all([daemonGit(at, ['rev-parse', '--verify', '--quiet', `${o.branch}^{commit}`]), mergingAt(at)]);
+  const recorded = tip.ok && standing === '' && (await daemonGit(at, ['update-ref', `${RECORD}${o.into}`, tip.value.trim()])).ok;
   try {
     return await merge();
   } finally {
-    if (!tip.ok || (await mergingAt(at)) !== tip.value.trim()) await daemonGit(at, ['update-ref', '-d', `${RECORD}${o.into}`]);
+    if (recorded && (await mergingAt(at)) !== tip.value.trim()) await forgotten(at, o.into);
   }
+};
+
+/** The record taken away. One git would not delete names a commit a later merge by hand could take, so it is logged. */
+const forgotten = async (at: string, into: string): Promise<void> => {
+  const gone = refusedSaid(await daemonGit(at, ['update-ref', '-d', `${RECORD}${into}`]), (why) => `${RECORD}${into} in ${at} stays, as git did not delete it (${why}): a merge of the commit it names there would be taken as Briefy's`);
+  if (gone !== '') log(gone);
 };
 
 /** A merge left standing in `at` aborted, only where Briefy's record stands and names the commit it merges. */
 export const abortRecorded = async (at: string, into: string): Promise<void> => {
   const [record, merging] = await Promise.all([daemonGit(at, ['rev-parse', '--verify', '--quiet', `${RECORD}${into}`]), mergingAt(at)]);
   if (!record.ok || record.value.trim() !== merging) return;
-  if ((await daemonGit(at, ['merge', '--abort'])).ok) await daemonGit(at, ['update-ref', '-d', `${RECORD}${into}`]);
+  if ((await daemonGit(at, ['merge', '--abort'])).ok) await forgotten(at, into);
 };

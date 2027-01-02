@@ -28,7 +28,7 @@ import { findingsOf } from './findings.js';
 import { clearForMerge, clearHooks, NOTHING_CLEARED, type Cleared } from './merge-card.js';
 import { putAsideBack, stashCheckout, withRecoveredCheckout } from './merge-stash.js';
 import { hookPathsIn } from './hook-paths.js';
-import { askedChecks, KEPT_NO, keptAt, keptLine } from '../core/declared-keep.js'; import { landedNothing } from '../memory/landings.js';
+import { askedChecks, keptAt, keptLine, noCleared } from '../core/declared-keep.js'; import { landedNothing } from '../memory/landings.js'; import { DECLARATION } from '../core/prefer.js'; import { refusedSaid } from '../core/sentences.js';
 import { offerDeclared } from './declared-offer.js';
 import { taskUsage } from './spend.js';
 import { taskUsageLines } from './spend-usage.js';
@@ -40,7 +40,7 @@ import { checkoutBranch, tipOf } from '../workers/branch-history.js';
 import { refusedLanding } from './land-fix.js';
 import { nameTaken, readThrough, setAsideMerged } from './set-aside.js';
 import type { RowReview } from '../core/board-row.js';
-import { rowSaved } from './task-row.js'; import { restoreReversal } from './goal-tasks.js'; import { afterCut, begun, ended, standingOn, throughMove } from '../workers/moving.js'; import { stepped } from '../core/short-steps.js'; import { afterUndo, finishMoves } from './finish-moves.js'; import { creditedBack } from '../memory/undo-credit.js'; import { CUT_OFF, unlessCut, type Off } from '../core/cut-off.js';
+import { rowSaved } from './task-row.js'; import { restoreReversal } from './goal-tasks.js'; import { afterCut, begun, ended, standingOn, throughMove, unkeptSaid } from '../workers/moving.js'; import { stepped } from '../core/short-steps.js'; import { afterUndo, finishMoves } from './finish-moves.js'; import { creditedBack } from '../memory/undo-credit.js'; import { CUT_OFF, unlessCut, type Off } from '../core/cut-off.js';
 import { saveFinal } from './kept-saved.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { exportsWritten } from './exports-guard.js';
@@ -292,7 +292,7 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     const back = await putAsideBack(git, repo, cleared.stash);
     if (!landed.ok) { await ended(repo, { kind: row.kind, id: row.id, what: 'landing', on: landing.value }, { saved: true }); return err(`${await refusedLanding(deps, { repo, onto }, row, landed.error)}${said(back)}`); }
     const note = mergeNote(deps, row.id, by);
-    const was = { onto, into: landing.value, auto: by.auto === true, ...(note === '' ? {} : { note }), said: [cleared.said, back], landed: landed.value, tip: reviews.tip.began };
+    const was = { onto, into: landing.value, auto: by.auto === true, ...(note === '' ? {} : { note }), said: [cleared.said, back, unkeptSaid(repo, row.id)], landed: landed.value, tip: reviews.tip.began };
     if (queue.ref !== null && landed.value.nothing !== true) return onWord(await queuedSaid(deps, repo, row, { ...was, ref: queue.ref, said: [behind, ...was.said] }));
     return onWord(await mergedSaid(deps, repo, row, was));
   })) }))).finally(() => { stepped(repo, id); });
@@ -304,26 +304,26 @@ type Landing = Work & { readonly branch: string };
 
 /** **The worker's declaration** (`declared-ratchet.ts`): a version kept out is kept in git and offered on a card nothing
  *  waits for. */
-const offerTheirs = async (deps: MergedDeps, repo: string, row: Work, landed: Landed2): Promise<void> => {
+const offerTheirs = async (deps: MergedDeps, repo: string, row: Work, landed: Landed2): Promise<string> => {
   if (landed.keep === 'ask') await offerDeclared({ git, repo, asker: deps.asker, bus: deps.bus }, row.id, landed.theirs);
-  if (landed.keep === 'pending') await git(repo, ['update-ref', keptAt(row.id), landed.theirs]);
+  return landed.keep === 'pending' ? refusedSaid(await git(repo, ['update-ref', keptAt(row.id), landed.theirs]), (why) => `the worker's ${DECLARATION} was not kept to be offered at the next start (${why})`) : '';
 };
 
 /** **The row merged**, by the merge itself or by the queue: marked, a goal's tasks with it (`goal-tasks.ts`) — or they read
  *  `done` for good — and its checkout given back, which has no reader left now (A14). A failure there is not a failed
  *  merge: the sweep at the next boot picks it up. Then the branch leaves your list (task row 107). */
-const landedRow = async (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, row: Landing, o: Parameters<typeof markMerged>[2]): Promise<Result<void, string>> => {
+const landedRow = async (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, row: Landing, o: Parameters<typeof markMerged>[2]): Promise<Result<string, string>> => {
   const saved = await reconcileMerged(deps, repo, row, o); await ended(repo, { kind: row.kind, id: row.id, what: 'landing', on: o.into }, { saved: saved.ok });
   if (!rowSaved(deps.bus, row.id, saved)) return err(saved.error.message);
-  if (askedChecks(row.origin)) await git(repo, ['update-ref', '-d', KEPT_NO]); // A /checks task in: the user's no to checks is over.
-  await setAsideMerged(git, repo, row, { reclaimed: await reclaim(deps.store, repo, row, { bus: deps.bus }), sha: o.sha, nothing: o.nothing }); return ok(undefined);
+  const no = askedChecks(row.origin) ? await noCleared((args) => git(repo, args)) : ''; // A /checks task in: the user's no to checks is over.
+  await setAsideMerged(git, repo, row, { reclaimed: await reclaim(deps.store, repo, row, { bus: deps.bus }), sha: o.sha, nothing: o.nothing }); return ok(no);
 };
 
 /** Queued (`merge-queue.ts`): the commit kept on the row, and the line says where it waits. */
 const queuedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was & { readonly ref: string }): Promise<Result<string, string>> => {
   markQueued(deps, row, { sha: was.landed.sha, ref: was.ref });
-  await offerTheirs(deps, repo, row, was.landed);
-  return ok(`${label(row)} (${row.branch}) waits in the merge queue as ${was.ref}: main moves to it once the whole suite passes with it, and it is merged then${said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(was.landed.line)}`);
+  const offered = await offerTheirs(deps, repo, row, was.landed);
+  return ok(`${label(row)} (${row.branch}) waits in the merge queue as ${was.ref}: main moves to it once the whole suite passes with it, and it is merged then${said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(was.landed.line)}${said(offered)}`);
 };
 
 const mergedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was): Promise<Result<string, string>> => {
@@ -333,9 +333,9 @@ const mergedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was
   const exported = await saveFinal(deps, repo, row, { tip: was.tip });
   // **The worker's declaration**: a tightening is named on this line — and, on full-auto, where the room draws it.
   const declared = `${keptLine(landed.moved, landed.keep, row.id)}${landed.nothing === true ? `; nothing else of ${row.branch} landed, so no commit was made` : ''}`;
-  await offerTheirs(deps, repo, row, landed);
+  const offered = await offerTheirs(deps, repo, row, landed);
   if (was.auto && declared !== '') deps.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: declared });
-  return ok(`merged ${label(row)} (${row.branch}) into ${was.onto}${landedLine(landed.files)}${was.auto ? '' : said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(landed.line)}${said(declared)}${said(droppedLine(landed))}${said(landed.omitted)}${said(submodulesSaid(submodules))}${said(exported)}`);
+  return ok(`merged ${label(row)} (${row.branch}) into ${was.onto}${landedLine(landed.files)}${was.auto ? '' : said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(landed.line)}${said(declared)}${said(offered)}${said(saved.value)}${said(droppedLine(landed))}${said(landed.omitted)}${said(submodulesSaid(submodules))}${said(exported)}`);
 };
 
 /** One read of your checkout, for everything that has to know about it (R7): an undo needs it clean, a commit

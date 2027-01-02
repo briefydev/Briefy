@@ -81,3 +81,6 @@ export const gitSaid = (message: string, tool = 'git'): string => {
   const rest = message.replace(COMMAND, '').trim().split('\n')[0]?.trim() ?? '';
   return rest === '' ? `${tool} did not say why` : rest;
 };
+/** One way to say a git write that was refused: '' where it was made, else `say` given git's reason in one line. */
+export const refusedSaid = (made: { readonly ok: true } | { readonly ok: false; readonly error: string | Error }, say: (why: string) => string): string =>
+  made.ok ? '' : say(gitSaid(typeof made.error === 'string' ? made.error : made.error.message));

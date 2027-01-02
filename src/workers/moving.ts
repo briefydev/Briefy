@@ -5,6 +5,7 @@
 // `moving-work/`, where its branch and its work stood as it began.
 import { stepping, stepped, stepRefused } from '../core/short-steps.js';
 import { err, ok, type Result } from '../core/result.js';
+import { refusedSaid } from '../core/sentences.js';
 import { revertsOn } from './branch-history.js';
 import { daemonGit } from './daemon-git.js';
 import { finishForward, landingSaid, NONE } from './forward-cut.js';
@@ -19,10 +20,19 @@ const tipAt = async (repo: string, ref: string): Promise<string> => { const at =
 
 /** The ref written at `sha`: a landing's commit, or the landing an undo takes back. A landing of the branch `work` keeps
  *  beside it where `on` and `work` stood then, so a fast-forward cut half done is finished only over the same two tips. */
-const moving = async (repo: string, m: Move, sha: string, work?: string): Promise<void> => {
+const moving = async (repo: string, m: Move, sha: string, work?: string): Promise<Result<string, Error>> => {
   const [from, tip] = work === undefined ? ['', ''] : await Promise.all([tipAt(repo, `refs/heads/${m.on}`), tipAt(repo, `refs/heads/${work}`)]);
   const kept = from === '' || tip === '' ? [] : [`update ${FROM}${pathOf(m)} ${from}`, `update ${WORK}${pathOf(m)} ${tip}`];
-  await daemonGit(repo, ['update-ref', '--stdin'], { input: [`update ${NS}${pathOf(m)} ${sha}`, ...kept, ''].join('\n') });
+  return daemonGit(repo, ['update-ref', '--stdin'], { input: [`update ${NS}${pathOf(m)} ${sha}`, ...kept, ''].join('\n') });
+};
+/** Each move begun with no ref, by repo and id: why, till its line reads it or it ends. */
+const unkept = new Map<string, string>();
+const keyOf = (repo: string, id: string): string => `${repo}\0${id}`;
+/** Why a move was begun with no ref for the next start to know it by, '' where it has one: said once, on its line. */
+export const unkeptSaid = (repo: string, id: string): string => {
+  const why = unkept.get(keyOf(repo, id)) ?? '';
+  unkept.delete(keyOf(repo, id));
+  return why;
 };
 /** The move's refs taken away, all of them in one transaction. */
 export const moved = async (repo: string, m: Move): Promise<void> => {
@@ -51,28 +61,31 @@ const holds = async (repo: string, sha: string, branch: string): Promise<boolean
   sha !== '' && branch !== '' && (await daemonGit(repo, ['merge-base', '--is-ancestor', sha, branch])).ok;
 
 /** A move begun where nothing refuses it: the stop waits for it from here (`core/short-steps.ts`), and its ref says what it
- *  was. Why not, where its attachment is stopping. A ref that cannot be written refuses nothing. */
+ *  was. Why not, where its attachment is stopping. A ref that cannot be written refuses nothing: it is said (`unkeptSaid`). */
 export const begun = async (repo: string, m: Move, sha: string, work?: string): Promise<string | null> => {
   const refused = stepRefused(repo);
   if (refused !== null) return refused;
   stepping(repo, m.id);
-  await moving(repo, m, sha, work);
+  const why = refusedSaid(await moving(repo, m, sha, work), (why) => `nothing records this ${m.what} for the next start, so a cut midway through it would not be finished or said then (${why})`);
+  if (why !== '') unkept.set(keyOf(repo, m.id), why);
   return null;
 };
 /** A move over: its ref gone where its rows are saved, or where it never began, and the stop no longer waits for it. */
 export const ended = async (repo: string, m: Move, o: { readonly saved: boolean }): Promise<void> => {
   if (o.saved) await moved(repo, m);
-  stepped(repo, m.id);
+  stepped(repo, m.id); unkept.delete(keyOf(repo, m.id));
 };
-/** `work` as one move, begun and ended here; its ref `kept` where the next start has to finish it. */
-export const throughMove = async <T>(repo: string, m: Move, sha: string, work: () => Promise<{ readonly out: Result<T, string>; readonly kept: boolean }>): Promise<Result<T, string>> => {
+/** `work` as one move, begun and ended here; its ref `kept` where the next start has to finish it. Its line, done or
+ *  refused, also says where no ref records it, as a landing's does. */
+export const throughMove = async (repo: string, m: Move, sha: string, work: () => Promise<{ readonly out: Result<string, string>; readonly kept: boolean }>): Promise<Result<string, string>> => {
   const refused = await begun(repo, m, sha);
   if (refused !== null) return err(`${refused} — nothing was changed`);
   try {
     const { out, kept } = await work();
     if (!kept) await moved(repo, m);
-    return out;
-  } finally { stepped(repo, m.id); }
+    const why = unkeptSaid(repo, m.id), line = (text: string): string => (why === '' ? text : `${text} · ${why}`);
+    return out.ok ? ok(line(out.value)) : err(line(out.error));
+  } finally { stepped(repo, m.id); unkept.delete(keyOf(repo, m.id)); }
 };
 
 /** Git's reverts of `commits` on `m.on` since the move's commit that still stand (a revert a later one took back does not),

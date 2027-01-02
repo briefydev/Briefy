@@ -1,7 +1,7 @@
 // A landing or an undo cut between git and its rows is finished at the next start from git's own record, once; anything
 // else is let go unchanged. And a merge asked while its repo stops is refused before the branch moves.
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { orError } from '../core/result.js';
 import { stepped, stepping, stepsOn } from '../core/short-steps.js';
@@ -271,4 +271,27 @@ it('refuses a merge asked while its repo stops, before the branch moves, and the
   stepped(r.repo, 'g9');
   await closing;
   expect(stopped).toBe(true);
+});
+
+/** `step` run with git's lock held on the task's `what` record, so that record cannot be written: its line. */
+const unrecorded = async (r: Ready, what: 'landing' | 'undo', step: () => Promise<string>): Promise<string> => {
+  const lock = resolve(r.repo, git(r.repo, ['rev-parse', '--git-path', `refs/briefy/moving/task/${r.id}/${what}/main.lock`]).trim());
+  mkdirSync(dirname(lock), { recursive: true });
+  writeFileSync(lock, '');
+  try { return await step(); } finally { rmSync(lock); }
+};
+
+it('lands all the same where git keeps no record of the landing, and says so on its line', async () => {
+  const r = await ready(), line = await unrecorded(r, 'landing', () => merge(r));
+  expect(line).toContain('nothing records this landing for the next start, so a cut midway through it would not be finished or said then (');
+  expect([board(r.store, r.id)?.state, left(r)]).toEqual(['merged', '']);
+});
+
+it('undoes all the same where git keeps no record of the undo, and says so on its line', async () => {
+  const r = await ready();
+  expect(await merge(r)).toContain('merged task #1');
+  const line = await unrecorded(r, 'undo', async () => orError(await revertMerge({ store: r.store, bus: recording(r.store).bus }, r.repo, r.id)));
+  expect(line).toContain('undid the merge of task #1');
+  expect(line).toContain('nothing records this undo for the next start, so a cut midway through it would not be finished or said then (');
+  expect(left(r)).toBe('');
 });

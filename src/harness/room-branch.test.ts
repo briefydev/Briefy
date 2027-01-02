@@ -4,7 +4,7 @@
 // next boot for one ended before.
 import { describe, expect } from 'vitest';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { attempt } from '../core/result.js';
 import { untitled } from '../core/task-name.js';
 import { commitFiles, gitSync, until } from '../workers/fixture.js';
@@ -154,6 +154,19 @@ describe('a room’s branch (task row 92)', () => {
     const closed = await h.rooms.close(id, 'done with it');
     expect(closed.ok ? closed.value : closed.error).toBe(`agent #${id} is closed — it changed nothing, so its checkout and branch are gone`);
     expect([has(h, branch), h.row(id).branch, h.row(id).worktree]).toEqual([false, '', '']);
+    await h.close();
+  });
+
+  onHost('closes an empty room whose branch git would not delete, and says that branch stays', async () => {
+    const h = await roomsOn(BACK), id = await opened(h), at = h.row(id).worktree ?? '', branch = h.row(id).branch ?? '';
+    // Git deletes a branch, loose or packed, only under the repo's packed-refs lock, while moving or making a ref does not
+    // take it. Asked of the repo: a room's checkout names that lock in its own git folder, which goes with it.
+    const lock = resolve(h.repo, gitSync(h.repo, ['rev-parse', '--git-path', 'packed-refs.lock']));
+    writeFileSync(lock, '');
+    const closed = await h.rooms.close(id, 'done with it');
+    rmSync(lock);
+    expect(closed.ok ? closed.value : closed.error).toContain(`agent #${id} is closed — it changed nothing, so its checkout is gone; its branch ${branch} stays, as git did not delete it (`);
+    expect([existsSync(at), has(h, branch), h.row(id).branch]).toEqual([false, true, branch]);
     await h.close();
   });
 

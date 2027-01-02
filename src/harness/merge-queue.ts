@@ -6,7 +6,7 @@
 // row stays `done` until then: the queue's own `/merge` lands it once main has the commit, or says it was sent back.
 import { sentBackWhy } from './queue-out.js';
 import type { EventBus } from '../core/events.js';
-import { err, ok, type Git, type Result } from '../core/result.js';
+import { err, ok, type Git, type Result } from '../core/result.js'; import { refusedSaid } from '../core/sentences.js';
 import { waitFor } from '../core/wait.js';
 import type { Store } from '../memory/store.js';
 import { defaultBranch } from '../workers/daemon-git.js';
@@ -122,7 +122,7 @@ const sentBack = async (deps: { readonly store: Store; readonly bus: EventBus },
 /** **Work the queue holds**, read off origin: still waiting; sent back — said, and off the queue, so the next `/merge`
  *  queues it again, as a red gate leaves work today; or in `onto` — the row merged as a merge marks it (`merged`, the
  *  results loop's own), and your checkout moved up to it. */
-export const fromQueue = async (deps: { readonly store: Store; readonly bus: EventBus; readonly git: Git }, repo: string, w: Held, merged: (files: readonly string[], sha: string) => Promise<Result<void, string>>): Promise<Result<string, string>> => {
+export const fromQueue = async (deps: { readonly store: Store; readonly bus: EventBus; readonly git: Git }, repo: string, w: Held, merged: (files: readonly string[], sha: string) => Promise<Result<string, string>>): Promise<Result<string, string>> => {
   const state = await queueState(deps.git, repo, w);
   if (state === 'waiting') return ok(`${w.label} waits in the merge queue as ${w.ref}: main moves to it once the whole suite passes with it`);
   if (state === 'out') return sentBack(deps, w);
@@ -130,17 +130,16 @@ export const fromQueue = async (deps: { readonly store: Store; readonly bus: Eve
   const changed = await deps.git(repo, ['diff', '--name-only', `${w.sha}^1`, w.sha]);
   const files = changed.ok ? changed.value.split('\n').filter((f) => f !== '') : [];
   const saved = await merged(files, w.sha);
-  return saved.ok ? ok(`merged ${w.label} (${w.branch}) into ${w.onto} through the merge queue${landedLine(files)}${said(behind)}`) : saved;
+  return saved.ok ? ok(`merged ${w.label} (${w.branch}) into ${w.onto} through the merge queue${landedLine(files)}${said(behind)}${said(saved.value)}`) : saved;
 };
 
-/** **Your checkout follows origin's main**: up to it, fast-forward only — where it stands on `onto`, its working tree
- *  moves; elsewhere only the branch does. Never over your own changes or commits: '' where it moved or had nothing to
- *  move, else the way there. Only for queued work: a merge the queue does not take moves your checkout as it always did. */
+/** **Your checkout follows origin's main**, read first: up to it, fast-forward only — where it stands on `onto`, its working
+ *  tree moves; elsewhere only the branch does. Never over your own changes or commits, nor to what an earlier fetch read:
+ *  '' where it moved or had nothing to move, else the way there. Only for queued work, as a merge the queue does not take moves your checkout as it always did. */
 export const caughtUp = async (git: Git, repo: string, o: { readonly onto: string; readonly queued: boolean }): Promise<string> => {
   if (!o.queued) return '';
   const { onto } = o;
-  await git(repo, ['fetch', '--quiet', 'origin', `+refs/heads/${onto}:refs/remotes/origin/${onto}`]);
-  const here = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
-  const moved = here.ok && here.value.trim() === onto ? await git(repo, ['merge', '--ff-only', '--quiet', `refs/remotes/origin/${onto}`]) : await git(repo, ['fetch', '--quiet', 'origin', `${onto}:${onto}`]);
-  return moved.ok ? '' : `your ${onto} did not move up to origin's (${moved.error.trim().split('\n')[0] ?? ''}) — \`git merge origin/${onto}\` in your checkout`;
+  const fetched = await git(repo, ['fetch', '--quiet', 'origin', `+refs/heads/${onto}:refs/remotes/origin/${onto}`]), here = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']), on = here.ok && here.value.trim() === onto;
+  const moved = !fetched.ok ? fetched : on ? await git(repo, ['merge', '--ff-only', '--quiet', `refs/remotes/origin/${onto}`]) : await git(repo, ['fetch', '--quiet', 'origin', `${onto}:${onto}`]);
+  return refusedSaid(moved, (why) => `your ${onto} did not move up to origin's (${why}) — \`${!on ? `git fetch origin ${onto}:${onto}` : fetched.ok ? `git merge origin/${onto}` : 'git pull --ff-only'}\` in your checkout`);
 };
