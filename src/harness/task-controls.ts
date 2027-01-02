@@ -1,6 +1,5 @@
-// What a client may do with one attachment's tasks (`TaskControls`): the same table with a pool or without one. Out of
-// `boot.ts`, which is at its line cap, so a folder's controls can be built again when it grows into a repo
-// (`attach-body.ts`).
+// What a client may do with one attachment's tasks (`TaskControls`): the same table with a pool or without one, built
+// again when a folder grows into a repo (`attach-body.ts`).
 import { err, ok, type Result } from '../core/result.js';
 import { isGoalId } from '../core/goal.js';
 import { asMode } from '../core/intent.js';
@@ -87,7 +86,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   // `/pause g1` pauses a goal and holds its queued tasks until `/resume g1` (S197); `/pause 3` pauses a task, queued or running.
   leaveForUpdate: (taskId) => workers?.runner.leaveForUpdate(taskId) ?? Promise.resolve(), pause: (taskId, why, by) => (isGoalId(taskId) ? (dial.goals?.pause(taskId, by) ?? err('no goal runner yet')) : !workers ? err(noPool) : by === 'user' ? pausedByUser(store, taskId, { pause: () => workers.runner.pause(taskId, why), onRow: () => pausedOnRow({ store, bus }, taskId, why ?? BY_YOU) }) : workers.runner.pause(taskId, why)), pausing: (taskId) => workers?.runner.pausing(taskId) === true, first: (taskId) => (workers ? workers.runner.first(taskId) : err(noPool)), hold: (taskId, why) => workers?.runner.hold(taskId, why) ?? false,
   // `/kill g1` stops a goal; `/kill 3` stops a task. Both tell the truth about what stopped (M11.5).
-  kill: (id, door) => (isGoalId(id) ? (dial.goals?.kill(id) ?? err('no goal runner yet')) : workers ? workers.runner.kill(id, door) : err(noPool)),
+  kill: (id, by, door) => (isGoalId(id) ? (dial.goals?.kill(id) ?? err('no goal runner yet')) : workers ? workers.runner.kill(id, by, door) : err(noPool)),
   ...roomControls(workers?.rooms ?? null, noPool, () => (d.repo === '' ? greyedClis(roomAdapters(d.installed()).filter((a) => a.room?.onPath?.() !== false)) : [])),
   // A goal on a bare folder is a plan whose every task fails on the spot.
   plan: (line, plan, owner, from) => (d.repo === '' ? err(NOT_A_PROJECT) : (dial.goals?.plan(line, plan, owner ?? line, from) ?? err('the goal runner is not ready yet'))), join: (goalId, brief, mode, after) => dial.goals?.join(goalId, brief, mode, after) ?? err('the goal runner is not ready yet'), recheck: (goalId) => dial.goals?.recheck(goalId) ?? err('the goal runner is not ready yet'),

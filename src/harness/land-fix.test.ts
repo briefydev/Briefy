@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { err, ok } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { createBus } from '../core/events.js';
+import type { StopBy } from '../core/undo.js';
 import { tempDir } from '../workers/fixture.js';
 import { conflictsAhead, createLandFix, type LandFixDeps } from './land-fix.js';
 import { conflictsIn, mergePreview } from '../workers/merge-preview.js';
@@ -225,13 +226,13 @@ describe('a conflict’s fix whose work landed without it', () => {
   it('is stopped once through the stop path where it is still at work, and names no fix for a new conflict while it stops', async () => {
     const r = await clashing();
     const bus = createBus();
-    const stops: (readonly [string, string | undefined])[] = [];
-    fixing(r, bus, (id, door) => { stops.push([id, door]); r.store.updateTask(id, { stopReason: door ?? '', stopRevision: 1 }); return ok('asked to stop'); });
+    const stops: (readonly [string, StopBy, string])[] = [];
+    fixing(r, bus, (id, by, door = '') => { stops.push([id, by, door]); r.store.updateTask(id, { stopReason: door, stopBy: by, stopRevision: 1 }); return ok('asked to stop'); });
     await refusal(r, bus);
     r.store.updateTask('2', { state: 'running' });
     settledByHand(r);
     await mergedOutside(r, bus, branchOf(r));
-    expect([board(r.store, r.id)?.state, stops]).toEqual(['merged', [['2', LANDED_WITHOUT]]]);
+    expect([board(r.store, r.id)?.state, stops]).toEqual(['merged', [['2', 'briefy', LANDED_WITHOUT]]]);
     expect(fakeDone(r.store, r.id, {}).ok).toBe(true);
     yoursMovesOn(r);
     writeFileSync(join(r.path, 'a.txt'), 'the task, once more\n');

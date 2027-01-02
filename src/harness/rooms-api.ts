@@ -1,6 +1,7 @@
 // The rooms' own API: what `rooms.ts` answers to the task controls, `/turns`, `/undo` and `/again`, and how a room's first
 // launch is read from how it was asked to open.
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import type { StopBy } from '../core/undo.js';
 import { cleanupHold } from '../workers/cleanup.js';
 import { factsOf } from '../providers/catalog.js';
 import { cliFace } from '../providers/index.js';
@@ -219,7 +220,7 @@ export type Rooms = {
    *  model. A CLI that cannot open here leaves the room as it was. */
   readonly carry: (taskId: string, to: Carry) => Promise<Result<Carried, string>>;
   /** `/kill`: the room's program ends; its checkout and branch stay for `/diff`, `/merge` and `/pr`. */
-  readonly close: (taskId: string, why: string) => Promise<Result<string, string>>;
+  readonly close: (taskId: string, why: string, by: StopBy) => Promise<Result<string, string>>;
   /** The boot: every room this repo's board names comes back on its session. */
   readonly revive: () => Promise<void>;
   /** The daemon is going: its rooms' programs go with it and come back at the next boot, not now. */

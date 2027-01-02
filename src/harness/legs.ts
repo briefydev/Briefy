@@ -11,7 +11,7 @@ import type { CompletionRef } from '../core/completion.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { faulted, faultIn, tryAgain, withCause, withFault, type Cause, type Fault } from '../core/fault.js';
-import { board, moveTask, rowSaved, type TaskMoves } from './task-row.js'; import { sayLeftOut, waiting } from './row-news.js';
+import { board, moveTask, rowSaved, stopOn, type TaskMoves } from './task-row.js'; import { sayLeftOut, waiting } from './row-news.js';
 export { board } from './task-row.js'; export { waiting } from './row-news.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { wayFor } from './merge-way.js';
@@ -236,7 +236,7 @@ const announceFailure = (o: Pick<TaskRunnerOptions, 'store' | 'bus'> & { readonl
     // A pause is not a failure, and it is said as itself (row 8): the row, the room and the notice all read the
     // event's name, and a pause that rode `task.failed` drew "failed" on every one of them.
     const saved = pause === null
-      ? moveTask(o, taskId, { state: 'failed', fromStates: o.ownerStop === true ? ['queued', 'running', 'verifying', 'paused', 'blocked'] : ['queued', 'running', 'verifying'], summary: message, lastAction: '' }, { type: 'task.failed', message, ...withFault(fault) })
+      ? moveTask(o, taskId, { state: 'failed', fromStates: o.ownerStop === true ? ['queued', 'running', 'verifying', 'paused', 'blocked'] : ['queued', 'running', 'verifying'], summary: message, lastAction: '' }, { type: 'task.failed', message, ...withFault(fault), ...stopOn(o.store, taskId) })
       : moveTask(o, taskId, { state: 'paused', fromStates: ['queued', 'running', 'verifying'], summary: message, lastAction: '' }, { type: 'task.paused', why: pause, lift: resumeLift(taskId) });
     if (!rowSaved(o.bus, taskId, saved)) {
       const row = o.store.task(taskId);

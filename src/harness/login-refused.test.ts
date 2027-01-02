@@ -182,7 +182,7 @@ const queuedOn = async (o: { readonly ready?: boolean; readonly admits?: boolean
   };
   const close = async () => {
     await settled();
-    for (const id of ids) runner.kill(id);
+    for (const id of ids) runner.kill(id, 'user');
     await Promise.all(runs);
     runner.stop(); f.runner.stop(); h.asker.denyAll(); h.store.close();
   };

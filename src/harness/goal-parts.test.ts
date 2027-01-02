@@ -50,7 +50,7 @@ describe('immutable accepted goal parts', () => {
       const [first = '', second = ''] = approve(f), owner = { store: f.store, bus: f.bus };
       expect(fakeDone(f.store, first).ok).toBe(true);
       partsUnfinished(f.store, f.id);
-      const stopped = requestTaskStop(owner, requiredTask(f.store, second), 'stopped from the board');
+      const stopped = requestTaskStop(owner, requiredTask(f.store, second), 'stopped from the board', 'user');
       partsFinished(f.store, f.id);
       const resumed = clearStoppedTask(owner, requiredTask(f.store, second), true);
       partsUnfinished(f.store, f.id);
@@ -62,7 +62,7 @@ describe('immutable accepted goal parts', () => {
     const f = fixture();
     try {
       const [first = '', second = ''] = approve(f);
-      expect(requestTaskStop(f, requiredTask(f.store, first), 'stop only export').ok).toBe(true);
+      expect(requestTaskStop(f, requiredTask(f.store, first), 'stop only export', 'user').ok).toBe(true);
       expect(f.store.updateTask(second, { state: 'blocked' }).ok).toBe(true);
       const dependent = requiredTask(f.store, second);
       expect({ reason: dependent.stopReason ?? '', removed: dependent.dismissedAt }).toEqual({ reason: '', removed: 0 });

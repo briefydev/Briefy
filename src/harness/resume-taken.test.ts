@@ -189,7 +189,7 @@ describe('a resume taken (row 41)', () => {
     const { b, seen, over } = await stopped('paused');
     const before = taskIn(b.store, '1');
     if (before === undefined) throw new Error('no task 1');
-    if (door !== 'a pause alone') expect(requestTaskStop({ store: b.store, bus: b.bus }, before, 'stopped from the board').ok).toBe(true);
+    if (door !== 'a pause alone') expect(requestTaskStop({ store: b.store, bus: b.bus }, before, 'stopped from the board', 'user').ok).toBe(true);
     const row = taskIn(b.store, '1');
     const authority = door === 'their yes on the card' ? { stop: row?.stopRevision ?? 0, hold: row?.heldRevision ?? 0 } : true;
     expect((await b.tasks.resume('1', '', undefined, authority)).ok).toBe(true);

@@ -156,7 +156,7 @@ const replaced = async (adapter: typeof claudeCodeKeyAdapter, o: { readonly chec
   expect(cli.sent).not.toContain(CHECKPOINT_PROMPT);
   const row = s.b.store.tasks();
   expect(row.ok ? row.value.find((r) => r.id === '7')?.state : null).toBe('running');
-  s.b.tasks.kill('7');
+  s.b.tasks.kill('7', 'user');
   const error = await endedWith(s);
   expect(error).toContain('killed by you');
   expect(error).not.toContain(ranLong(TURN_MS));
@@ -195,7 +195,7 @@ describe('a Claude Code turn past its clock', () => {
     await awaitCarry(s, carried);
     try {
       // Each silent session was replaced, none held on a claim, until you stopped it: nothing else does.
-      s.b.tasks.kill('7');
+      s.b.tasks.kill('7', 'user');
       const outcome = await s.running;
       expect(s.b.store.invocationIssues({ taskId: '7', allowReservedPending: true })).toEqual(ok([]));
       const said = outcome.ok ? '' : outcome.error;
@@ -231,7 +231,7 @@ describe('a Claude Code turn past its clock', () => {
     const s = await started(claudeCodeKeyAdapter);
     await awaitCarry(s, carried);
     expect(s.failed).toEqual([]);
-    s.b.tasks.kill('7');
+    s.b.tasks.kill('7', 'user');
     expect(await endedWith(s)).not.toContain('error_max_turns');
   }), 60_000);
 

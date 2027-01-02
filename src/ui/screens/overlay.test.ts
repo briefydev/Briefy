@@ -68,10 +68,12 @@ describe('the timeline overlay', () => {
     expect(line).toContain('not carried');
   });
 
-  it('a fork filed off the overlay is what ^Z takes back; a task you typed is not', () => {
-    const forked: Stamped = asStamped({ type: 'task.created', taskId: '61', brief: forkLine(TASK, second, turns.slice(0, 2)), compiled: null }, { seq: 90, at, repo: '' });
-    expect(lastUndo([forked])).toEqual({ kind: 'call', method: 'task.kill', params: { taskId: '61' }, says: 'stop the fork #61 before it goes further', confirm: '', seq: 90 });
-    const typed: Stamped = asStamped({ type: 'task.created', taskId: '62', brief: 'add a limiter', compiled: null }, { seq: 91, at, repo: '' });
-    expect(lastUndo([typed]).kind).toBe('none');
+  // The fork is submitted as a line, so ^Z takes it back as it takes back any line: by the line, never by its words.
+  it('a fork filed off the overlay is taken back with its line; a brief that only reads like one is not', () => {
+    const text = forkLine(TASK, second, turns.slice(0, 2));
+    const forked: Stamped = asStamped({ type: 'task.created', taskId: '61', brief: text, compiled: null, line: { id: 'r1:t9', text } }, { seq: 90, at, repo: '' });
+    expect(lastUndo([forked])).toMatchObject({ kind: 'call', method: 'line.undo', params: { line: 'r1:t9', tasks: ['61'] } });
+    const unsent: Stamped = asStamped({ type: 'task.created', taskId: '62', brief: text, compiled: null }, { seq: 91, at, repo: '' });
+    expect(lastUndo([unsent]).kind).toBe('none');
   });
 });

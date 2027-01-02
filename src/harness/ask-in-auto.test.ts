@@ -201,7 +201,7 @@ describe('a card up while the worker starts', () => {
     await vi.waitFor(() => {
       expect(b.asker.pending().map((q) => q.kind)).toEqual(['permission']);
     }, { timeout: WAIT_MS });
-    expect(b.tasks.kill('5').ok).toBe(true);
+    expect(b.tasks.kill('5', 'user').ok).toBe(true);
     await vi.waitFor(() => {
       expect(failed).toEqual([expect.stringContaining('killed by you')]);
     }, { timeout: WAIT_MS });

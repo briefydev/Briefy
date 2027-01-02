@@ -352,12 +352,12 @@ export const createRooms = (o: RoomsOptions): Rooms => {
       const h = held.get(taskId);
       return h === undefined ? null : { asked: h.asked, claimed: h.claimed };
     },
-    close: async (taskId, why) => {
+    close: async (taskId, why, by) => {
       const h = held.get(taskId);
       if (h === undefined) return err(`#${taskId} is not an agent`);
       const ended = await tryCatch(() => letGo(taskId, h)); if (!ended.ok) { const reason = cleanupHold(ended.error); say(taskId, reason); return err(reason); }
       const said = `killed by you: ${why}`;
-      if (!rowSaved(o.bus, taskId, moveTask(o, taskId, { state: 'failed', fromStates: ['queued', 'running', 'done'], summary: said, lastAction: '' }, { type: 'task.failed', message: said }))) return err('could not save closed room state');
+      if (!rowSaved(o.bus, taskId, moveTask(o, taskId, { state: 'failed', fromStates: ['queued', 'running', 'done'], summary: said, lastAction: '' }, { type: 'task.failed', message: said, stop: { by } }))) return err('could not save closed room state');
       const row = rowOf(taskId);
       return ok(`agent #${taskId} is closed — ${(row === undefined ? null : await dropEmpty(o, row)) ?? 'its checkout and branch stay'}`);
     },

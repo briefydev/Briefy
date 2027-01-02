@@ -6,6 +6,13 @@ import { log } from '../core/log.js';
 import { ok, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js'; import { HeldRefused } from '../memory/held.js';
 import type { TaskPatch } from '../memory/store-tasks.js';
+import { isStopBy, type StopBy } from '../core/undo.js';
+
+/** The stop a task's end records, where one was asked for: who asked, off the row that holds the stop, never its words. */
+export const stopOn = (store: Pick<Store, 'task'>, id: string): { readonly stop?: { readonly by: StopBy } } => {
+  const row = store.task(id), by = row.ok ? row.value?.stopBy : undefined;
+  return isStopBy(by) && (row.ok ? row.value?.stopReason ?? '' : '') !== '' ? { stop: { by } } : {};
+};
 
 /** An event of the task being moved; `repo` is what it falls back to where its row names none. */
 type Said<E> = E extends { readonly taskId: string } ? Omit<E, 'taskId'> & { readonly repo?: string } : never;

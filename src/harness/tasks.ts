@@ -500,11 +500,11 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     pause: (taskId, why = BY_YOU) => gate.pause(taskId, why) ?? (going.has(taskId) || active.has(taskId) ? null : pauseIdle(o, rowOf(taskId), why)) ?? askWorker(taskId, 'pauses at next checkpoint', () => pauses.set(taskId, why)),
     // `/kill` says what is true (M11.5, E50): a worker is asked to stop and the row says stopped when it has; a task
     // still queued is taken out of the queue now; a paused one is closed now; a finished one has nothing to stop.
-    kill: (taskId, door) => {
+    kill: (taskId, by, door) => {
       const row = rowOf(taskId);
       if (!row) return err(`no task #${taskId}`);
       if (endedForStop(row.state) && !failedTaskStop(o.store, taskId)) return err(`task #${taskId} is already ${taskWord(row)} — nothing to stop; /remove ${taskId} clears its row`);
-      const reason = door === undefined ? 'stopped from the board' : door.startsWith(STOPPED_BY_BRIEFY) ? door : `stopped with ${door}`; const saved = requestTaskStop(options, row, reason); userKills.set(taskId, reason); o.pool.left.letBe(taskId);
+      const reason = door === undefined ? 'stopped from the board' : door.startsWith(STOPPED_BY_BRIEFY) ? door : `stopped with ${door}`; const saved = requestTaskStop(options, row, reason, by); userKills.set(taskId, reason); o.pool.left.letBe(taskId);
       return finishTaskStop(saved, () => stopNow(taskId, row.state, true), [() => { gate.cancel(taskId); }, () => { parking.wake(taskId, 'stopped'); }, () => { holds.cut(taskId, 'hard'); }]);
     },
     switch: switcher.switch, first: gate.first, hold: gate.hold,
