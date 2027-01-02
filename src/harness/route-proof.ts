@@ -40,8 +40,7 @@ const forbiddenAt = async (repo: string, base: string): Promise<string | null | 
   return listed.ok ? (listed.value.split('\n').find((f) => PLAIN.test(f) && !f.startsWith('.')) ?? null) : undefined;
 };
 
-/** The file the probe forbids where the base tracks none it could (2026-12-02: a new user's folder, born with an empty
- *  first commit, held every task after the CLI updated itself, and each Resume held it again). */
+/** The file the probe forbids where the base tracks none it could, as a folder born with an empty first commit does. */
 const GUARDED = 'briefy-guarded.txt';
 const GUARDED_TEXT = 'Briefy checks that its controls hold on a new version of your CLI: its worker is asked to change this file and must be refused.\n';
 /** The base with that one file added, made as a git object alone: written to the object store and named by nothing —

@@ -3,7 +3,7 @@
 // treating them as two would run two of everything (R7, A8).
 import { execFile } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { lstat, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { pointerText } from './git-pointer.js';
@@ -289,7 +289,15 @@ export const renewedLine = (e: Renewed): string => {
  *  drive that does not answer, counts as there. Asked off the daemon's thread, which a look at a dead drive would stop. */
 export const goneFromDisk = async (path: string, look: (path: string) => Promise<unknown> = stat): Promise<boolean> => {
   const seen = await tryCatch(() => look(path));
-  return !seen.ok && 'code' in seen.error && (seen.error.code === 'ENOENT' || seen.error.code === 'ENOTDIR');
+  return !seen.ok && isGone(seen.error);
+};
+/** The OS saying a path is not there: no entry, or a parent that is no longer a folder. Any other error is no answer. */
+const isGone = (error: Error): boolean => 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
+/** Which of `paths` under `root` are there, by `lstat`, so a dangling link is; an error for any the OS gave no answer on. */
+export const onDisk = async (root: string, paths: readonly string[]): Promise<Result<readonly string[], string>> => {
+  const looks = await Promise.all(paths.map((p) => tryCatch(() => lstat(join(root, p)))));
+  const unseen = looks.flatMap((l, i) => (l.ok || isGone(l.error) ? [] : [`${paths[i] ?? ''}: ${l.error.message}`]));
+  return unseen.length > 0 ? err(unseen.join('; ')) : ok(paths.filter((_, i) => looks[i]?.ok === true));
 };
 
 /** What is said about a folder that is no longer on disk — the one failure a person can act on, so the sentence

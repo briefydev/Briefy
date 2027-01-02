@@ -7,7 +7,8 @@ import { parseWorkerOutput } from '../workers/report.js';
 import type { EventBus } from '../core/events.js';
 import { goalIn, taskIn, type Origin, type Store } from '../memory/store.js';
 import { originLine } from '../memory/origin-text.js';
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { onDisk } from '../core/repo.js';
 import { droppedLine, messageFor } from './merge-way.js';
 import { landedLine, said } from './merge-after.js';
 import { brought, landWhere, type Brought, type Landed2 } from './merge-into.js'; import { submodulesIn, submodulesSaid } from '../core/submodules.js';
@@ -341,8 +342,10 @@ const checkout = async (repo: string, want: { readonly to: string; /** Said afte
  *  paths in the step's way and no other, so whatever else you had staged or changed stays as it was. Only a path still
  *  there is added; `--only` takes a deleted or renamed-away one as the checkout has it, gone. */
 const commitCheckout = async (repo: string, message: string, paths: readonly string[]): Promise<Result<string, string>> => {
-  const spec = paths.map((p) => `:(literal)${p}`), there = paths.filter((p) => lstatSync(`${repo}/${p}`, { throwIfNoEntry: false }) !== undefined);
-  const added = there.length === 0 ? ok('') : await git(repo, ['add', '-A', '--', ...there.map((p) => `:(literal)${p}`)]);
+  // A path the OS gives no answer on stops it before anything is staged: `git add` only warns of one, and adds the rest.
+  const there = await onDisk(repo, paths), spec = paths.map((p) => `:(literal)${p}`);
+  if (!there.ok) return err(`nothing was committed or staged — ${there.error}`);
+  const added = there.value.length === 0 ? ok('') : await git(repo, ['add', '-A', '--', ...there.value.map((p) => `:(literal)${p}`)]);
   if (!added.ok) return added;
   const committed = await git(repo, ['commit', '-m', message, '--only', '--', ...spec]);
   return committed.ok ? ok(`committed ${plural(paths.length, 'path')}`) : err(committed.error);
