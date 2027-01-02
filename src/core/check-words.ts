@@ -204,10 +204,10 @@ const RAN_MARKER = 'briefy-test-ran ';
 /** **A run that tested nothing, as its check's row**, its last words `last`: one its runner says ran no test (`nothing`,
  *  `harness/nothing-ran.ts`) is a note. One whose program never started, where no test was counted before it, is not
  *  checked and still holds the work; with a count it is the red it is. Null for any other run. */
-export const idleRow = (r: Ran, last: string, nothing: (r: Ran) => boolean): { readonly ok: boolean; readonly ungated?: true; readonly notChecked?: true; readonly exit?: number | null; readonly evidence: string } | null => {
+export const idleRow = (r: Ran, last: string, nothing: (r: Ran) => boolean): { readonly ok: boolean; readonly ungated?: true; readonly notChecked?: true; readonly exit?: number | null; readonly evidence: string; readonly lead?: string } | null => {
   if (nothing(r)) return { ok: true, ungated: true, evidence: `${RAN_NOTHING}: ${last}` };
   const said = `${r.stdout}\n${r.stderr}`, counted = loadedRunOf(said) !== null || executionOf(said).ran.length > 0;
-  return couldNotStart(r.exit) && !counted ? { ok: false, notChecked: true, exit: r.exit, evidence: `${COULD_NOT_START}: ${last}` } : null;
+  return couldNotStart(r.exit) && !counted ? { ok: false, notChecked: true, exit: r.exit, ...led(`${COULD_NOT_START}: `, last) } : null;
 };
 
 /** Read whole runner output before its tail is cut. A module start or a picked file proves no case ran. */
@@ -318,27 +318,30 @@ export const vitestStartupError = (said: string): string | null => {
 };
 /** What a check ended at vitest's Startup Error says before the error. */
 const STARTUP_SAID = 'vitest could not start (Startup Error), ended there, not at its cap: ';
+/** A red check's words, and of them `lead`: what Briefy says before the run's own, which a line quoted from the run keeps in front. */
+type Led = { readonly evidence: string; readonly lead?: string };
+const led = (lead: string, own: string): Led => ({ evidence: `${lead}${own}`, ...(lead === '' ? {} : { lead }) });
 
 const STARTUP_CHARS = 600;
 
 /** Why a check failed: what it said failed and its own last words, after the limit where it hit one. One that failed
  *  saying nothing is said by its exit: the error's own message is the whole jailed command line, the sandbox's profile
  *  and all — a page of the jail where one word of the check belonged (rooms task row 4). */
-export const failedBy = (ran: Ran & { readonly killed: boolean; readonly cut?: true }, said: string, last: string, ms: number = KILL.verifyTimeoutMs): string => {
+export const failedBy = (ran: Ran & { readonly killed: boolean; readonly cut?: true }, said: string, last: string, ms: number = KILL.verifyTimeoutMs): Led => {
   // Ended at vitest's Startup Error (`check-lane.ts until`): that error is what it said, not its tail.
   const startup = ran.cut === true ? vitestStartupError(said) : null;
-  if (startup !== null) return `${STARTUP_SAID}${startup.slice(0, STARTUP_CHARS)}`;
+  if (startup !== null) return led(STARTUP_SAID, startup.slice(0, STARTUP_CHARS));
   const told = withRed(last, failureLines(said));
-  if (ran.killed) return told === '' ? pastTime(ms) : `${pastTime(ms)}${SAID_LAST}${told}`;
-  return told || `${ran.exit !== null ? `exited ${String(ran.exit)}` : 'did not run'}, saying nothing`;
+  if (ran.killed) return told === '' ? led(pastTime(ms), '') : led(`${pastTime(ms)}${SAID_LAST}`, told);
+  return led('', told || `${ran.exit !== null ? `exited ${String(ran.exit)}` : 'did not run'}, saying nothing`);
 };
 
 const SHA_CHARS = 8;
 /** **A failed check newer than the branch it judges** (S109, 2026-10-15): it landed on the landing branch after the task
  *  forked, so the branch may lack what it runs — #253's `screens` said only "exited 1, saying nothing". Said with the
  *  commit that added it, the fork point, and what to do; what the check itself said stays after. */
-export const landedAfter = (o: { readonly name: string; readonly added: string; readonly fork: string; readonly said: string }): string =>
-  `${o.name} was added to the landing branch at ${o.added.slice(0, SHA_CHARS)}, after this branch forked at ${o.fork.slice(0, SHA_CHARS)}, so this branch may lack what it runs — merge the landing branch into this branch and report again · it said: ${o.said}`;
+export const landedAfter = (o: { readonly name: string; readonly added: string; readonly fork: string; readonly said: string; readonly lead?: string | undefined }): Led =>
+  led(`${o.name} was added to the landing branch at ${o.added.slice(0, SHA_CHARS)}, after this branch forked at ${o.fork.slice(0, SHA_CHARS)}, so this branch may lack what it runs — merge the landing branch into this branch and report again · it said: ${o.lead ?? ''}`, o.said.slice((o.lead ?? '').length));
 
 /** **Which test files failed, in the runner's own words** (#184, 2026-10-13: a red main's brief kept 1 of its 14 failing
  *  files, and its worker ran all 6,111 tests to find the rest). vitest's and jest's ` FAIL  <file> > …`, one line per
@@ -395,15 +398,19 @@ export const failedCasesOf = (said: string): readonly string[] | null => {
   return named.some((m) => m[2] === undefined) || node === null ? null : [...new Set([...named.map((m) => `${m[1] ?? ''} > ${m[2] ?? ''}`), ...node])];
 };
 
-type Failed = { readonly evidence: string; readonly failedCases?: readonly string[] | null };
-/** What a red run failed, in one line: its first named failure with how many more, else the last line it printed. */
+type Failed = Led & { readonly failedCases?: readonly string[] | null };
+/** The run's own words of a red check: its evidence after Briefy's lead. */
+const ownOf = (c: Failed): string => (c.lead !== undefined && c.evidence.startsWith(c.lead) ? c.evidence.slice(c.lead.length) : c.evidence);
+/** What a red run failed, in one line: Briefy's lead where it has one, then its first named failure with how many more,
+ *  else the last line it printed. */
 export const failedLine = (c: Failed): string => {
   const names = c.failedCases ?? [], [first] = names;
-  return first === undefined ? (c.evidence.trim().split('\n').at(-1) ?? '') : `${first}${names.length > 1 ? ` and ${String(names.length - 1)} more` : ''}`;
+  return `${c.lead ?? ''}${first === undefined ? (ownOf(c).trim().split('\n').at(-1) ?? '') : `${first}${names.length > 1 ? ` and ${String(names.length - 1)} more` : ''}`}`;
 };
-/** The same as lines: each named failure up to `shown`, with how many more, else the last `shown` lines it printed. */
+/** The same as lines: Briefy's lead, then each named failure up to `shown` with how many more, else the last `shown` lines it printed. */
 export const failedLines = (c: Failed, shown: number): readonly string[] => {
-  const names = c.failedCases ?? [];
-  if (names.length === 0) return c.evidence.trim().split('\n').slice(-shown);
-  return names.length <= shown ? names : [...names.slice(0, shown), `and ${String(names.length - shown)} more failing cases`];
+  const names = c.failedCases ?? [], lead = c.lead === undefined ? [] : [c.lead.trimEnd()];
+  const own = ownOf(c).trim();
+  if (names.length === 0) return [...lead, ...(own === '' ? [] : own.split('\n').slice(-shown))];
+  return [...lead, ...(names.length <= shown ? names : [...names.slice(0, shown), `and ${String(names.length - shown)} more failing cases`])];
 };

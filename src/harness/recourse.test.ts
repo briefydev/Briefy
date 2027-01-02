@@ -15,6 +15,7 @@ import { OWNER_ACCEPTED, SINCE_DIFFERS } from '../core/words.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';
 import { REVIEW } from '../core/budgets.js';
 import { CUT_BEFORE } from '../core/fit.js';
+import { failedBy } from '../core/check-words.js';
 
 const REPORT: Report = { kind: 'report', summary: 'done: the sum test passes', changes: [{ path: 'sum.mjs', kind: 'modified', note: '' }], decisions: ['kept node:test'], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] };
 
@@ -164,6 +165,26 @@ describe('the user’s card, when the judge says ask', () => {
   it('kill: the ending quotes a failure by its name, else the last line the run printed, never a passing test’s line', async () => {
     expect(await endedOver(refusedBy(NOISY), 'kill')).toBe('verifier: test failed — not getting there — it said last: FAILED (failures=1)');
     expect(await endedOver({ passed: false, checks: [NAMED] }, 'kill')).toBe('verifier: test failed — not getting there — it said last: a.test.ts > adds and 1 more');
+  });
+
+  // Checks as the verifier writes them where Briefy says something before the run's own words: stopped at its limit
+  // (naming a failing file, so it is a failure and not a timeout alone), with no case names and with one; and ended at
+  // vitest's startup error.
+  const stopped = (failedCases: readonly string[]): Check => ({ name: 'test', ok: false, timedOut: true, failing: ['a.test.ts'], failedCases, ...failedBy({ exit: null, killed: true, stdout: NOISY, stderr: '' }, NOISY, NOISY) });
+  const STARTUP = '⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯\nError: [vitest-pool]: Worker exited unexpectedly\n\n\n';
+  const STARTED: Check = { name: 'test', ok: false, ...failedBy({ exit: 1, killed: false, cut: true, stdout: STARTUP, stderr: '' }, STARTUP, STARTUP) };
+
+  it('keeps what Briefy says before the run’s own words in front, on the failed row and on the card', async () => {
+    const [bare, named] = [stopped([]), stopped(['a.test.ts > adds'])];
+    expect(bare.lead).toContain('it ran past its time');
+    expect(STARTED.lead).toBe('vitest could not start (Startup Error), ended there, not at its cap: ');
+    const ended = (c: Check): Promise<string> => endedOver({ passed: false, checks: [c] }, 'kill');
+    expect([await ended(bare), await ended(named), await ended(STARTED)]).toEqual([`${bare.lead ?? ''}FAILED (failures=1)`, `${named.lead ?? ''}a.test.ts > adds`, `${STARTED.lead ?? ''}Error: [vitest-pool]: Worker exited unexpectedly`].map((said) => `verifier: test failed — not getting there — it said last: ${said}`));
+    const card = async (c: Check): Promise<readonly string[]> => (await endedOver({ passed: false, checks: [c] }, 'ask')).split('\n').slice(1);
+    expect((await card(bare)).slice(0, 2)).toEqual(['test:', (bare.lead ?? '').trimEnd()]);
+    expect((await card(bare)).at(-1)).toBe('FAILED (failures=1)');
+    expect(await card(named)).toEqual(['test:', (named.lead ?? '').trimEnd(), 'a.test.ts > adds']);
+    expect(await card(STARTED)).toEqual(['test:', (STARTED.lead ?? '').trimEnd(), 'Error: [vitest-pool]: Worker exited unexpectedly']);
   });
 
   it('the card lists the failures a run named, in place of its last lines', async () => {

@@ -86,6 +86,7 @@ describe('the same red', () => {
     const sh = (failed: number): { readonly file: string; readonly args: readonly string[] } => ({ file: '/bin/sh', args: ['-c', failing(failed)] });
     const gate = await command(await tempDir(), 'test', sh(2)), base = await command(link, 'test', sh(2), { whole: true });
     expect(gate.evidence.length).toBeLessThan(base.evidence.length);
+    expect([gate.exit, base.exit]).toEqual([1, 1]);
     expect(redSince(gate, base)).toEqual({ kind: 'before', old: [], by: 'words' });
     expect(redSince(gate, await command(link, 'test', sh(3), { whole: true }))?.kind).toBe('unread');
   });

@@ -9,7 +9,7 @@ import { scopedCheck } from './verify-scope.js';
 const green: Check = { name: 'test', ok: true, evidence: '63 passed' };
 const red: Check = { name: 'test', ok: false, evidence: '1 failed: mock-saves … then shows success' };
 /** A run killed at its time cap, as `verify.ts` says one: timed out, in `failedBy`'s words, no failure named. */
-const cut: Check = { ...red, timedOut: true, evidence: failedBy({ exit: null, killed: true, stdout: '', stderr: '' }, '', '') };
+const cut: Check = { ...red, timedOut: true, evidence: failedBy({ exit: null, killed: true, stdout: '', stderr: '' }, '', '').evidence };
 
 /** A check that answers these runs in turn, and counts how many were asked. */
 const runs = (...said: readonly Check[]): { readonly again: () => Promise<Check>; readonly asked: () => number } => {

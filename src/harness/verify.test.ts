@@ -1381,6 +1381,7 @@ describe('a task runs the checks that cover what it changed, and each test file 
     const changed = ['src/harness/verify.test.ts'];
     for (const selected of [
       { ok: false, evidence: 'selector exited 1' },
+      { ok: false, exit: 1, evidence: 'selector exited 1' },
       { ok: false, timedOut: true, evidence: 'selector timed out' },
       { ok: true, ungated: true, evidence: '[]' },
       { ok: true, evidence: '' },
@@ -1398,6 +1399,8 @@ describe('a task runs the checks that cover what it changed, and each test file 
       expect(result.ok).toBe(true);
       expect(result.evidence).toContain('own test passed\n· test selection failed, so the full declared check ran; select `');
       expect(result.evidence).toMatch(/`; exit: .+; first error line: .+$/su);
+      // A red run keeps its exit status (`verify.ts command`), and the note says it.
+      expect(result.evidence).toContain(`; exit: ${'exit' in selected ? String(selected.exit) : 'unavailable'};`);
     }
   });
 

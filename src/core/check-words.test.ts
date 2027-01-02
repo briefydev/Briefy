@@ -64,10 +64,10 @@ describe('the words a failed check says', () => {
   });
 
   it('lead with the limit a check was stopped at, then what failed before the last words reach', () => {
-    const killed = failedBy({ exit: null, killed: true, stdout: NODE, stderr: '' }, NODE, "    diff: 'simple'\n  }");
+    const killed = failedBy({ exit: null, killed: true, stdout: NODE, stderr: '' }, NODE, "    diff: 'simple'\n  }").evidence;
     expect(killed.split('\n')[0]).toBe('stopped at 5m00s: it ran past its time — it said last: ✖ one and two never both (0.5ms)');
     expect(failureLines(killed)[0]).toMatch(/^stopped at 5m00s/u);
-    expect(failedBy({ exit: 1, killed: false, stdout: '', stderr: '' }, '', '')).toBe('exited 1, saying nothing');
+    expect(failedBy({ exit: 1, killed: false, stdout: '', stderr: '' }, '', '').evidence).toBe('exited 1, saying nothing');
   });
 
   it('keeps errors outside named tests even when they fall outside the retained tail', () => {
@@ -80,7 +80,7 @@ describe('the words a failed check says', () => {
     const said = [log, header, log, assertion, 'Tests 1 failed (1)', diagnostic, error, last].join('\n');
     const expected = [header, assertion, 'tests: 1 failed', diagnostic, error];
     expect(failureLines(said)).toEqual(expected);
-    expect(failedBy({ exit: 1, killed: false, stdout: said, stderr: '' }, said, last)).toBe(`${expected.join('\n')}\n…\n${last}`);
+    expect(failedBy({ exit: 1, killed: false, stdout: said, stderr: '' }, said, last).evidence).toBe(`${expected.join('\n')}\n…\n${last}`);
   });
 
   it('keeps a timestamped error without a named test ahead of a stack-only tail', () => {
@@ -88,7 +88,7 @@ describe('the words a failed check says', () => {
     const last = '    at load (src/config.ts:1:1)\n'.repeat(30);
     const said = `${error}\n${last}`;
     expect(failureLines(said)).toEqual(['2026-10-29T17:51:04.517Z Error: could not load configuration']);
-    expect(failedBy({ exit: 1, killed: false, stdout: said, stderr: '' }, said, last)).toBe(`${error}\n…\n${last}`);
+    expect(failedBy({ exit: 1, killed: false, stdout: said, stderr: '' }, said, last).evidence).toBe(`${error}\n…\n${last}`);
   });
 
   it('keeps every clone’s two locations ahead of a consoleFull summary tail', () => {
@@ -108,7 +108,7 @@ describe('the words a failed check says', () => {
       '   src/harness/fourth.ts [201:4 - 208:5]',
       summary,
     ].join('\n');
-    const evidence = failedBy({ exit: 1, killed: false, stdout: said, stderr: '' }, said, summary);
+    const evidence = failedBy({ exit: 1, killed: false, stdout: said, stderr: '' }, said, summary).evidence;
     // One line a pair: the first line of a red check is what a failed task says (#58, 2026-12-16: a table border).
     expect(evidence.split('\n')[0]).toBe('Clone found (typescript): - src/harness/first.ts [12:3 - 18:8] (6 lines, 47 tokens) src/harness/second.test.ts [40:2 - 46:7]');
     expect(evidence).toContain(`${longPath} [101:1 - 108:2]`);
@@ -119,7 +119,7 @@ describe('the words a failed check says', () => {
 
   // 2026-10-13: a repo gives a slow check its own time (`.briefy.json` minutes), and the stop says that time.
   it('say the limit the repo gave the check, and read as a stop whatever that limit was', () => {
-    const fifteen = failedBy({ exit: null, killed: true, stdout: '', stderr: '' }, '', '', 15 * 60_000);
+    const fifteen = failedBy({ exit: null, killed: true, stdout: '', stderr: '' }, '', '', 15 * 60_000).evidence;
     expect(fifteen).toBe('stopped at 15m00s: it ran past its time');
     expect([ranPastTime(fifteen), ranPastTime('stopped at 5m00s: it ran past its time — it said last: x'), ranPastTime('stopped at the door: it said no')]).toEqual([true, true, false]);
   });
