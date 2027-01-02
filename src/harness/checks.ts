@@ -26,7 +26,7 @@ import { gitSaid } from '../core/sentences.js';
 import { execOff } from '../workers/spawn-off.js';
 import { daemonGit, defaultBranch, workerTree } from '../workers/daemon-git.js';
 import { globOf } from '../workers/check-files.js';
-import { landedAfter } from '../core/check-words.js';
+import { landedAfter, ledWith } from '../core/check-words.js';
 import { diffBase, landingTip } from './diff-base.js';
 import { asRepoPolicy, DEFAULT_REPO_POLICY, type RepoPolicy } from './light.js';
 import { writeWhole } from '../core/paths.js';
@@ -258,11 +258,11 @@ const addedAfter = async (cwd: string, fork: string, at: string, name: string): 
 /** **A failed check the landing branch added after the task forked** (S109), as the verifier says it: that, with what
  *  to do, never only its own failure — and still a failure, never skipped. `base` is the task's fork point (`taskDiffBase`)
  *  and `checksRef` the landing tip its checks are read at; a check the fork point declared already keeps its words. */
-export const newerSaid = async <C extends { readonly name: string; readonly ok: boolean; readonly evidence: string }>(o: { readonly cwd: string; readonly base: string; readonly checksRef: string | undefined }, c: C): Promise<C> => {
+export const newerSaid = async <C extends { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly lead?: string; readonly words?: string }>(o: { readonly cwd: string; readonly base: string; readonly checksRef: string | undefined }, c: C): Promise<C> => {
   if (c.ok || o.checksRef === undefined) return c;
   const added = await addedAfter(o.cwd, o.base, o.checksRef, c.name);
   if (!added.ok) return { ...c, evidence: `${c.evidence} · when ${c.name} reached the landing branch is not read: ${added.error}` };
-  return added.value === null ? c : { ...c, evidence: landedAfter({ name: c.name, added: added.value, fork: o.base, said: c.evidence }) };
+  return added.value === null ? c : ledWith(c, landedAfter({ name: c.name, added: added.value, fork: o.base }));
 };
 
 /** Where a task's diff starts, from its checkout and its row, at the checkout's HEAD (`diff-base.ts`): what the verifier,

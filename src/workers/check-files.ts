@@ -15,7 +15,7 @@
 // has it, and says so where that is red. The config a test or lint runner finds by itself (`check-configs.ts`) is treated
 // the same: a task may change it rightly, or to leave out the test it fails.
 import { posix } from 'node:path';
-import { inSeries } from '../core/series.js';
+import { inSeries } from '../core/series.js'; import { ledWith } from '../core/check-words.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { configsRead, sectionOf, type ConfigRead } from './check-configs.js';
@@ -424,11 +424,11 @@ const unlaid = (name: string, why: string): Unlaid => ({ name, ok: false, unrun:
  *  the change the task made to it is for a person to read. A red stays red. */
 const pinnedRow = <C extends Row>(ran: C, paths: readonly string[]): Pinned<C> => {
   const said = `this task changed ${ran.name}'s own files (${named(paths)}), so after it passed as the task left them it ran whole with them as the base has them`;
-  return { ...ran, pinned: paths, ...(ran.ok ? { warning: true as const, evidence: `warning: ${said}\n${ran.evidence}` } : { evidence: `${said}\n${ran.evidence}` }) };
+  return { ...(ran.ok ? { ...ran, warning: true as const, evidence: `warning: ${said}\n${ran.evidence}` } : ledWith(ran, `${said}\n`)), pinned: paths };
 };
 /** A check red as the task left its own files: its own row, the files named first. Its command may run the very
  *  program the task changed, such as `bun src/cli.ts --version`, which only this run reads as the task wrote it. */
-const leftRed = <C extends Row>(ran: C, paths: readonly string[]): C => ({ ...ran, evidence: `this task changed ${ran.name}'s own files (${named(paths)}), and as it left them the check failed\n${ran.evidence}` });
+const leftRed = <C extends Row>(ran: C, paths: readonly string[]): C => ledWith(ran, `this task changed ${ran.name}'s own files (${named(paths)}), and as it left them the check failed\n`);
 
 /** How a row says its command runs a file the base does not have yet, first on its evidence: `pinnedNote` finds it there. */
 const FIRST = 'warning: the base does not have what this check runs';

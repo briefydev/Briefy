@@ -204,10 +204,10 @@ const RAN_MARKER = 'briefy-test-ran ';
 /** **A run that tested nothing, as its check's row**, its last words `last`: one its runner says ran no test (`nothing`,
  *  `harness/nothing-ran.ts`) is a note. One whose program never started, where no test was counted before it, is not
  *  checked and still holds the work; with a count it is the red it is. Null for any other run. */
-export const idleRow = (r: Ran, last: string, nothing: (r: Ran) => boolean): { readonly ok: boolean; readonly ungated?: true; readonly notChecked?: true; readonly exit?: number | null; readonly evidence: string } | null => {
+export const idleRow = (r: Ran, last: string, nothing: (r: Ran) => boolean): { readonly ok: boolean; readonly ungated?: true; readonly notChecked?: true; readonly exit?: number | null; readonly evidence: string; readonly lead?: string } | null => {
   if (nothing(r)) return { ok: true, ungated: true, evidence: `${RAN_NOTHING}: ${last}` };
   const said = `${r.stdout}\n${r.stderr}`, counted = loadedRunOf(said) !== null || executionOf(said).ran.length > 0;
-  return couldNotStart(r.exit) && !counted ? { ok: false, notChecked: true, exit: r.exit, evidence: `${COULD_NOT_START}: ${last}` } : null;
+  return couldNotStart(r.exit) && !counted ? { ok: false, notChecked: true, exit: r.exit, ...led(`${COULD_NOT_START}: `, last) } : null;
 };
 
 /** Read whole runner output before its tail is cut. A module start or a picked file proves no case ran. */
@@ -318,27 +318,35 @@ export const vitestStartupError = (said: string): string | null => {
 };
 /** What a check ended at vitest's Startup Error says before the error. */
 const STARTUP_SAID = 'vitest could not start (Startup Error), ended there, not at its cap: ';
+/** A red check's words: all it says (`evidence`); of them `lead`, what Briefy says before the run's own, which a line
+ *  quoted from the run keeps in front; and `words`, the run's own, as kept, whatever is later said before or after them. */
+type Led = { readonly evidence: string; readonly lead?: string; readonly words?: string };
+const led = (lead: string, words: string): Led => ({ evidence: `${lead}${words}`, words, ...(lead === '' ? {} : { lead }) });
+/** A check as a receipt keeps it: without `words` and `lead`, which only the failed row and card read, never a receipt. */
+export const keptBody = (c: object): string => JSON.stringify(c, (key, value: unknown) => (key === 'words' || key === 'lead' ? undefined : value));
+/** `front` said before a check's words, and before its lead with them, so a line quoted from the run keeps it in front. */
+export const ledWith = <C extends Led>(c: C, front: string): C => ({ ...c, evidence: `${front}${c.evidence}`, lead: `${front}${c.lead ?? ''}` });
 
 const STARTUP_CHARS = 600;
 
 /** Why a check failed: what it said failed and its own last words, after the limit where it hit one. One that failed
  *  saying nothing is said by its exit: the error's own message is the whole jailed command line, the sandbox's profile
  *  and all — a page of the jail where one word of the check belonged (rooms task row 4). */
-export const failedBy = (ran: Ran & { readonly killed: boolean; readonly cut?: true }, said: string, last: string, ms: number = KILL.verifyTimeoutMs): string => {
+export const failedBy = (ran: Ran & { readonly killed: boolean; readonly cut?: true }, said: string, last: string, ms: number = KILL.verifyTimeoutMs): Led => {
   // Ended at vitest's Startup Error (`check-lane.ts until`): that error is what it said, not its tail.
   const startup = ran.cut === true ? vitestStartupError(said) : null;
-  if (startup !== null) return `${STARTUP_SAID}${startup.slice(0, STARTUP_CHARS)}`;
+  if (startup !== null) return led(STARTUP_SAID, startup.slice(0, STARTUP_CHARS));
   const told = withRed(last, failureLines(said));
-  if (ran.killed) return told === '' ? pastTime(ms) : `${pastTime(ms)}${SAID_LAST}${told}`;
-  return told || `${ran.exit !== null ? `exited ${String(ran.exit)}` : 'did not run'}, saying nothing`;
+  if (ran.killed) return told === '' ? led(pastTime(ms), '') : led(`${pastTime(ms)}${SAID_LAST}`, told);
+  return told === '' ? { evidence: `${ran.exit !== null ? `exited ${String(ran.exit)}` : 'did not run'}, saying nothing` } : led('', told);
 };
 
 const SHA_CHARS = 8;
 /** **A failed check newer than the branch it judges** (S109, 2026-10-15): it landed on the landing branch after the task
  *  forked, so the branch may lack what it runs — #253's `screens` said only "exited 1, saying nothing". Said with the
  *  commit that added it, the fork point, and what to do; what the check itself said stays after. */
-export const landedAfter = (o: { readonly name: string; readonly added: string; readonly fork: string; readonly said: string }): string =>
-  `${o.name} was added to the landing branch at ${o.added.slice(0, SHA_CHARS)}, after this branch forked at ${o.fork.slice(0, SHA_CHARS)}, so this branch may lack what it runs — merge the landing branch into this branch and report again · it said: ${o.said}`;
+export const landedAfter = (o: { readonly name: string; readonly added: string; readonly fork: string }): string =>
+  `${o.name} was added to the landing branch at ${o.added.slice(0, SHA_CHARS)}, after this branch forked at ${o.fork.slice(0, SHA_CHARS)}, so this branch may lack what it runs — merge the landing branch into this branch and report again · it said: `;
 
 /** **Which test files failed, in the runner's own words** (#184, 2026-10-13: a red main's brief kept 1 of its 14 failing
  *  files, and its worker ran all 6,111 tests to find the rest). vitest's and jest's ` FAIL  <file> > …`, one line per
@@ -358,4 +366,57 @@ export const failingFiles = (said: string): readonly string[] => [...new Set(sai
 export const failingOf = (said: string): { readonly failing?: readonly string[] } => {
   const failing = failingFiles(said);
   return failing.length === 0 ? {} : { failing };
+};
+
+/** vitest's ` FAIL  <file> > <case>`, or ` FAIL  <file> [ <file> ]` for a file that failed outside a case (its import, a
+ *  hook), and the first line of the error under it. vitest 4 puts the case's place after the file in a jailed check's run
+ *  (` FAIL  <file>:378:24 > <case>`): read as no case, ten tasks in a week were held "inconclusive" on a file red on the
+ *  base with the same case (#2349, 2026-10-28). */
+export const FAIL_LINE = /^\s*FAIL\s+(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?::\d+){0,2}(?: > (.+?))?(?: \[ \S+ \])?$/u;
+
+/** node's test runner under `✖ failing tests:`: `test at <file>:<line>:<col>`, its path from the run's folder, and on
+ *  the next line `✖ <case> (<time>)`. Read as `file > case`. **A red already on the base was charged to the task**
+ *  (the 17-job matrix, 2026-11-30: `node --test` red the same way before and after; no case was read on either side, so
+ *  the verifier's card blamed the task). An absolute path differs between
+ *  the two checkouts, so it is no name to compare: null, as a FAIL line with no case is, and as a file that did not load. */
+const NODE_AT = /^\s*test at (\S+?):\d+:\d+$/u;
+const NODE_CASE = /^\s*✖ (.+?) \(\d[\d.]*m?s\)$/u;
+/** The case a `test at` line and the line under it name: '' where they name none, null where its name cannot be told. A
+ *  file node could not load is counted as a test named by its own path: no case of it, as a FAIL line of a file alone. */
+const nodeCaseAt = (line: string, next: string): string | null => {
+  const at = NODE_AT.exec(line)?.[1];
+  const name = at === undefined ? undefined : NODE_CASE.exec(next)?.[1];
+  if (at === undefined || name === undefined) return '';
+  return at.startsWith('/') || at.startsWith('file:') || name === at ? null : `${at} > ${name}`;
+};
+const nodeCasesOf = (lines: readonly string[]): readonly string[] | null => {
+  const cases = lines.map((line, i) => nodeCaseAt(line, lines[i + 1] ?? ''));
+  return cases.includes(null) ? null : cases.filter((c): c is string => c !== null && c !== '');
+};
+
+/** Every case a run said failed, once, by its full name — `file > suite > case` — whatever it failed of. Null where a
+ *  FAIL names only its file: which of its cases failed cannot be told then (S259). */
+export const failedCasesOf = (said: string): readonly string[] | null => {
+  const lines = said.split('\n');
+  const named = lines.map((line) => FAIL_LINE.exec(line)).filter((m) => m !== null);
+  const node = nodeCasesOf(lines);
+  return named.some((m) => m[2] === undefined) || node === null ? null : [...new Set([...named.map((m) => `${m[1] ?? ''} > ${m[2] ?? ''}`), ...node])];
+};
+
+type Failed = Led & { readonly failedCases?: readonly string[] | null };
+const oneLine = (text: string): string => text.split('\n').map((line) => line.trim()).filter((line) => line !== '').join(' · ');
+/** What a red check failed, in one line: Briefy's lead, then the run's first named failure with how many more, else the
+ *  last line the run printed. A check with no words of a run's own, red by Briefy's word alone, says its first line. */
+export const failedLine = (c: Failed): string => {
+  const names = c.failedCases ?? [], [first] = names, words = c.words?.trim();
+  if (first !== undefined) return oneLine(`${c.lead ?? ''}${first}${names.length > 1 ? ` and ${String(names.length - 1)} more` : ''}`);
+  return words === undefined ? (c.evidence.split('\n')[0] ?? '') : oneLine(`${c.lead ?? ''}${words.split('\n').at(-1) ?? ''}`);
+};
+/** The same as lines: Briefy's lead, then each named failure up to `shown` with how many more, else the last `shown`
+ *  lines of the run's own words. A check with no words of a run's own says the last `shown` lines of all it says. */
+export const failedLines = (c: Failed, shown: number): readonly string[] => {
+  const names = c.failedCases ?? [], lead = c.lead === undefined || c.words === undefined ? [] : c.lead.trimEnd().split('\n');
+  const words = (c.words ?? c.evidence).trim();
+  if (names.length === 0) return [...lead, ...(words === '' ? [] : words.split('\n').slice(-shown))];
+  return [...lead, ...(names.length <= shown ? names : [...names.slice(0, shown), `and ${String(names.length - shown)} more failing cases`])];
 };

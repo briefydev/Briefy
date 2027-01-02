@@ -4,6 +4,7 @@ import { copyIncluded } from './worktree-include.js';
 import { PLUGIN, PLUGINS } from './own-files.js';
 import { commitFiles, gitSync, headSha, tempDir, tempRepo } from './fixture.js';
 import { err, ok } from '../core/result.js';
+import { failedBy, failedLine } from '../core/check-words.js';
 import { DECLARATION, declarationOf } from '../core/prefer.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -344,5 +345,10 @@ describe('a check’s own files', () => {
     const left: Row = { name: 'boot', ok: false, evidence: 'exited 1' };
     const row = await pinnedCheck({ check: { name: 'boot', run: 'true' }, cwd, ref: 'HEAD', from: 'HEAD', paths: ['src/cli.ts'], cut: cutBeside(cwd), asLeft: () => Promise.resolve(left) }, () => { pinned += 1; return Promise.resolve({ name: 'boot', ok: true, evidence: 'booted' }); });
     expect([row.ok, row.evidence, 'pinned' in row, pinned]).toEqual([false, "this task changed boot's own files (src/cli.ts), and as it left them the check failed\nexited 1", false, 0]);
+    // The failed row leads with that sentence, then what the run said last; a row with no words of a run's own says its first line.
+    const first = "this task changed boot's own files (src/cli.ts), and as it left them the check failed";
+    const said = 'boot: cannot read src/cli.ts\nexpected a version';
+    const spoke = await pinnedCheck({ check: { name: 'boot', run: 'true' }, cwd, ref: 'HEAD', from: 'HEAD', paths: ['src/cli.ts'], cut: cutBeside(cwd), asLeft: () => Promise.resolve({ ...left, ...failedBy({ exit: 1, killed: false, stdout: said, stderr: '' }, said, said) }) }, () => Promise.resolve(left));
+    expect([failedLine(row), failedLine(spoke)]).toEqual([first, `${first} · expected a version`]);
   });
 });

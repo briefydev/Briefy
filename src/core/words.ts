@@ -2,6 +2,7 @@
 import { localTryAgain } from './time.js';
 import { REVIEW } from './budgets.js';
 import { shownOf } from './fit.js';
+import type { Since } from './red-since.js';
 
 /** The lines of a text that say something. A blank row is not a line anyone reads, and two surfaces that count
  *  lines — what a repo's git output amounts to, what a reply costs the reader — must not disagree about it. */
@@ -262,6 +263,19 @@ export const acceptedOverRed = (failing: readonly string[]): string => `accepted
 /** What `/merge` does with work a verdict holds: its checks run again, and it lands only on green (`merge-into.ts gated`). */
 export const heldMerge = (id: string): string => `/merge ${id} checks it again and lands it if green, /drop ${id} discards it`;
 export const redAsBefore = (on: { readonly tests: number; readonly branch: string }): string => `still red, as before: ${plural(on.tests, 'test')} already failing on ${on.branch}`;
+/** Why two red runs of one check could not be told apart (`red-since.ts`). */
+export const SINCE_CUT = 'a run was cut short, so its whole output was not kept to compare';
+export const SINCE_DIFFERS = 'the two runs printed different output and do not name every failure they count';
+const exitWord = (code: number | null | undefined): string => (typeof code === 'number' ? `with ${String(code)}` : 'with no exit code');
+export const sinceExits = (now: number | null | undefined, then: number | null | undefined): string => `the two runs printed the same, but one exited ${exitWord(now)} and the other ${exitWord(then)}`;
+/** A refused check read against the commit its task began from, as the worker is told it beside what failed: the new
+ *  failures apart from the old, or why the two runs could not be told apart. '' where that adds nothing. */
+const sinceTold = (name: string, s: Since): string => {
+  if (s.kind === 'unread') return `- ${name} was red on the commit this task began from too, and the two runs could not be told apart: ${s.why}`;
+  return s.kind === 'new' && s.old.length > 0 ? `- ${name}: new since this task began: ${s.new.join(', ')}; failing before it too, and not this task's to fix: ${s.old.join(', ')}` : '';
+};
+/** Every such line, each on a line of its own after what failed. */
+export const toldSince = (all: readonly { readonly name: string; readonly since: Since }[]): string => all.map((s) => sinceTold(s.name, s.since)).filter((line) => line !== '').map((line) => `\n${line}`).join('');
 /** How the events of a taken refusal are worded (`recourse.ts`), one spelling with the pull request that reads them back
  *  (`pr-publication-evidence.ts`): who took it, and on what. */
 export const ACCEPTED_OVER = 'accepted the report over';

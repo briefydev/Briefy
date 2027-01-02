@@ -21,7 +21,7 @@ const verdict = (own: readonly Check[], rows: readonly Check[] = [row(own)]): Ve
 /** The starting commit red the same way for `names`, each failing one test; what it was asked, kept. */
 const onBase = (names: readonly string[], asked: string[] = []): ReadBase => (_id, red) => {
   asked.push(...red.map((c) => c.name));
-  return Promise.resolve({ branch: 'main', red: red.filter((c) => names.includes(c.name)).map((c) => ({ name: c.name, run: `cargo ${c.name}`, tests: 1 })) });
+  return Promise.resolve({ branch: 'main', red: red.filter((c) => names.includes(c.name)).map((c) => ({ name: c.name, run: `cargo ${c.name}`, tests: 1 })), since: [] });
 };
 const alerts = (h: ReturnType<typeof bootHarness>): readonly string[] => h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []));
 

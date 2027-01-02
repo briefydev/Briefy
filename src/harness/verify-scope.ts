@@ -3,7 +3,7 @@
 // A check killed at its cap proved nothing either way: it timed out, it did not fail (`recourse.ts`).
 import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { attempt, valueOr } from '../core/result.js';
+import { attempt, valueOr } from '../core/result.js'; import { ledWith } from '../core/check-words.js';
 import { changedTestArgs } from '../test-near.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { covered, fitOf, scopedRun, scopedWith, takesTests, testsOf, widerRun, type DeclaredCheck, type Form } from './checks.js';
@@ -33,7 +33,7 @@ export const timedOutOnly = (checks: readonly { readonly ok: boolean; readonly e
 };
 /** One red check that only ran past its time, as the verdict said it: it failed nothing, and it passed nothing. */
 const ranPastItsTime = (c: { readonly ok: boolean; readonly evidence: string }): boolean => !c.ok && c.evidence.startsWith(TIMED_OUT);
-export const saidTimedOut = (c: Check): Check => (statusOf(c) === 'timed out' && !c.evidence.startsWith(TIMED_OUT) ? { ...c, evidence: `${TIMED_OUT}${c.evidence}` } : c);
+export const saidTimedOut = (c: Check): Check => (statusOf(c) === 'timed out' && !c.evidence.startsWith(TIMED_OUT) ? ledWith(c, TIMED_OUT) : c);
 
 /** Refused by timeouts alone, each timed out on its full form, with a scoped check that passed: something failed to
  *  finish, nothing failed, and the work's own checks proved it — the verdict says so (`Verification.timedOut`). Per
