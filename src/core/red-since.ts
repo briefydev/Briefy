@@ -2,12 +2,12 @@
 // every gate, read from two runs of one check. The first reading that can answer gives it, and none guesses what the
 // output means from its words: the before-run passed, both runs named every failure they counted, or both printed the
 // same whole output with the same exit status. Anything else is `unread`.
-import { failedCasesOf, loadedRunOf } from './check-words.js';
+import { failedCasesOf, failedLines, loadedRunOf, unclocked } from './check-words.js';
 import { SINCE_CUT, SINCE_DIFFERS, sinceExits } from './words.js';
 
 /** What a run is read by: whether it passed, its exit status where it was kept, what it printed (a tail, where
  *  `failedCases` was read from all of it), and its whole output as one key, absent where the capture was cut. */
-export type RedRun = { readonly ok: boolean; readonly exit?: number | null; readonly evidence: string; readonly digest?: string; readonly failedCases?: readonly string[] | null };
+export type RedRun = { readonly ok: boolean; readonly exit?: number | null; readonly evidence: string; readonly digest?: string; readonly failedCases?: readonly string[] | null; readonly words?: string; readonly lead?: string };
 
 /** The evidence that answered: `run`, the before-run passed; `names`, both runs named every failure; `words`, both
  *  printed the same. */
@@ -18,7 +18,9 @@ type SinceBy = 'run' | 'names' | 'words';
 export type Since =
   | { readonly kind: 'new'; readonly new: readonly string[]; readonly old: readonly string[]; readonly by: SinceBy }
   | { readonly kind: 'before'; readonly old: readonly string[]; readonly by: SinceBy; readonly short?: true }
-  | { readonly kind: 'unread'; readonly why: string };
+  | { readonly kind: 'unread'; readonly why: string; /** The last lines the before-run printed, to compare by eye. */ readonly then: string };
+/** How many of the before-run's last lines an unread verdict keeps: as many as the refusal card shows. */
+const THEN_LINES = 10;
 
 /** The cases a run failed, by full name; null where it counted none or named fewer than it counted. */
 const casesOf = (r: RedRun): readonly string[] | null => {
@@ -37,9 +39,10 @@ const byNames = (now: readonly string[], then: readonly string[], ran: { readonl
 };
 
 const byWords = (now: RedRun, then: RedRun): Since => {
-  if (now.digest === undefined || then.digest === undefined) return { kind: 'unread', why: SINCE_CUT };
-  if (now.digest !== then.digest) return { kind: 'unread', why: SINCE_DIFFERS };
-  return now.exit === then.exit ? { kind: 'before', old: [], by: 'words' } : { kind: 'unread', why: sinceExits(now.exit, then.exit) };
+  const unread = (why: string): Since => ({ kind: 'unread', why, then: failedLines(then, THEN_LINES).join('\n') });
+  if (now.digest === undefined || then.digest === undefined) return unread(SINCE_CUT);
+  if (now.digest !== then.digest) return unread(SINCE_DIFFERS);
+  return now.exit === then.exit ? { kind: 'before', old: [], by: 'words' } : unread(sinceExits(now.exit, then.exit));
 };
 
 /** `now` read against `then`, the same check on the tree before the work; null where `now` passed. */
@@ -49,3 +52,16 @@ export const redSince = (now: RedRun, then: RedRun): Since | null => {
   const [named, before] = [casesOf(now), casesOf(then)];
   return named !== null && before !== null ? byNames(named, before, { now: ranIn(now), then: ranIn(then) }) : byWords(now, then);
 };
+
+/** **What a failed round is compared on across rounds**: each red check's new failures by name, where its verdict named
+ *  them, so a count moved by failures that were there before is no other failure; else its words with only the clock
+ *  masked (`unclocked`). A check not told apart from its red before has nothing new known, and is left out. Whatever else changed is progress, never the same failure: a wrong "progress" costs one
+ *  bounded round, a wrong "same" ends work that was moving. */
+export const failureKey = (checks: readonly Keyed[], since: readonly Told[] = []): string =>
+  checks.filter((c) => !c.ok && !unread(c, since)).map((c) => `${c.name}: ${newNames(since.find((s) => s.name === c.name)?.since) ?? unclocked(c.evidence)}`).join('\n');
+type Keyed = { readonly name: string; readonly ok: boolean; readonly evidence: string };
+type Told = { readonly name: string; readonly since: Since };
+const unread = (c: Pick<Keyed, 'name'>, since: readonly Told[]): boolean => since.some((s) => s.name === c.name && s.since.kind === 'unread');
+/** Every red left was not told apart from its red before the work: nothing new is known of any of it. */
+export const allUnread = (checks: readonly Keyed[], since: readonly Told[]): boolean => checks.some((c) => !c.ok) && checks.every((c) => c.ok || unread(c, since));
+const newNames = (s: Since | undefined): string | null => (s?.kind === 'new' && s.new.length > 0 ? [...s.new].sort().join('\n') : null);

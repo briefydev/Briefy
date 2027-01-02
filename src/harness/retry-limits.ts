@@ -17,7 +17,7 @@ import { pausedOutcome, type Progress } from './legs.js';
 
 export type DurableRefusals = { identity: RetryIdentity; state: RetryState };
 type Context = { readonly store: Store; readonly diagnosticCause?: RequestCause };
-const COUNTERS = ['known', 'retries', 'refused', 'startup', 'startupRetried', 'disputed', 'rewritten', 'reportRetried', 'status', 'grant'] as const;
+const COUNTERS = ['known', 'retries', 'refused', 'startup', 'startupRetried', 'disputed', 'rewritten', 'reportRetried', 'unreadSent', 'status', 'grant'] as const;
 const heldError = (why: string): Error => new Error(pausedOutcome(why));
 /** **Briefy's own bookkeeping, tried once more**: one retry with the reason, never a hold on a first error. A store
  *  call on the counters that fails — a locked store — is made again; only a second failure pauses the

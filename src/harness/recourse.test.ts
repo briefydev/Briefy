@@ -4,14 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { UNASKED, WITHDRAWN } from './ask.js';
 import { answering, bootHarness, judgeSaying, recordedHarness } from './fixture.js';
 import { arbiterOn, type Arbiter } from './arbiter.js';
-import type { ReadBase } from './base-red.js';
-import { afterRefusal, type Refusals } from './recourse.js';
+import type { BaseRed, ReadBase } from './base-red.js';
+import { afterRefusal, type Refused, type Refusals } from './recourse.js';
 import { fileParentGoal } from './accounting-parent.js';
 import type { Report } from '../workers/report.js';
 import type { Check, Verification } from './verify.js';
 import { pausedOutcome } from './legs.js';
 import { err, ok } from '../core/result.js';
-import { OWNER_ACCEPTED, SINCE_DIFFERS } from '../core/words.js';
+import { OWNER_ACCEPTED, SINCE_DIFFERS, UNREAD_ASK, unreadHeld } from '../core/words.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';
 import { REVIEW } from '../core/budgets.js';
 import { CUT_BEFORE } from '../core/fit.js';
@@ -197,7 +197,7 @@ describe('the user’s card, when the judge says ask', () => {
     const { judge } = judgeSaying({ recourse: { kind: 'retry', note: 'fix it' } });
     const since: ReadBase = () => Promise.resolve({ branch: 'main', red: [], since: [
       { name: 'test', since: { kind: 'new', new: ['a.test.ts > takes'], old: ['a.test.ts > adds'], by: 'names' } },
-      { name: 'lint', since: { kind: 'unread', why: SINCE_DIFFERS } },
+      { name: 'lint', since: { kind: 'unread', why: SINCE_DIFFERS, then: '' } },
     ] });
     const v: Verification = { passed: false, checks: [NAMED, { name: 'lint', ok: false, evidence: 'src/a.ts: 2 problems' }] };
     const next = await afterRefusal({ ...h, judge, onBase: since }, TASK, { v, report: REPORT }, fresh());
@@ -347,6 +347,37 @@ const backThenFailed = async (deps: Parameters<typeof afterRefusal>[0]): Promise
   expect(l.retries).toBe(1);
   expect(await afterRefusal(deps, TASK, refused, l)).toEqual({ outcome: err('verifier: test failed — the same check refused it twice with the same output — it said last: FAIL sum.test.mjs > adds') });
 };
+
+describe('a red check not told apart from its red before the task began', () => {
+  const notTold = (more: BaseRed['since'] = []): ReadBase => () => Promise.resolve({ branch: 'main', red: [], since: [{ name: 'test', since: { kind: 'unread', why: SINCE_DIFFERS, then: 'ImportError: no module y' } }, ...more] });
+  const refused = { v: refusedBy('ImportError: no module x'), report: REPORT };
+
+  it('goes back once in the task’s life with what it printed there, then is held on the user’s card, never failed', async () => {
+    const h = answering(bootHarness(), 'accept'), { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'not getting there' } }), l = fresh();
+    const deps = { ...h, judge, onBase: notTold(), nobodyAsked: () => true };
+    const back = await afterRefusal(deps, TASK, refused, l);
+    const retry = 'retry' in back ? back.retry : '';
+    expect(retry).toContain(`- test was red on the commit this task began from too, and the two runs could not be told apart: ${SINCE_DIFFERS}; the last lines it printed there:\n    ImportError: no module y`);
+    expect(retry.endsWith(`\n${UNREAD_ASK}`)).toBe(true);
+    expect([l.retries, l.unreadSent, asked.recourse.length, h.seen.some((e) => e.type === 'question.asked')]).toEqual([1, true, 0, false]);
+    // Any later round, a review's fix round with its rounds started over as much as the next: held for the user, whatever the dial.
+    l.retries = 0;
+    const held = await afterRefusal(deps, TASK, refused, l);
+    const card = h.seen.find((e) => e.type === 'question.asked');
+    expect(card?.type === 'question.asked' ? card.text.split('\n')[0] : '').toBe(unreadHeld(['test']));
+    expect([held, asked.recourse.length]).toEqual([{ outcome: ok(REPORT) }, 0]);
+  });
+
+  it('spends no round beside a new failure: the rounds and the same failure again are the new one’s', async () => {
+    const h = bootHarness(), l = fresh(), lint = (said: string): Check => ({ name: 'lint', ok: false, evidence: said, words: said });
+    const round = (test: string, count: number): Refused => ({ v: { passed: false, checks: [...refusedBy(test).checks, lint(`FAIL a.test.ts > takes\n Tests  ${String(count)} failed | 1 passed`)] }, report: REPORT });
+    const deps = { ...h, onBase: notTold([{ name: 'lint', since: { kind: 'new', new: ['a.test.ts > takes'], old: ['a.test.ts > adds'], by: 'names' } }]), nobodyAsked: () => true };
+    expect('retry' in (await afterRefusal(deps, TASK, round('ImportError: no module x', 2), l))).toBe(true);
+    // The check not told apart printed otherwise, and the old failures moved the count: still the same new failure.
+    const ended = await afterRefusal(deps, TASK, round('ImportError: no module z', 3), l);
+    expect('outcome' in ended && !ended.outcome.ok ? ended.outcome.error : '').toContain('the same check refused it twice with the same output');
+  });
+});
 
 describe('a red check whose run was refused a host', () => {
   it('goes back to the worker with what was refused beside what failed, and asks nobody', async () => {

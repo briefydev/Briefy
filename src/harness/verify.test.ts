@@ -13,7 +13,7 @@ import { bootHarness, freshStore } from './fixture.js';
 import { greenGateAt, greenGateHeads, useReceipts } from './receipts.js';
 import { createWorktree, uncommittedWork } from '../workers/worktree.js';
 import { emptyReport, type Report } from '../workers/report.js';
-import { failureKey } from './arbiter.js';
+import { failureKey } from '../core/red-since.js';
 import { KILL } from '../core/budgets.js';
 import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
 import { CUT_BEFORE } from '../core/fit.js';

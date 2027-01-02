@@ -271,10 +271,15 @@ export const sinceExits = (now: number | null | undefined, then: number | null |
 /** A refused check read against the commit its task began from, as the worker is told it beside what failed: the new
  *  failures apart from the old, or why the two runs could not be told apart. '' where that adds nothing. */
 const sinceTold = (name: string, s: Since): string => {
-  if (s.kind === 'unread') return `- ${name} was red on the commit this task began from too, and the two runs could not be told apart: ${s.why}`;
+  if (s.kind === 'unread') return `- ${name} was red on the commit this task began from too, and the two runs could not be told apart: ${s.why}${s.then === '' ? '' : `; the last lines it printed there:\n${s.then.split('\n').map((line) => `    ${line}`).join('\n')}`}`;
   return s.kind === 'new' && s.old.length > 0 ? `- ${name}: new since this task began: ${s.new.join(', ')}; failing before it too, and not this task's to fix: ${s.old.join(', ')}` : '';
 };
 /** Every such line, each on a line of its own after what failed. */
+/** What a retry adds where every red left could not be told apart from the same check's red before the task: said once
+ *  in the task's life (`recourse.ts unreadOnce`). */
+export const UNREAD_ASK = 'Each check still red failed on the commit this task began from too, and the two runs could not be told apart; what it printed there is above. Fix only what your change caused. If none of it is yours, say so in your report and change nothing.';
+/** The card such reds raise once that retry is spent: held for the user, never failed. */
+export const unreadHeld = (names: readonly string[]): string => `${names.join(', ')} failed here and on the commit this task began from, and the two runs could not be told apart; it was sent back once with both, so it waits on you`;
 export const toldSince = (all: readonly { readonly name: string; readonly since: Since }[]): string => all.map((s) => sinceTold(s.name, s.since)).filter((line) => line !== '').map((line) => `\n${line}`).join('');
 /** How the events of a taken refusal are worded (`recourse.ts`), one spelling with the pull request that reads them back
  *  (`pr-publication-evidence.ts`): who took it, and on what. */

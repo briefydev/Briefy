@@ -12,7 +12,7 @@ import { ranNothing } from './nothing-ran.js';
 import { isCode } from '../core/changes.js';
 import { addedAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, nameSaid, type DeclaredCheck } from './checks.js';
 import { isFlaky } from './steady.js';
-import { lateAlone, saidTimedOut, timedOutBeside } from './verify-scope.js';
+import { saidTimedOut, timedOutBeside } from './verify-scope.js';
 import { answersBrief, namesABrief } from './identity.js';
 import { NotLaunched, refusedSaid, type RefusedHosts } from '../workers/check-door.js'; import type { Jail, Jailed } from '../workers/jail.js';
 import { confidenceOf, type Report } from '../workers/report.js';
@@ -21,7 +21,7 @@ import { leftOut } from './verify-sparse.js';
 import { awayOf } from '../workers/head.js'; import { freshenInstalls, uncommittedWork } from '../workers/worktree.js'; import { lackedIn, lackedRow } from '../workers/lacked-below.js';
 import { unfaithfulNames, unfaithfulSaid } from '../workers/unfaithful.js';
 import { daemonGit, LISTING_BYTES } from '../workers/daemon-git.js';
-import { countedOutput, executionOf, failedBy, failedCasesOf, failingOf, idleRow, redDigest, vitestStartupError } from '../core/check-words.js'; import { printedSpellings } from '../core/same-path.js';
+import { countedOutput, executionOf, failedBy, failedCasesOf, failingOf, idleRow, lateAlone, redDigest, vitestStartupError } from '../core/check-words.js'; import { printedSpellings } from '../core/same-path.js';
 import { CHECKS_REFUSED, UNGATED, UNGATED_OWN } from '../core/words.js';
 import { notRead, reviewRan, unreadIn } from './reviewed.js';
 import { saidNo, testsTouched, TEST_FILES } from './test-files.js';
@@ -74,7 +74,7 @@ const EVIDENCE_CHARS = 600;
 const notRun = (e: Error): string => `did not run: ${e instanceof NotLaunched ? '' : 'no lane in the machine’s check queue — '}${e.message}`;
 
 /** The last `EVIDENCE_CHARS` of what a check printed, in whole lines **measured with their numbers masked**: a cut inside a
- *  duration, or one a longer duration moved, keyed two rounds of one failure as two (`arbiter.ts failureKey`), and the same
+ *  duration, or one a longer duration moved, keyed two rounds of one failure as two (`red-since.ts failureKey`), and the same
  *  check ran a third time. The last line, when it alone is over the budget, is cut to it and opens with the cut's mark. */
 const tail = (text: string): string => {
   const lines = text.trim().split('\n');
@@ -360,7 +360,7 @@ const gatedBy = (contract: Check, by: ProvedBy): Check => (by === 'project' ? co
 /** **The verifier's row for a refusal by the task's own checks** (`Verification.own`), and none where they all passed:
  *  red, so it vouches for nothing, and what a refusal names and sends back — each red one by its name on one line, then
  *  its words. Never one of theirs among the project's rows. Red only by running past their time, it is marked timed out:
- *  the user's to run again or take, as a project check's is, never the judge's (`verify-scope.ts lateAlone`). */
+ *  the user's to run again or take, as a project check's is, never the judge's (`check-words.ts lateAlone`). */
 export const OWN_REFUSED = 'the task’s own checks';
 export const ownRefused = (own: readonly Check[], red = own.filter((c) => !c.ok)): readonly Check[] => (red.length === 0 ? [] : [{ name: OWN_REFUSED, ok: false, declared: true, speaksFor: red.map((c) => c.name), evidence: red.map((c) => `${nameSaid(c.name)}: ${withRefused(c)}`).join('\n'), ...(red.every(lateAlone) ? { timedOut: true as const } : {}) }]);
 /** Each own check gates the task where the project declares checks, the user asked (`/checks`) or it builds the work; elsewhere a red one goes back once, then is a note. */

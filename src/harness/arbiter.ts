@@ -8,7 +8,6 @@
 //   (c) a task done → `none` · `one-call` · `session`: the review the task's size alone earns (`review.ts`).
 import { z } from 'zod';
 import { GOAL, KILL } from '../core/budgets.js';
-import { unclocked } from '../core/check-words.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { Once } from './answerer.js';
 import { reviewJson } from './review-output.js';
@@ -99,9 +98,3 @@ export const arbiterOn = (model?: JudgeModel): Arbiter => ({
 /** A line measured with every number masked whole, its decimals with it: a duration that grew a digit never moves
  *  a cut (`verify.ts tail`), and a pid in a temp path is no other failing case (`own-cases.ts`). */
 export const numbersMasked = (text: string): string => text.replaceAll(/\d+(?:\.\d+)?/gu, '#');
-
-/** What a failed round is compared on across rounds: each red check's words with only its clock masked
- *  (`check-words.ts unclocked`). Whatever else changed — a count, a name, in any runner's words — is progress, never
- *  the same failure: a wrong "progress" costs one bounded round, a wrong "same" ends work that was moving. */
-export const failureKey = (checks: readonly { readonly name: string; readonly ok: boolean; readonly evidence: string }[]): string =>
-  checks.filter((c) => !c.ok).map((c) => `${c.name}: ${unclocked(c.evidence)}`).join('\n');

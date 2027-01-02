@@ -14,7 +14,10 @@ const stateSchema = z.object({ revision: z.number().int().nonnegative(), known: 
    *  it read of the task (`harness/recourse.ts setApart`): one question while that stands. */
   wanted: z.object({ of: z.string(), asked: z.record(z.string(), z.boolean()) }).optional(),
   /** The headline of each round that left work on the branch, oldest first (`harness/readied.ts overRounds`). */
-  rounds: z.array(z.string()).optional() });
+  rounds: z.array(z.string()).optional(),
+  /** Reds not told apart from the same checks' reds before the task were sent back once (`harness/recourse.ts
+   *  unreadOnce`): once in the task's life, so every round after it holds. */
+  unreadSent: z.boolean().optional() });
 export type RetryState = z.infer<typeof stateSchema>;
 export type RetryIdentity = { readonly taskId: string; readonly taskAt: number; readonly stopRevision: number; readonly ownerRevision: number; readonly ownerToken: string; readonly request: string };
 export type TaskRetryStore = {
@@ -38,7 +41,7 @@ const stateOf = (row: Record<string, unknown> | undefined): RetryState => {
   const parsed: unknown = JSON.parse(row['state']);
   return stateSchema.parse(parsed);
 };
-const FLAGS = ['startupRetried', 'disputed', 'rewritten', 'reportRetried'] as const;
+const FLAGS = ['startupRetried', 'disputed', 'rewritten', 'reportRetried', 'unreadSent'] as const;
 const IDENTITY = ['taskId', 'taskAt', 'stopRevision', 'ownerRevision', 'ownerToken', 'request'] as const;
 const monotone = (before: RetryState, after: RetryState): boolean => after.known === before.known && after.retries >= before.retries && after.startup >= before.startup && FLAGS.every((key) => !before[key] || after[key]);
 const guardIdentity = (identity: RetryIdentity, live: RetryIdentity, authority: TaskPatch): void => {
@@ -100,7 +103,7 @@ export const taskRetryStore = (db: Db, stores: Deps): TaskRetryStore => {
         if (Number(save.run(JSON.stringify(next), identity.taskId, identity.taskAt, JSON.stringify(before)).changes) !== 1) throw new Error('attempt closure was refused');
       });
     }),
-    freshTaskRetries: (identity, expected) => attempt(() => write(identity, expected, (before) => ({ ...initial({ known: true }), reportRetried: before.reportRetried, ...(before.wanted === undefined ? {} : { wanted: before.wanted }), ...(before.rounds === undefined ? {} : { rounds: before.rounds }) }))),
+    freshTaskRetries: (identity, expected) => attempt(() => write(identity, expected, (before) => ({ ...initial({ known: true }), reportRetried: before.reportRetried, ...(before.wanted === undefined ? {} : { wanted: before.wanted }), ...(before.rounds === undefined ? {} : { rounds: before.rounds }), ...(before.unreadSent === true ? { unreadSent: true } : {}) }))),
     keepTaskRetries: (identity, expected, next) => attempt(() => write(identity, expected, (before) => {
       const state = stateSchema.parse(next);
       guardReportRetry(identity.taskId, before, state);

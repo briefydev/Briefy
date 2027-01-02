@@ -69,7 +69,7 @@ describe('the same red', () => {
     const t = await taskPast('a.ts', (dir) => keyed(2, dir));
     const said = await t.ask(keyed(1, t.repo));
     expect(said.red).toEqual([]);
-    expect(said.since).toEqual([{ name: 'test', since: { kind: 'unread', why: 'the two runs printed the same, but one exited with 1 and the other with 2' } }]);
+    expect(said.since).toEqual([{ name: 'test', since: { kind: 'unread', why: 'the two runs printed the same, but one exited with 1 and the other with 2', then: 'ImportError: no module x' } }]);
   });
 
   it('passes on what is new by name, and what failed there too', async () => {

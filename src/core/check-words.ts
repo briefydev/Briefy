@@ -17,8 +17,24 @@ const PAST_TIME = ': it ran past its time';
 
 /** **A run's words as two runs of one thing compare**: what a clock measured is masked — a time of day, a number with
  *  a time unit, any decimal — and nothing else. A count stays, in whatever words its runner says it: 12 failing then 1
- *  is another output (`arbiter.ts failureKey`, `base-red.ts`). */
+ *  is another output (`red-since.ts failureKey`, `base-red.ts`). */
 export const unclocked = (said: string): string => said.replace(/(?<![\d.])(?:\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?|\d+\.\d+(?:\s?m?s\b)?|\d+\s?m?s\b)/gu, '#');
+
+/** **Late alone**: red only by running past its time, before it named a failing file — the user's to run again or take
+ *  (`recourse.ts`: "Timeouts alone are no failure to judge"), never a failure the judge may end a task on. */
+export const lateAlone = (c: { readonly timedOut?: boolean; readonly failing?: readonly string[] }): boolean => c.timedOut === true && (c.failing ?? []).length === 0;
+
+const CUT_PART = 'its run was stopped at its time limit and not all of it ran';
+/** A check that ran past its time, by name, with the files it named as failing before it was cut. */
+const lateWords = (c: LateCheck): string => (lateAlone(c) ? c.name : `${c.name} (${CUT_PART}; it named ${(c.failing ?? []).join(', ')} as failing)`);
+type LateCheck = { readonly name: string; readonly timedOut?: boolean; readonly failing?: readonly string[] };
+/** The same for a verdict's red checks (`recourse.ts timedOut`): its checks, its card, and what a retry is told. Only
+ *  where none named a failure did nothing fail. */
+export const lateSaid = (red: readonly LateCheck[]): { readonly late: string; readonly text: string; readonly again: string } => {
+  const late = red.map(lateWords).join(', ');
+  const [text, again] = red.every(lateAlone) ? [' — not failed; nothing failed', 'nothing failed: '] : ['', ''];
+  return { late, text: `\`${late}\` timed out${text}`, again: `${again}${late} timed out at its cap; report again as it stands so the checks run again` };
+};
 
 /** **A red run's whole output as one key**, so two runs compare in one form whatever each keeps to show: its folder, in
  *  each spelling given (the longest first, as one may hold another), and its clock taken out. A count and every other
