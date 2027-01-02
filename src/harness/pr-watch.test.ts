@@ -82,7 +82,7 @@ describe('PR facts refresh', () => {
     const tasks = vi.spyOn(goalTasks, 'goalTasksMerged').mockImplementation(async (_store, _git, _repo, goal) => {
       await hold();
       store.updateTask('85', { state: 'merged' });
-      const saved = goal.finish?.();
+      const saved = goal.finish?.(['85']);
       if (saved !== undefined && !saved.ok) throw saved.error;
       return ['85'];
     });

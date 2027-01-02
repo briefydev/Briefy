@@ -23,13 +23,15 @@ const SRC = join(import.meta.dirname, '..');
  *  merge made on GitHub (row 1, 2026-09-24): it writes `merged` only when GitHub says the PR merged. A room's
  *  `/done` (rooms task row 4) is a verifier's outcome too: the repo's checks run through `verifyWorktree` in the
  *  room's jail, and it says done only where they passed. A goal's merge, by either of those two, takes its landed
- *  tasks with it (`goal-tasks.ts`, the 5-of-66 study): `merged` only where git shows the task's branch in the goal's.
+ *  tasks with it (`goal-tasks.ts`, the 5-of-66 study): `merged` only where git shows the task's branch in the goal's; and
+ *  its undo puts them back to the done they already were, with it.
  *  `landed.ts` holds the merge's own record since task row 102, and says `merged` of work git shows landed. */
 const MAY_FINISH: readonly string[] = [
   'harness/tasks.ts', 'harness/legs.ts', 'harness/task-completion.ts', 'harness/results.ts', 'harness/pr-watch.ts', 'harness/room-done.ts', 'harness/goal-tasks.ts', 'harness/landed.ts',
   'harness/pr-merge-landed.ts', // The PR watch's transactional recording of an observed GitHub merge.
   'core/worker-plan.ts', // These are a worker's plan steps, never a task's row.
   'browser/job.ts', // These are the steps of a browser goal, never a task's row.
+  'memory/reversal.ts', 'memory/goal-completion.ts', // These check an undo before it is written, and write no row.
 ];
 
 /** The supervisor's own surfaces: the calls it makes and the loops it runs. None of them may say a task is done —

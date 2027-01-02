@@ -663,6 +663,16 @@ describe('a goal done and waiting on your merge', () => {
     expect(goalRow(boardOf({ ...f, watched: reduceWatched(f.watched, doneOf('g1', 1)) }, { focused: false }))).toBeUndefined();
   });
 
+  // A merge the user undid puts the goal back on their merge, as a reopen lists it (`readyGoals` reads every done goal).
+  it('stands under needs you again once its merge is undone', () => {
+    const f = frameInput();
+    const merged = [doneOf('g1'), ev({ type: 'goal.merged', goalId: 'g1', branch: 'feat/search' })].reduce(reduceWatched, f.watched);
+    expect(goalRow(boardOf({ ...f, watched: merged }, { focused: false }))).toBeUndefined();
+    const undone = reduceWatched(merged, ev({ type: 'goal.reverted', goalId: 'g1', branch: 'feat/search', summary: '#5 done: a', tasks: ['5'] }));
+    expect(goalRow(boardOf({ ...f, watched: undone }, { focused: false }))).toMatchObject({ section: 'needs you', kind: 'ready' });
+    expect(goalRow(boardOf({ ...f, watched: undone }, { focused: false }))?.chips.map((chip) => chip.line)).toEqual(['/merge g1', '/review g1']);
+  });
+
   it('comes back on a reopen from what `status` says, its news long out of the tail', () => {
     const f = frameInput();
     const b = boardOf({ ...f, watched: openedWatched([{ goalId: 'g1', line: 'add search and export' }]) }, { focused: false });

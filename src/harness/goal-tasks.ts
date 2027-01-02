@@ -4,14 +4,15 @@
 // conflict nobody resolved — stays `done`. An enclosing landing commits its own rows and event with these tasks, after
 // all git reads settle. Carried tasks have no task.merged event: only the whole goal landed, so no child gets an undo
 // or a learned rule.
-import { ok, orThrow, type Git, type Result } from '../core/result.js';
+import { attempt, ok, orThrow, type Git, type Result } from '../core/result.js';
 import type { Store, TaskRow } from '../memory/store.js';
-import type { EventBus } from '../core/events.js';
+import type { EventBus, Stamped } from '../core/events.js';
 import { latestCompletion } from '../memory/task-completion.js';
 import { fixesIn } from './fix-line.js';
-import { board } from './task-row.js';
+import { board, moveTask } from './task-row.js';
+import { reversalMoves } from '../memory/reversal.js';
 
-type Reconciliation = { readonly finish?: () => Result<void, Error> };
+type Reconciliation = { readonly finish?: (carried: readonly string[]) => Result<void, Error> };
 type Goal = { readonly id: string; readonly branch: string } & Reconciliation;
 type TaskStore = Pick<Store, 'tasks' | 'task' | 'transaction' | 'updateTask'>;
 
@@ -54,7 +55,7 @@ export const goalTasksMerged = async (store: TaskStore, git: Git, repo: string, 
       const kept = markCarried(store, row, goal);
       if (!kept.ok) return kept;
     }
-    return goal.finish?.() ?? ok(undefined);
+    return goal.finish?.(went.map((row) => row.id)) ?? ok(undefined);
   });
   if (!saved.ok) throw saved.error;
   return went.map((row) => row.id);
@@ -129,3 +130,12 @@ export const taskFixesMerged = async (o: { readonly store: FixStore; readonly bu
     return [];
   }
 };
+
+/** A merge undone, saved: each task back to `done` on its own receipt, then the goal, or none of it. The ids of the tasks
+ *  that went back with a goal. */
+export const restoreReversal = (store: Store, publish: (e: Stamped) => void, row: { readonly kind: 'task' | 'goal'; readonly id: string }, repo: string): Result<readonly string[], Error> => store.transaction(() => attempt(() => {
+  const { parts, goal } = reversalMoves(store, row, repo);
+  for (const p of parts) orThrow(moveTask({ store, bus: { inject: publish } }, { id: p.row.id, expectedState: 'merged', publish }, { state: 'done', fromStates: ['merged'], landed: '', ...p.patch }, p.event));
+  if (goal !== null) orThrow(store.writeRowEvent({ kind: 'goal', id: row.id, expectedState: 'merged', patch: { state: 'done', fromStates: ['merged'], landed: '', gated: '' } }, goal, publish));
+  return goal?.tasks ?? [];
+}));

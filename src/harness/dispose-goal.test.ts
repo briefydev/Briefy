@@ -1,11 +1,13 @@
 // First: it and `merge-into.js` import each other, and the stand-in below holds only where this one loads before it.
 import { mergeTask } from './results.js';
+import { restoreReversal } from './goal-tasks.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apart, disposeGoal, goalDisposition, type GoalInput } from './dispose-goal.js';
 import { createBus } from '../core/events.js';
-import { err, ok, valuesOf } from '../core/result.js';
-import { goalIn, type Origin, type Store } from '../memory/store.js';
+import { err, ok, valuesOf, type Result } from '../core/result.js';
+import { takenBack } from './merge-wait.js';
+import { goalIn, taskIn, type Origin, type Store } from '../memory/store.js';
 import { reviewRef } from './review-fixture.js';
 import { freshStore, markRemoved, settled } from './fixture.js';
 import { createDisposition, disposeOf, type Verdict } from './disposition.js';
@@ -367,6 +369,14 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     expect(fakeDone(store, task, { branch: 'feat/reports', base: reviewRef('reports-base'), adapter: 'codex' }).ok).toBe(true);
     return { store, bus, goal, task };
   };
+  /** The reports task reviewed clear on its row, up to its branch's head. */
+  const reviewedOnRow = (store: Store, task: string): void => {
+    expect(store.updateTask(task, { reviewFindings: '[]', review: { state: 'reviewed', blocking: 0, other: 0, confidence: 1, upTo: REPORTS_HEAD } }).ok).toBe(true);
+  };
+  /** …and its clear verdict on the log. */
+  const reviewedOnLog = (store: Store, task: string): void => {
+    expect(store.nextSeq({ type: 'task.reviewed', taskId: task, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [], at: 1 })).not.toBeNull();
+  };
   /** The goal said done on full-auto: what its disposition merged, and what its row says after. */
   const disposedAs = async (o: Pick<ReturnType<typeof reportsPart>, 'store' | 'bus' | 'goal'>, expected: readonly [readonly string[], string]): Promise<void> => {
     const merged: string[] = [];
@@ -388,7 +398,7 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     // The checkout declares one check, and the task's branch sits at REPORTS_HEAD with one source file changed: git
     // says so, and nothing else.
     const { store, bus, goal, task } = reportsPart();
-    expect(store.updateTask(task, { reviewFindings: '[]', review: { state: 'reviewed', blocking: 0, other: 0, confidence: 1, upTo: REPORTS_HEAD } }).ok).toBe(true);
+    reviewedOnRow(store, task);
     const resolved = taskOf(store, 'resolve goal/reports', goal, MERGE_FIX);
     const looked = taskOf(store, 'find where the reports page reads its data', goal);
     expect(fakeDone(store, resolved, { branch: 'goal/reports', dependsOn: JSON.stringify([task]) }).ok).toBe(true);
@@ -402,8 +412,39 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     markRemoved(store, letGo);
     expect(fakeGoalDone(store, goal, '').ok).toBe(true);
     // Reviewed clear by the daemon before this one: on the log, never on this process's bus.
-    expect(store.nextSeq({ type: 'task.reviewed', taskId: task, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [], at: 1 })).not.toBeNull();
+    reviewedOnLog(store, task);
     await disposedAs({ store, bus, goal }, [recorded ? [goal] : [], left]);
+  });
+
+  // At full auto a goal lands by itself, so its undo must hold: nothing the undo says, and no disposition started again
+  // over the same store, as a restarted daemon starts one, merges it or asks for a pull request again.
+  it('lands a goal once, and after its undo no disposition lands or publishes it again, one started afresh included', async () => {
+    const { store, bus, goal, task } = reportsPart();
+    reviewedOnRow(store, task);
+    expect(fakeGoalDone(store, goal, '').ok).toBe(true);
+    reviewedOnLog(store, task);
+    // The disposition's merge road, the pull request one too (`pr-auto.ts`): each call lands it, as `markMerged` and
+    // `goal-tasks.ts markCarried` leave the rows.
+    const asked: string[] = [];
+    const merge = (id: string): Promise<Result<string, string>> => {
+      asked.push(id);
+      expect(store.writeRowEvent({ kind: 'goal', id, expectedState: 'done', patch: { state: 'merged', fromStates: ['done'], landed: REPORTS_HEAD } },
+        { type: 'goal.merged', goalId: id, branch: 'goal/reports', sha: REPORTS_HEAD, carried: [task], repo: '', at: 2 }, bus.inject).ok).toBe(true);
+      expect(store.updateTask(task, { state: 'merged' }).ok).toBe(true);
+      return Promise.resolve(ok(''));
+    };
+    const first = createDisposition({ store, bus, cwd: '', profile: () => 'full-auto', merge });
+    bus.emit({ type: 'goal.done', goalId: goal, summary: '#1 done', done: 1, failed: 0, notes: 0 });
+    await vi.waitFor(() => { expect(asked).toEqual([goal]); });
+    // Undone: every subscriber hears `goal.reverted` and the task's `task.reverted` as they are written.
+    expect(valuesOf(restoreReversal(store, bus.inject, { kind: 'goal', id: goal }, ''))).toEqual([task]);
+    first.stop();
+    // Started again over the same store, it hears what the undo wrote once more, as a reconnect replays it.
+    const again = createDisposition({ store, bus, cwd: '', profile: () => 'full-auto', merge });
+    for (const e of valuesOf(store.recent(['goal.reverted', 'task.reverted'], 10))) bus.inject(e);
+    // Every subscriber picks its events as they come: neither is a `goal.done` or a `task.done`, so nothing is decided.
+    expect([asked, goalIn(store, goal)?.state, taskIn(store, task)?.state, takenBack(store, goal)]).toEqual([[goal], 'done', 'done', 'its merge was undone']);
+    again.stop();
   });
 
   // Removed after its work landed on the goal branch: that work is the goal's, so it is reviewed as any.

@@ -61,6 +61,10 @@ export const setAsideSpent = async (git: Git, repo: string, rows: readonly Spent
   return gone;
 };
 
+/** Whether a set-aside row's name is another branch now: put back, it would be read as that branch's work. */
+export const nameTaken = async (git: Git, repo: string, row: { readonly id: string; readonly branch: string | null }): Promise<boolean> =>
+  (row.branch ?? '') !== '' && (await has(git, repo, asideRef(row.id))) && (await has(git, repo, `refs/heads/${row.branch ?? ''}`));
+
 /** `^Z` on a merge, or a resume: the branch back at the tip it was set aside at, so the task can go on. */
 export const putBack = async (git: Git, repo: string, { id, branch = '' }: { readonly id: string; readonly branch?: string | null }): Promise<void> => {
   if (branch === null || branch === '' || (await has(git, repo, `refs/heads/${branch}`)) || !(await has(git, repo, asideRef(id)))) return;

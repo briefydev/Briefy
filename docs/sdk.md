@@ -237,7 +237,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `task.diff` · `task.report` · `task.findings` · `task.cost` | `taskId` | what it changed · its report · what the review found · what it cost, by leg |
 | `task.image` | `taskId`, `path` | one picture of a task's for a client with no disk here (a phone): `{path, mediaType, width, height, bytes, base64}`, a JPEG or PNG of at most 200,000 base64 characters, made smaller on macOS when it is larger (`bytes` is the file's own size). `path` is inside the task's checkout, links followed, or a picture a phone sent with a line; only png, jpg, jpeg, gif, webp and heic files that really are pictures |
 | `task.events` · `task.timeline` | `taskId` | its last events · its calls, turn by turn |
-| `task.merge` · `task.pr` · `task.revert` | `taskId` | merges it into the branch kept with it (see `task.into`) · opens or updates its pull request · takes a merge back; `task.pr` refuses a task that belongs to planned work and names `/pr <goalId>` to publish that work's branch instead |
+| `task.merge` · `task.pr` · `task.revert` | `taskId` | merges it into the branch kept with it (see `task.into`) · opens or updates its pull request · takes a merge back, a goal's too where `taskId` is a goal id; `task.pr` refuses a task that belongs to planned work and names `/pr <goalId>` to publish that work's branch instead |
 | `task.review` | `taskId`, `again?` | reviews it (again) |
 | `task.hunks` | `taskId`, `file?`, `all?` | its change, hunk by hunk; `uncommitted` names the files its checkout holds that no commit has, where its branch is what is shown |
 | `task.conflicts` | `taskId` | what merging it would meet, for its merge card: `{said}`, the files its branch conflicts in against the branch it lands on and what `/merge` would then do, or `''` for a clean merge, one that could not be read, a goal's task, or a merge through the merge queue |
@@ -394,7 +394,7 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   own branch is being checked now), `goal.waiting` (a task of it stopped, or every task it has left is paused: the work
   waits on a person, once for each time it comes to wait. `reason` names every paused task, why, and the command or the
   open card that lifts it; `taskId` is the first of them; with the user's own words for the work), `goal.owner` (`goalId`, `owner`: the user's whole words for the work after more were added to
-  it, earlier feedback included), `goal.merged` (with `into`, the branch it landed on, where known, and `nothing: true` with `sha: ''` where no commit was made), `goal.done`.
+  it, earlier feedback included), `goal.merged` (with `into`, the branch it landed on, where known, `nothing: true` with `sha: ''` where no commit was made, and `carried`, the tasks its landing moved with it), `goal.reverted` (`^Z` undid a goal's merge: `tasks`, those that went back to done with it, each with its own `task.reverted`, and `completion`, its `goal.done` receipt, read again), `goal.done`.
 - **Landing:** `merge.red` (a task's merge the project's own checks held back on the merged tree: the work, the branch, the checks that were red), `merge.conflicted` (a merge into your branch refused on a conflict: the work, the branch, every path that
   conflicts — what files the one fix that brings your branch into the work).
 - **Workers:** `worker.text` (it and `worker.tool` carry `thought` where they came right after the worker thought: the

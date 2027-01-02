@@ -9,7 +9,10 @@ import { bootHarness, filedTask, freshStore, held, recording } from './fixture.j
 import { gateRecorder, greenGateAt, receipted, useReceipts, type ReceiptRequest } from './receipts.js';
 import { flakyOf } from './steady.js';
 import { clean, type Check } from './verify.js';
-import { beforeCompletion, recordCompletion, restoreTaskCompletion } from './task-completion.js';
+import { beforeCompletion, recordCompletion } from './task-completion.js';
+import { checkReversal, goalUndone } from '../memory/reversal.js';
+import { restoreReversal } from './goal-tasks.js';
+import { takenBack } from './merge-wait.js';
 import { createCompletions } from './completion-run.js';
 import * as completionRun from './completion-run.js';
 import { checklessRepo, legProgress, roomDoneAt } from './task-fixture.js';
@@ -18,14 +21,15 @@ import { launchWith, terminalWith } from '../workers/terminal-env-fixture.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import { LIFECYCLE } from '../core/lifecycle.js';
 import { announce, pausedOutcome, reportLeg } from './legs.js';
-import { goalRequest, keepGoalCompletion } from '../memory/goal-completion.js';
-import { taskIn, type Store } from '../memory/store.js';
+import { goalCompletionBasis, goalRequest, keepGoalCompletion } from '../memory/goal-completion.js';
+import { goalIn, taskIn, type Store } from '../memory/store.js';
 import { createCurator } from '../memory/curator.js';
 import { openDb } from '../memory/db.js';
 import { emptyCheckpoint, emptyReport } from '../workers/report.js';
 import { adapterOf, mustBoot, NO_AUTH, oneActAdapter } from '../evals/kit.js';
 import type { Worker, WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
-import { approveGoal, approvedGoalDone, finishAcceptedParts } from './accepted-goal-fixture.js';
+import { approveGoal, approvedGoalDone, finishAcceptedParts, goalOf } from './accepted-goal-fixture.js';
+import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { createBus } from '../core/events.js';
 import { candidateOf } from './learned.js';
 import * as workerAnswer from './worker-answer.js';
@@ -1169,7 +1173,7 @@ describe('durable task completion evidence', () => {
       expect(valueOf(store.findReceipt(completion.receipt))).not.toBeNull();
       expect(valueOf(store.findReceipt(goalProof))).not.toBeNull();
       for (const key of acceptedProofs) expect(valueOf(store.findReceipt(key))).not.toBeNull();
-      expect(restoreTaskCompletion({ store, bus }, h.id, h.repo).ok).toBe(true);
+      expect(restoreReversal(store, bus.inject, { kind: 'task', id: h.id }, h.repo).ok).toBe(true);
       expect(taskIn(store, h.id)?.state).toBe('done');
       expect(store.writeRowEvent({ kind: 'goal', id: goal, patch: { state: 'done' } }, { ...event, repo: event.repo ?? '' }, bus.inject).ok).toBe(true);
     } finally { store.close(); }
@@ -1178,13 +1182,101 @@ describe('durable task completion evidence', () => {
   it('keeps reversal lessons about the original work while the board says its merge was undone', async () => {
     const h = await mergedCompletionWork();
     try {
-      valueOf(restoreTaskCompletion(h, h.id, h.repo));
+      valueOf(restoreReversal(h.store, h.bus.inject, { kind: 'task', id: h.id }, h.repo));
       const event = valueOf(h.store.events(h.id, 1, ['task.reverted']))[0];
       expect(event).toMatchObject({ type: 'task.reverted', summary: h.report.summary });
       if (event === undefined) throw new Error('missing reversal');
       expect(candidateOf(h.store, event)?.shall).toBe(`not land ${h.report.summary} the way #${h.id} did — its merge was undone`);
       expect(taskIn(h.store, h.id)?.summary).toBe(`merge undone: ${h.report.summary}`);
     } finally { h.store.close(); }
+  });
+
+  /** A goal settled done on its receipt with `parts`, then landed: the goal merged, and its tasks with it. */
+  const landedGoal = (o: ReturnType<typeof recording> & { readonly store: Store }, parts: readonly string[]): readonly [string, readonly string[]] => {
+    const goal = valueOf(o.store.addGoal('two parts'));
+    valueOf(o.store.updateGoal(goal, { state: 'running' }));
+    const ids = approvedGoalDone(o, goal, 'both landed', parts);
+    valueOf(o.store.writeRowEvent({ kind: 'goal', id: goal, expectedState: 'done', patch: { state: 'merged', fromStates: ['done'], landed: 'abc' } },
+      { type: 'goal.merged', goalId: goal, branch: '', sha: 'abc', carried: [...ids], repo: '', at: 1 }, o.bus.inject));
+    for (const id of ids) valueOf(o.store.updateTask(id, { state: 'merged' }));
+    return [goal, ids];
+  };
+  const refused = (goal: string, why = 'or a task of it changed since it was checked'): object => ({ ok: false, error: { message: `goal ${goal} ${why}, so Briefy does not put it back` } });
+  /** A review of the goal's task `of`, as `/review` files one (`review-session.ts legacyLink`): running, or `finished`. */
+  const reviewOn = (store: Store, goal: string, of: string, finished = false): string => {
+    const id = valueOf(store.addTask(`Review #${of}`, 'review'));
+    valueOf(store.updateTask(id, { reviewOf: of, goalId: goal, state: 'running' }));
+    if (finished) valueOf(fakeDone(store, id, { summary: 'a blocking finding' }));
+    return id;
+  };
+
+  // A goal's merge undone, as a task's is: the goal done again on its own `goal.done` receipt, each task its landing moved
+  // done again on its own, in one write, and their summaries as the goal's receipt judged them.
+  it('takes a goal’s merge back with the tasks its landing moved, on their own receipts', () => {
+    const store = freshStore(), o = { store, ...recording(store) };
+    const [goal, [a = '', b = '']] = landedGoal(o, ['part a', 'part b']), row = { kind: 'goal', id: goal } as const;
+    const judged = valueOf(store.goalDone(goal))?.completion;
+    // A summary changed since the goal was judged is no longer what its receipt vouches for: refused before git is touched.
+    valueOf(store.updateGoal(goal, { summary: 'something else' }));
+    expect(checkReversal(store, row, '')).toMatchObject(refused(goal));
+    valueOf(store.updateGoal(goal, { summary: 'both landed' }));
+    expect(checkReversal(store, row, '').ok).toBe(true);
+    expect(valueOf(restoreReversal(store, o.bus.inject, row, ''))).toEqual([a, b]);
+    const [after, partA, partB] = [goalIn(store, goal), taskIn(store, a), taskIn(store, b)];
+    expect([after?.state, after?.landed, partA?.state, partB?.state, partA?.summary.startsWith('merge undone')]).toEqual(['done', '', 'done', 'done', false]);
+    expect(valueOf(store.recent(['goal.reverted'], 1))[0]).toMatchObject({ goalId: goal, tasks: [a, b], summary: 'both landed', completion: judged });
+    expect([valueOf(store.events(a, 1, ['task.reverted']))[0]?.type, valueOf(goalUndone(store, goal))]).toEqual(['task.reverted', true]);
+    // Nothing unattended lands or publishes it again: only the user's word does.
+    expect(takenBack(store, goal)).toBe('its merge was undone');
+    // Merged again, its merge is no longer the undone one.
+    valueOf(store.writeRowEvent({ kind: 'goal', id: goal, expectedState: 'done', patch: { state: 'merged', fromStates: ['done'] } }, { type: 'goal.merged', goalId: goal, branch: '', sha: 'def', repo: '', at: 3 }, o.bus.inject));
+    expect(valueOf(goalUndone(store, goal))).toBe(false);
+    store.close();
+  });
+
+  // A task that merged again by itself since its goal landed stays merged; the goal as judged no longer stands, so its
+  // receipt no longer vouches for it, and the undo is refused before git is touched.
+  it('refuses a goal’s undo where one of its tasks merged again by itself', () => {
+    const store = freshStore(), o = { store, ...recording(store) };
+    const [goal, [, own = '']] = landedGoal(o, ['part c', 'part d']);
+    store.appendEvent({ type: 'task.merged', taskId: own, branch: '', files: [], auto: false, seq: store.lastSeq() + 1, at: 4 });
+    expect(checkReversal(store, { kind: 'goal', id: goal }, '')).toMatchObject(refused(goal, `changed since it was checked: its task #${own} merged again by itself`));
+    expect(taskIn(store, own)?.state).toBe('merged');
+    store.close();
+  });
+
+  // The usual reason to undo: the goal landed by itself, the user reviews it and the review finds something. A review
+  // changes nothing, so the goal still stands as judged; a fix filed on it is a change, and the undo is refused.
+  it('undoes a goal’s merge after a review of it found something, and not once a fix is filed on it', () => {
+    const store = freshStore(), o = { store, ...recording(store) };
+    const [goal, [a = '']] = landedGoal(o, ['part e', 'part f']), row = { kind: 'goal', id: goal } as const;
+    reviewOn(store, goal, a, true);
+    expect(checkReversal(store, row, '').ok).toBe(true);
+    valueOf(store.updateTask(valueOf(store.addTask('Fix what the review found', 'implement')), { goalId: goal }));
+    expect(checkReversal(store, row, '')).toMatchObject(refused(goal));
+    store.close();
+  });
+
+  // Before a landing the same receipt is read for `/pr gN`: a review filed after the judgment, or one running at it that
+  // finished since, left the goal's pull request refused for good.
+  it('publishes a done goal reviewed after its judgment, and one whose review running at it finished since', () => {
+    const store = freshStore(), o = { store, ...recording(store) };
+    const goal = valueOf(store.addGoal('one part'));
+    valueOf(store.updateGoal(goal, { state: 'running' }));
+    const [part = ''] = approveGoal(o, goal, ['part g']);
+    finishAcceptedParts(store, goal);
+    const running = reviewOn(store, goal, part);
+    valueOf(fakeGoalDone(store, goal, 'part g landed'));
+    const done = valueOf(store.goalDone(goal));
+    const basis = (): unknown => done === null ? null : goalCompletionBasis(store, goalOf(store, goal), { ...done, repo: done.repo ?? '' });
+    expect(basis()).toMatchObject({ ok: true, value: { head: 'a'.repeat(40) } });
+    valueOf(fakeDone(store, running, { summary: 'a blocking finding' }));
+    reviewOn(store, goal, part, true);
+    expect(basis()).toMatchObject({ ok: true, value: { head: 'a'.repeat(40) } });
+    // A receipt kept before reviews were left out holds those filed by its time, and none filed after.
+    const later = valueOf(store.task(running))?.at ?? 0;
+    expect([goalRequest(store, goalOf(store, goal), later - 1) === goalRequest(store, goalOf(store, goal)), goalRequest(store, goalOf(store, goal), later) === goalRequest(store, goalOf(store, goal))]).toEqual([true, false]);
+    store.close();
   });
 
   it.each(['none', 'counts', 'ingest'])('publishes durable actual kept counts after done commits (learning failure: %s)', async (failure) => {

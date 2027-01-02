@@ -185,23 +185,3 @@ export const announceDone = (o: Announcer, taskId: string, report: Report, worke
   rowSaved(o.bus, taskId, saved);
   return saved;
 };
-
-/** Undo reuses the original primary claim's durable proof; it cannot invent a fresh completion. */
-const reversalOf = (store: Store, id: string, repo: string) => {
-  const read = store.task(id), history = store.events(id, 1, ['task.done']);
-  if (!read.ok) throw read.error;
-  if (!history.ok) throw history.error;
-  const row = read.value; if (row === null) throw new Error(`no task #${id}`);
-  const last = history.value.find((event) => event.type === 'task.done');
-  const completion = last?.type === 'task.done' ? last.completion : undefined;
-  return { row, event: { type: 'task.reverted', taskId: id, branch: row.branch ?? '', summary: row.summary, ...(completion === undefined ? {} : { completion }), repo, at: Date.now() } as const };
-};
-const reversalPatch = (row: TaskRow): TaskPatch => ({ state: 'done', fromStates: ['merged'], summary: `merge undone: ${row.summary}`, landed: '' });
-export const checkTaskReversal = (store: Store, id: string, repo: string): Result<void, Error> => attempt(() => {
-  const { row, event } = reversalOf(store, id, repo);
-  orThrow(store.checkRowEvent({ kind: 'task', id, expectedState: 'merged', patch: reversalPatch(row) }, event));
-});
-export const restoreTaskCompletion = (o: Pick<Announcer, 'store' | 'bus'>, id: string, repo: string): Result<void, Error> => {
-  const found = attempt(() => reversalOf(o.store, id, repo));
-  return found.ok ? moveTask(o, { id, expectedState: 'merged' }, reversalPatch(found.value.row), found.value.event) : found;
-};

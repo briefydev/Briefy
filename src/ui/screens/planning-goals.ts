@@ -52,7 +52,8 @@ const doneClean = (e: Extract<Stamped, { type: 'goal.done' }>): boolean => goalO
 
 /** The ready goals after `e`, the same object where it changed none of them. */
 export const readyAfter = (ready: ReadyGoals, e: Stamped): ReadyGoals => {
-  if (e.type === 'goal.done' && doneClean(e)) return { ...ready, [e.goalId]: { goalId: e.goalId, line: ready[e.goalId]?.line ?? '' } };
+  // A merge undone puts the goal back on your merge, as `status.ready` lists a done goal on attach.
+  if ((e.type === 'goal.done' && doneClean(e)) || e.type === 'goal.reverted') return { ...ready, [e.goalId]: { goalId: e.goalId, line: ready[e.goalId]?.line ?? '' } };
   const goalId = ENDS_READY.has(e.type) && 'goalId' in e ? e.goalId : undefined;
   if (goalId === undefined || ready[goalId] === undefined) return ready;
   return Object.fromEntries(Object.entries(ready).filter(([id]) => id !== goalId));

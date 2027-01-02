@@ -16,6 +16,7 @@ import { checksLine, gatedRecord, pinnedWhole, ranIn, runnerIn, verdictSaid } fr
 import { landWhere } from './merge-into.js';
 import { markMerged } from './landed.js';
 import { git, inCheckout, mergeTask } from './results.js';
+import { restoreReversal } from './goal-tasks.js';
 import { toolHome } from '../core/paths.js';
 import { readyTask } from './task-fixture.js';
 import { transcriptLines } from '../ui/conversation.js';
@@ -30,7 +31,6 @@ import type { DeclaredCheck } from './checks.js';
 import { receiptsIn } from './receipts.js';
 import { isFlaky } from './steady.js';
 import { fakeDone } from './completion-fixture.js';
-import { restoreTaskCompletion } from './task-completion.js';
 // onHost cases (from main's #523) need a real nested check, which a jail refuses (S168): they skip inside the jail and run on the host.
 
 it('says once what the checks’ packages were, where they may not be the ones the lockfile names', () => {
@@ -321,7 +321,7 @@ describe('the gate’s record of the commit it passed', () => {
     const kept = [task.ok ? task.value[0]?.gated : '', goals.ok ? goals.value[0]?.gated : ''];
     expect(kept.map((g): unknown => JSON.parse(g ?? 'null'))).toEqual([record, record]);
     // Undo restores done; a later merge no gate vouched for clears the older merge's record.
-    expect(restoreTaskCompletion({ store: s, bus: createBus() }, '1', '').ok).toBe(true);
+    expect(restoreReversal(s, createBus().inject, { kind: 'task', id: '1' }, '').ok).toBe(true);
     expect(markMerged({ store: s, bus: createBus() }, { id: '1', kind: 'task', branch: 'b' }, { files: [], auto: false, sha, into: 'main' }).ok).toBe(true);
     expect(s.tasks().ok && s.tasks()).toMatchObject({ value: [{ gated: '' }] });
   });

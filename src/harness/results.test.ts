@@ -10,7 +10,7 @@ import type { EventBus, KeptFile, Stamped } from '../core/events.js';
 import { CHECKS_RED, NOT_CHECKED } from '../core/made.js';
 import { paths } from '../core/paths.js';
 import { CUT_OFF, whyCut } from '../core/cut-off.js';
-import { err, ok, orError } from '../core/result.js';
+import { err, ok, orError, valuesOf } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { taskIn, taskRows, type Store } from '../memory/store.js';
 import { tempDir, workedCheckout } from '../workers/fixture.js';
@@ -19,10 +19,12 @@ import { renamedBranch } from '../workers/head.js';
 import { reviewChanges } from './branch-diff.js';
 import { freshStore, recording } from './fixture.js';
 import { saveDraft } from './kept-saved.js';
-import { fakeDone } from './completion-fixture.js';
+import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { shortHash } from './identity.js';
 import { landedFrom } from './merge-into.js';
-import { sweptOnto } from './landed.js';
+import { git as landedGit, reconcileMerged, sweptOnto } from './landed.js';
+import { setAside } from './set-aside.js';
+import { approveGoal } from './accepted-goal-fixture.js';
 import { BY_CONTENT } from '../workers/branch-history.js';
 import { mergeTask, revertMerge, withBranch } from './results.js';
 import { bareOrigin, board, branchOf, commitMore, filedTask, git, keptBy, keptInStore, landsByRebase, readyTask, type Ready } from './task-fixture.js';
@@ -427,13 +429,39 @@ describe('work whose merge was undone, merged again', () => {
     });
   });
 
-  it('refuses to undo a goal, as ever, before git is touched', async () => {
+  // A goal finished by a Briefy that kept no record of it: not put back, said in words, with what takes it back by hand.
+  it('refuses to undo a goal with no record to put it back by, before git is touched', async () => {
     const r = await finished('merge');
     expect(r.store.addGoal('a goal that landed')).toEqual(ok('g1'));
     r.store.updateGoal('g1', { state: 'merged', branch: branchOf(r), landed: at(r.repo, 'HEAD') });
     const before = at(r.repo, 'HEAD');
-    expect((await revertMerge({ store: r.store, bus: recording(r.store).bus }, r.repo, 'g1')).ok).toBe(false);
+    expect(await revertMerge({ store: r.store, bus: recording(r.store).bus }, r.repo, 'g1')).toEqual(err(`goal g1 was finished by a Briefy that kept no record of it to put it back by, so Briefy does not put it back — \`git revert ${shortHash(before)}\` takes it back by hand`));
     expect(at(r.repo, 'HEAD')).toBe(before);
+  });
+
+  // The goal's tasks left your branch list with it once it landed (`setAsideSpent`): undone, they are back under their
+  // names, so the next landing carries them again — left out, they stayed done under a merged goal for good.
+  it('undoes a goal’s merge with its tasks’ branches back, and its next landing carries them all again', async () => {
+    const r = await finished('merge'), { bus } = recording(r.store), base = at(r.repo, 'main');
+    git(r.repo, ['branch', 'feat/part', branchOf(r)]);
+    git(r.repo, ['branch', 'goal/g1', branchOf(r)]);
+    expect(r.store.addGoal('a goal of one part')).toEqual(ok('g1'));
+    r.store.updateGoal('g1', { state: 'running', repo: r.repo, branch: 'goal/g1', base });
+    const [part = ''] = approveGoal({ store: r.store, bus }, 'g1', ['the part']);
+    expect(fakeDone(r.store, part, { branch: 'feat/part', base, repo: r.repo, summary: 'did the part' }).ok).toBe(true);
+    expect(fakeGoalDone(r.store, 'g1', 'the part landed').ok).toBe(true);
+    const land = async (): Promise<void> => {
+      git(r.repo, ['merge', '-q', '--no-ff', 'goal/g1', '-m', 'Merge goal g1']);
+      expect((await reconcileMerged({ store: r.store, bus }, r.repo, { kind: 'goal', id: 'g1', branch: 'goal/g1' }, { files: [], auto: false, sha: at(r.repo, 'HEAD'), into: 'main' })).ok).toBe(true);
+      for (const row of [{ id: part, branch: 'feat/part' }, { id: 'g1', branch: 'goal/g1' }]) expect(await setAside(landedGit, r.repo, row)).toBe(true);
+    };
+    const carried = (): unknown => valuesOf(r.store.recent(['goal.merged'], 1)).at(0);
+    await land();
+    expect([carried(), board(r.store, part)?.state]).toEqual([expect.objectContaining({ carried: [part] }), 'merged']);
+    expect(orError(await revertMerge({ store: r.store, bus }, r.repo, 'g1'))).toContain('undid the merge of goal g1 with a revert commit and 1 task of it with it, done again — /merge g1 lands it again');
+    expect([git(r.repo, ['branch', '--list', 'feat/part', 'goal/g1']).split('\n').map((l) => l.trim()).filter(Boolean).sort(), board(r.store, part)?.state, filesOf(r.repo)]).toEqual([['feat/part', 'goal/g1'], 'done', expect.not.stringContaining('WORK.md')]);
+    await land();
+    expect([carried(), board(r.store, part)?.state, filesOf(r.repo)]).toEqual([expect.objectContaining({ carried: [part] }), 'merged', expect.stringContaining('WORK.md')]);
   });
 });
 

@@ -15,7 +15,7 @@ import { begin } from './drift.js'; import { cliTaskSchema } from './chat-work.j
 import { heardWindowSchema, meterSchema } from './meter.js';
 import { boardRow, tabNote } from './board-row.js';
 import { waitReason } from './wait.js';
-import { acceptedPartRef, completionRef } from './completion.js';
+import { acceptedPartRef, completionRef } from './completion.js'; import { mergeMade } from './merge-made.js';
 
 const usage = z.object({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number() });
 /** `event`: a turn nobody typed — the daemon woke the front with something that landed (a task done, failed,
@@ -95,7 +95,6 @@ const copiedFile = z.object({ at: z.string(), source: z.string(), bytes: z.numbe
 /** What a merge made (T72, task row 123): `sha`, the commit — what `^Z` reverts, non-empty only where Briefy made it in the
  *  checkout here, never for a PR GitHub merged — and `into`, the branch it landed on, what an undo puts its revert on.
  *  Either is absent where it is not known: from a daemon older than it, or an event an eval writes by hand. */
-const mergeMade = { sha: z.string().optional(), into: z.string().optional(), /** The take's notes (`disposition.ts`, `dispose-goal.ts`): said on the merge line. */ note: z.string().optional(), /** The submodules it added or moved, which Briefy does not fetch (`core/submodules.ts`). */ submodules: z.array(z.string()).optional(), /** The landing carried no file: no commit landed, and there is nothing to undo. */ nothing: z.literal(true).optional() };
 
 const requestCause = wireEnum(['termination', 'specification', 'handoff', 'clarification', 'verification', 'unknown']);
 export type RequestCause = z.infer<typeof requestCause>;
@@ -564,7 +563,10 @@ const eventSchema = z.discriminatedUnion('type', [
    *  disposition closes on it as it does on a verdict. */
   z.object({ type: z.literal('task.unreviewed'), taskId: z.string(), /** `waived`: no review was made — the task was sized trivial, or the judge asked for none · `off`: the review dial is off · `unchanged`: the branch changes no file · `quiet`: it changes only files no review reads · `kind`: no review reads work of its kind — a plan, a repair, a fix another row's review covers · `unread`: on full-auto, its review gave no verdict twice. */ why: wireEnum(['waived', 'off', 'unchanged', 'quiet', 'kind', 'unread']) }),
   z.object({ type: z.literal('goal.landed'), goalId: z.string(), taskId: z.string(), outcome: wireEnum(['landed', 'conflict']), detail: z.string(), fixTaskId: z.string().default('') }),
-  z.object({ type: z.literal('goal.merged'), goalId: z.string(), branch: z.string(), ...mergeMade }),
+  z.object({ type: z.literal('goal.merged'), goalId: z.string(), branch: z.string(), ...mergeMade, /** Its tasks this landing moved to merged with it (`goal-tasks.ts`). */ carried: z.array(z.string()).optional() }),
+  /** **The user undid a goal's merge** (`results.ts revertMerge`): the goal is done again, and `tasks`, the ones its landing
+   *  had moved, with it. `completion` is its `goal.done` receipt, read again before the row moved. */
+  z.object({ type: z.literal('goal.reverted'), goalId: z.string(), branch: z.string(), summary: z.string(), tasks: z.array(z.string()), completion: z.string().optional() }),
   /** A merge into your branch refused on a conflict (task row 102): the work, the branch it was going into, and every path
    *  that conflicts — what files the one fix (`land-fix.ts`). */
   z.object({ type: z.literal('merge.conflicted'), workId: z.string(), into: z.string(), files: z.array(z.string()), /** The tips of the branch it was going into and of the work: a fix is cut from the one and filed against the other. */ tip: z.string().default(''), from: z.string().default(''), /** The repo lands by rebase, so the conflict is yours: kept for its tips, and no fix is filed — one that merges your branch in cannot be rebased on it. */ yours: z.literal(true).optional() }),

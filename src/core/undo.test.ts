@@ -21,6 +21,23 @@ describe('undo', () => {
     expect(undo.kind === 'call' && undo.confirm).toContain('is reverted on top of your branch; nothing is rewritten');
   });
 
+  // A goal lands by itself at full auto, so a merge nobody confirmed has its way back: as a task's, a revert on top.
+  it('takes back a goal’s merge Briefy made, with the tasks it carried, and names one it made no commit of', () => {
+    const goal: Stamped = { type: 'goal.merged', goalId: 'g2', branch: 'goal/g2', sha: 'abc', into: 'main', carried: ['5', '6'], seq: 9, at: 9 };
+    expect(lastUndo([merged, goal])).toEqual({ kind: 'call', method: 'task.revert', params: { taskId: 'g2' }, says: 'undo the merge of goal g2 and its 2 tasks',
+      confirm: 'Undo the merge of goal g2 and its 2 tasks? What it landed is reverted on top of main; nothing is rewritten.' });
+    // Taken back, it is spent: the merge before it is next.
+    const back: Stamped = { type: 'goal.reverted', goalId: 'g2', branch: 'goal/g2', summary: '', tasks: ['5', '6'], seq: 10, at: 10 };
+    expect(lastUndo([merged, goal, back])).toMatchObject({ method: 'task.revert', params: { taskId: '3' } });
+    // Through its pull request, or by a Briefy that kept no commit: no revert here, said, and nothing older is reached.
+    const remote: Stamped = { type: 'goal.merged', goalId: 'g2', branch: 'goal/g2', into: 'main', seq: 9, at: 9 };
+    expect(lastUndo([merged, remote])).toEqual({ kind: 'none', says: 'goal g2 landed with no commit Briefy made here — through its pull request, or before Briefy kept one — so take it back where it landed' });
+    // One that landed nothing changed nothing, so it is no step: `^Z` passes over it to the merge before.
+    expect(lastUndo([merged, { ...goal, sha: '', nothing: true }])).toMatchObject({ method: 'task.revert', params: { taskId: '3' } });
+    // A landing that moved none of its tasks says no count.
+    expect(lastUndo([{ ...goal, carried: [] }])).toMatchObject({ says: 'undo the merge of goal g2', confirm: 'Undo the merge of goal g2? What it landed is reverted on top of main; nothing is rewritten.' });
+  });
+
   it('offers a merge taken back no second time, and the change before it instead', () => {
     const reverted: Stamped = { type: 'task.reverted', taskId: '3', branch: 'briefy/task-3', summary: '', seq: 7, at: 7 };
     expect(lastUndo([merged, reverted])).toEqual({ kind: 'none', says: 'nothing to undo' });
