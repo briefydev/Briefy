@@ -279,7 +279,7 @@ describe('a /pause of a queued task (S197)', () => {
   // A stop is not a pause: the resume's clear queues the row before a door is chosen, and the goal's door still takes it.
   it('of a goal, before it ran, goes back to its goal on /resume after /kill, said resumed once', async () => {
     const { b, seen, goal, first, next } = await waitingPart();
-    expect(b.tasks.kill(next.value).ok).toBe(true);
+    expect(b.tasks.kill(next.value, 'user').ok).toBe(true);
     const waits = untilEvent(b, (e) => (e.type === 'task.alert' && e.taskId === next.value && e.kind !== 'kill') || (e.type === 'task.started' && e.taskId === next.value));
     const resumed = await b.tasks.resume(next.value, '', undefined, true);
     await waits;
@@ -353,7 +353,7 @@ describe('a task stopped before its resumed worker did anything', () => {
     const again = b.runner.resume('1');
     await untilEvent(b, (e) => e.type === 'task.started' && countOf(seen, (s) => s.type === 'task.started') >= 2);
     void b.runner.switch('1', { adapter: 'raw-ollama' });
-    const stopped = b.runner.kill('1');
+    const stopped = b.runner.kill('1', 'user');
     const outcome = await again;
     const state = taskState(b, '1');
     await b.stop();

@@ -234,8 +234,7 @@ const checksTaught = (lessons: readonly string[]): readonly { readonly name: str
   });
 
 /** **What the fix taught** — every check it named for red CI, and, where it answered a person, the one rule it
- *  drew from them — offered on every dial but full-auto, which keeps none of it unasked. Its lessons were kept as a
- *  worker's facts too until 2026-12-13; nothing read them. */
+ *  drew from them — offered on every dial but full-auto, which keeps none of it unasked. */
 const learn = async (d: PrFixDeps, pr: PrRow, fix: PrRepair): Promise<readonly string[]> => {
   const lessons = lessonsOf(fix);
   const n = `PR #${String(pr.number)}`;

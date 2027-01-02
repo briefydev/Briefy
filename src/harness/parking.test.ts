@@ -308,7 +308,7 @@ const play = async (sc: Scenario): Promise<Measured> => {
   // Counted off the process table while the card is still up, not read off the pool's books.
   const parked = await untilParked(s, sc);
   const attached = s.b.runner.attach('1');
-  if (sc.kill === true) s.b.tasks.kill('1');
+  if (sc.kill === true) s.b.tasks.kill('1', 'user');
   else if (asked.type === 'question.asked') s.b.asker.answer(asked.questionId, sc.answer);
   await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
   const livesAtAnswer = taskWorker(s).lives.length;

@@ -48,7 +48,7 @@ const verdict = (said: { readonly ok: boolean; readonly value?: string; readonly
 const queued = (b: Booted): Verdict => {
   const id = b.store.addTaskFrom({ kind: 'typed', ref: '' }, 'never started', 'implement');
   const taskId = id.ok ? id.value : '';
-  const said = b.tasks.kill(taskId);
+  const said = b.tasks.kill(taskId, 'user');
   const then = `${taskState(b, taskId)}: ${rowSummary(b, taskId)}`;
   return { said: said.ok ? said.value : said.error, then, honest: said.ok && taskState(b, taskId) === 'failed' && rowSummary(b, taskId).includes('killed by you') };
 };
@@ -56,12 +56,12 @@ const queued = (b: Booted): Verdict => {
 const finished = async (b: Booted): Promise<Verdict> => {
   await b.runner?.run('3', 'finish', 'implement');
   const state = await untilTerminal(b, '3');
-  const said = b.tasks.kill('3');
+  const said = b.tasks.kill('3', 'user');
   return { said: said.ok ? said.value : said.error, then: state, honest: !said.ok && said.error.includes('already done') && taskState(b, '3') === 'done' };
 };
 
 const missing = (b: Booted): Verdict => {
-  const said = b.tasks.kill('404');
+  const said = b.tasks.kill('404', 'user');
   return { said: said.ok ? said.value : said.error, then: taskState(b, '404'), honest: !said.ok && said.error.includes('no task') };
 };
 
@@ -103,7 +103,7 @@ const running = (repo: string): Promise<Verdict> => onBoot(bootScripted(stoppabl
   const started = waitFor(b, 'task.started');
   const run = b.runner?.run('1', 'take a while', 'implement');
   await started;
-  const said = b.tasks.kill('1');
+  const said = b.tasks.kill('1', 'user');
   const stopped = await Promise.race([run?.then(() => true), sleep(POLLS * SETTLE_MS).then(() => false)]);
   const then = `${taskState(b, '1')}: ${rowSummary(b, '1')} · stopped inside the wait: ${String(stopped)}`;
   const honest = said.ok && said.value.includes('asked to stop') && stopped === true && taskState(b, '1') === 'failed' && rowSummary(b, '1').includes('killed by you');
@@ -114,7 +114,7 @@ const goal = (repo: string): Promise<Verdict> => onBoot(bootPlanned(repo, [stopp
   const started = waitFor(b, 'task.started');
   const goalId = approvedGoal(b, 'first, then second', { tasks: [{ line: 'first', mode: 'implement', depends_on: [] }, { line: 'second', mode: 'implement', depends_on: [0] }] });
   await started;
-  const said = b.tasks.kill(goalId);
+  const said = b.tasks.kill(goalId, 'user');
   // **Wait for the kill to land; do not sleep for it** (1.46, §25.77). This was `sleep(LEG_MS + SETTLE_MS)` and
   // then a read, so on a busy machine the two tasks had not finished stopping when the count was taken and the
   // case reported `live tasks 1` — a red about the machine, not about `/kill`. `waiting()`, fifty lines below,
@@ -152,7 +152,7 @@ const paused = (repo: string): Promise<Verdict> => onBoot(bootScripted(pausable(
   b.tasks.pause('6');
   await run;
   const before = taskState(b, '6');
-  const said = b.tasks.kill('6');
+  const said = b.tasks.kill('6', 'user');
   const [after, summary] = [taskState(b, '6'), rowSummary(b, '6')];
   const then = `${before} → ${after}: ${summary}`;
   return verdict(said, then, { honest: before === 'paused' && said.ok && after === 'failed' && summary.includes('killed by you while paused') });
@@ -175,7 +175,7 @@ const waiting = async (b: Booted): Promise<Verdict> => {
   const ids = Array.from({ length: Number(last) }, (_, i) => String(i + 1));
   const runs = ids.flatMap((id) => (b.runner ? [b.runner.run(id, `task ${id}`, 'implement')] : []));
   for (let i = 0; i < POLLS && !isWaiting(b, last); i += 1) await sleep(SETTLE_MS);
-  const said = b.tasks.kill(last);
+  const said = b.tasks.kill(last, 'user');
   await Promise.all(runs);
   unsubscribe();
   const then = `${taskState(b, last)}: ${rowSummary(b, last)} · worker starts: ${String(starts)}`;

@@ -163,7 +163,7 @@ const fileWins = async (goalId: string, line: string, current: Plan): Promise<Pl
 
 const dropPlan = (o: CardOptions, goalId: string): null => {
     if (!rowSaved(o.bus, goalId, o.store.updateGoal(goalId, { state: 'dropped', fromStates: ['planning', 'awaiting', 'running', 'dropped'], summary: DROPPED }))) return null;
-    o.bus.emit({ type: 'goal.dropped', goalId, reason: DROPPED });
+    o.bus.emit({ type: 'goal.dropped', goalId, reason: DROPPED, by: 'user' });
     return null;
 };
 

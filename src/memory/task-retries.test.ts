@@ -88,7 +88,7 @@ describe('durable task correction counters', () => {
       if (changed === 'stop') {
         const row = store.task('1');
         if (!row.ok || row.value === null) throw new Error('fixture task missing');
-        expect(requestTaskStop({ store, bus: recording().bus }, row.value, 'stop').ok).toBe(true);
+        expect(requestTaskStop({ store, bus: recording().bus }, row.value, 'stop', 'user').ok).toBe(true);
       }
       expect(store.keepTaskRetries(at.identity, at.state.revision, issue(at.state)).ok).toBe(false);
     } finally { store.close(); }

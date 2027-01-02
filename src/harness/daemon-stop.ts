@@ -1,7 +1,6 @@
-// **A stop on purpose is recorded before the daemon goes** (the first-time walk, 2026-11-28). `briefy stop --force`
-// stopped the daemon, and the Briefy window still open started a new one three seconds later, saying nothing: a window
-// starts a daemon that misses three knocks (`revive.ts`), which is right after a crash and wrong after a stop you asked
-// for. The stop leaves a record in the home (`core/stop-mark.ts`), which every window reads when its knock finds no
+// **A stop on purpose is recorded before the daemon goes**, or a window still open starts a new one, saying nothing: a
+// window starts a daemon that misses three knocks (`revive.ts`), which is right after a crash and wrong after a stop you
+// asked for. The stop leaves a record in the home (`core/stop-mark.ts`), which every window reads when its knock finds no
 // daemon: it says Briefy was stopped and starts it again only on your key (`engine/stopped.ts`). A restart is no such
 // stop: `briefy restart` and the client's freshen ask with `again` and start the next daemon themselves, and an update
 // leaves by `safe-update.ts leaveForUpdate` — so every window reconnects by itself, as before. A daemon killed from

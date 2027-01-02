@@ -31,7 +31,7 @@ describe('undo', () => {
     expect(lastUndo([merged, goal, back])).toMatchObject({ method: 'task.revert', params: { taskId: '3' } });
     // Through its pull request, or by a Briefy that kept no commit: no revert here, said, and nothing older is reached.
     const remote: Stamped = { type: 'goal.merged', goalId: 'g2', branch: 'goal/g2', into: 'main', seq: 9, at: 9 };
-    expect(lastUndo([merged, remote])).toEqual({ kind: 'none', says: 'goal g2 landed with no commit Briefy made here — through its pull request, or before Briefy kept one — so take it back where it landed' });
+    expect(lastUndo([merged, remote])).toEqual({ kind: 'none', says: 'goal g2 landed with no commit Briefy made here — through its pull request, or before Briefy kept one — so take it back where it landed', short: 'the merge of goal g2, which ^Z cannot take back' });
     // One that landed nothing changed nothing, so it is no step: `^Z` passes over it to the merge before.
     expect(lastUndo([merged, { ...goal, sha: '', nothing: true }])).toMatchObject({ method: 'task.revert', params: { taskId: '3' } });
     // A landing that moved none of its tasks says no count.
@@ -66,6 +66,49 @@ describe('undo', () => {
     const answered = (o: { readonly ok: boolean }): Stamped => ({ type: 'undo.answered', step: 7, ok: o.ok, at: 8, seq: 8 });
     expect(lastUndo([merged, forgotten, answered({ ok: false })])).toMatchObject({ method: 'memory.restore' });
     expect(lastUndo([merged, forgotten, answered({ ok: true })])).toMatchObject({ method: 'task.revert', params: { taskId: '3' } });
+  });
+
+  // A stop that says who asked is read by that alone: the words Briefy writes are never a second source.
+  it('restarts only a stop you asked for, by who asked where the stop says, and by its words where it does not', () => {
+    const by = (who: 'user' | 'goal' | 'undo' | 'briefy', message = 'killed by you'): Stamped => ({ ...killed, message, stop: { by: who } });
+    expect(lastUndo([merged, by('briefy')])).toMatchObject({ method: 'task.revert', params: { taskId: '3' } });
+    expect(lastUndo([merged, by('goal')])).toMatchObject({ method: 'task.revert' });
+    expect(lastUndo([merged, by('undo')])).toMatchObject({ method: 'task.revert' });
+    expect(lastUndo([merged, by('user', 'closed: removed from the crew')])).toMatchObject({ method: 'task.resume', params: { taskId: '4' } });
+    expect(lastUndo([merged, killed])).toMatchObject({ method: 'task.resume', params: { taskId: '4' } });
+  });
+
+  it('offers no restart of a stop the task has come back from, however it was resumed', () => {
+    const resumed: Stamped = { type: 'task.resumed', taskId: '4', seq: 9, at: 9 };
+    expect(lastUndo([merged, killed, resumed])).toMatchObject({ method: 'task.revert' });
+    expect(lastUndo([merged, killed, resumed, { ...killed, seq: 10, at: 10 }])).toMatchObject({ method: 'task.resume', params: { taskId: '4' } });
+  });
+
+  // `/kill g4` is one step of yours: the goal is named once, with what the next press reaches, and its parts' stops are
+  // not yours to restart one by one. Nothing brings a dropped goal back, so the name is used up once said.
+  it('names a goal you dropped as one step, and goes on to the step before it once said', () => {
+    const dropped: Stamped = { type: 'goal.dropped', goalId: 'g4', reason: 'stopped by you', by: 'user', seq: 11, at: 11 };
+    const part = (taskId: string, seq: number): Stamped => ({ type: 'task.failed', taskId, message: 'killed by you: stopped from the board', stop: { by: 'goal' }, seq, at: seq });
+    const stopped = [merged, dropped, part('5', 12), part('6', 13)];
+    const first = lastUndo(stopped);
+    expect(first).toMatchObject({ kind: 'none', seq: 11 });
+    expect(first.says).toBe('goal g4 was dropped (stopped by you), and nothing takes that back: a dropped goal takes no new work, so neither /resume g4 nor /resume of one of its tasks brings any of it back — send what is left of it again as a new line. The next ^Z goes on to: undo the merge of #3');
+    const said: Stamped = { type: 'undo.answered', step: 11, ok: true, seq: 14, at: 14 };
+    expect(lastUndo([...stopped, said])).toMatchObject({ method: 'task.revert', params: { taskId: '3' } });
+    expect(lastUndo([merged, { ...dropped, by: 'briefy' }, part('5', 12)])).toMatchObject({ method: 'task.revert' });
+  });
+
+  // `/kill g3 g4` stops two goals in a row: each is named once, the one before it in short, never its whole paragraph.
+  it('names goals dropped in a row one at a time, each naming the step before it in short', () => {
+    const drop = (goalId: string, seq: number): Stamped => ({ type: 'goal.dropped', goalId, reason: 'stopped by you', by: 'user', seq, at: seq });
+    const said = (step: number, seq: number): Stamped => ({ type: 'undo.answered', step, ok: true, seq, at: seq });
+    const head = (goalId: string): string => `goal ${goalId} was dropped (stopped by you), and nothing takes that back: a dropped goal takes no new work, so neither /resume ${goalId} nor /resume of one of its tasks brings any of it back — send what is left of it again as a new line. The next ^Z goes on to: `;
+    const stopped = [merged, drop('g3', 11), drop('g4', 12)];
+    expect(lastUndo(stopped)).toMatchObject({ kind: 'none', seq: 12, says: `${head('g4')}goal g3, dropped too` });
+    expect(lastUndo([...stopped, said(12, 13)])).toMatchObject({ kind: 'none', seq: 11, says: `${head('g3')}undo the merge of #3` });
+    expect(lastUndo([...stopped, said(12, 13), said(11, 14)])).toMatchObject({ method: 'task.revert', params: { taskId: '3' } });
+    const remote: Stamped = { type: 'goal.merged', goalId: 'g2', branch: 'goal/g2', into: 'main', seq: 10, at: 10 };
+    expect(lastUndo([remote, drop('g4', 12)]).says).toBe(`${head('g4')}the merge of goal g2, which ^Z cannot take back`);
   });
 
   it('offers no merge that landed nothing', () => {

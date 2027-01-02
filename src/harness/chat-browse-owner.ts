@@ -49,7 +49,7 @@ const retainRetired = (store: Store, row: TaskRow): Result<void, Error> => store
 });
 const stopped = (o: Context, row: TaskRow, reason: string): Result<void, Error> => {
   const read = sameTask(o.store, row);
-  return read.ok ? requestTaskStop(o, read.value, reason) : read;
+  return read.ok ? requestTaskStop(o, read.value, reason, 'briefy') : read;
 };
 
 export const ownedChatBrowse = async <T>(o: Context, id: string, turn: ChatTurn, run: () => Promise<Result<T, string>>): Promise<Result<T, string>> => {

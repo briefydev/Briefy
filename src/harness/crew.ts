@@ -14,13 +14,14 @@ import { REMOVABLE } from '../core/task-takes.js';
 import { plural, stoppedBy } from '../core/words.js';
 import { FAILED_STATES, idsOf } from './landing.js';
 import { moveTask, type TaskMoves } from './task-row.js';
+import type { TaskControls } from '../tools/types.js';
 
 
 /** An agent's room — your own CLI — is on the board while its CLI is open, closed or at rest: it never ends on its own,
  *  so its row would never be finished enough to leave. Removing one is saying you are done with it: it is closed for
  *  good first, its checkout and branch kept for `/diff`. A room no longer held here is written ended as it stands. */
 const endRoom = async (d: Removing, row: TaskRow): Promise<Result<string, string>> => {
-  const closing = d.close?.(row.id, 'removed from the crew') ?? null;
+  const closing = d.close?.(row.id, 'removed from the crew', 'user') ?? null;
   if (closing !== null) return closing;
   const said = 'removed from the crew';
   const written = moveTask(d, row.id, { state: 'failed', fromStates: ['queued', 'running', 'verifying', 'paused', 'blocked'], summary: said, lastAction: '' }, { type: 'task.failed', message: said });
@@ -68,7 +69,7 @@ export const leaveCrew = (d: Sweeping, id: string): Result<string, string> => {
   return ok(taken.length === 0 ? '' : ` with the ${plural(taken.length, 'task')} waiting for it (${taken.map((t) => `#${t}`).join(', ')})`);
 };
 
-type Removing = { readonly store: Store; readonly bus: EventBus; /** A room closed for good (`room-controls.ts`); null where none is held. */ readonly close?: (taskId: string, why: string) => Promise<Result<string, string>> | null };
+type Removing = { readonly store: Store; readonly bus: EventBus; /** A room closed for good (`room-controls.ts`); null where none is held. */ readonly close?: TaskControls['roomClose'] };
 
 /** `task.remove`: the row menu's `remove from the crew`, and `^A X` on the selected row. A live worker is refused —
  *  a row you cannot see cannot be stopped, and `/kill` is the stop — an agent's room is closed and leaves, and a row

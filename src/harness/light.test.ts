@@ -108,7 +108,7 @@ describe('the light worker\'s one hand-back', () => {
       expect(store.updateTask('1', { state: kind === 'wrong state' ? 'running' : 'failed' })).toEqual(ok(undefined));
       if (kind === 'stopped') {
         const row = store.task('1'); if (!row.ok || row.value === null) throw new Error('missing light task');
-        expect(requestTaskStop({ store, bus: recording(store).bus }, row.value, 'owner stop').ok).toBe(true);
+        expect(requestTaskStop({ store, bus: recording(store).bus }, row.value, 'owner stop', 'user').ok).toBe(true);
       }
       expect(requeueLight(store, '1', 0).ok).toBe(kind === 'current');
       expect(store.task('1')).toMatchObject({ ok: true, value: { state: kind === 'current' ? 'queued' : kind === 'wrong state' ? 'running' : 'failed' } });

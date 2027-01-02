@@ -239,7 +239,7 @@ it('leaves the open workers of a goal where they are when the user’s own task 
   expect(await until(() => s.log.sent.length === 1, WAIT_MS)).toBe(true);
   expect(s.b.tasks.join(goal, 'fix the typo', 'investigate', { dependsOn: [], origin: { kind: 'typed', ref: 't2', facts: OWN } })).toMatchObject({ ok: true });
   expect([s.rows(id), s.log.closed]).toEqual([[], []]);
-  s.b.tasks.kill(id);
+  s.b.tasks.kill(id, 'user');
   await run;
 }, CASE_MS);
 
@@ -268,7 +268,7 @@ it('takes the answer to the prompt of an open worker from this machine’s termi
   expect(await s.calls('question.answer', pick, 'here')).toEqual(ok(true));
   expect(await until(() => s.log.decided.length === 1, WAIT_MS)).toBe(true);
   expect([s.log.decided, s.log.closed, s.log.sent.map((each) => each.open)]).toEqual([['allow'], [], [true]]);
-  s.b.tasks.kill(id);
+  s.b.tasks.kill(id, 'user');
   await done;
 }, CASE_MS);
 
@@ -317,7 +317,7 @@ describe('a chat that answers first', () => {
     expect(await until(() => s.log.answers.length === 1, WAIT_MS)).toBe(true);
     expect(s.log.answers[0]).toContain(ANSWER);
     expect([s.log.sent.map((each) => each.open), s.log.closed, s.rows(id), s.seen.filter((e) => e.type === 'question.asked')]).toEqual([[true], [], [], []]);
-    s.b.tasks.kill(id);
+    s.b.tasks.kill(id, 'user');
     await done;
   }, CASE_MS);
 
@@ -381,7 +381,7 @@ it('says of a worker closed because its own origin could not be read that this i
   unread.mockRestore();
   expect(s.rows(other)).toEqual([expect.stringContaining('could not be confirmed as yours')]);
   expect([s.rows(spoken), others(s, spoken), s.b.front.traced(spoken)]).toEqual([[], undefined, true]);
-  s.b.tasks.kill(other);
+  s.b.tasks.kill(other, 'user');
   await done;
 }, CASE_MS);
 

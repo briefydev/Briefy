@@ -10,9 +10,14 @@ import type { Stamped } from './events.js';
 import { CLI_OWN_WORK } from './words.js';
 import { err, ok, type Result } from './result.js';
 
+/** Who asked for a task's stop: the user, the user's stop of its goal (one step of theirs), `^Z` itself, or Briefy. */
+export type StopBy = 'user' | 'goal' | 'undo' | 'briefy';
+const STOP_BY: readonly string[] = ['user', 'goal', 'undo', 'briefy'];
+export const isStopBy = (by: string | undefined): by is StopBy => by !== undefined && STOP_BY.includes(by);
+
 export type Undo =
   | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string; /** The step an answer uses up (`undo.answered`), for an inverse whose call leaves no record of its own. */ readonly seq?: number; /** What `says` ends with after `: `, the confirm's promise: left out of the answer once the call says what came of it. */ readonly promised?: string; /** `says` for the person's own session, where it quotes a line or command that is not theirs (`saysTo`). */ readonly unquoted?: string }
-  | { readonly kind: 'none'; readonly says: string };
+  | { readonly kind: 'none'; readonly says: string; /** A step named once, used up once said (`undo.answered`). */ readonly seq?: number; /** Its words where they name a line not known to be the person's (`saysTo`). */ readonly unquoted?: string; /** Its name inside the step named before it. */ readonly short?: string };
 
 /** A repo's rows set aside because its folder turned out to hold a different repo (`renew.ts`): the inverse is
  *  the same move the other way, and the mark comes back with them. A repo that moved or came back is already
@@ -20,11 +25,6 @@ export type Undo =
 const renewInverse = (e: Extract<Stamped, { type: 'repo.renewed' }>): Undo | null =>
   e.how === 'moved' || e.how === 'back' ? null : { kind: 'call', method: 'repo.renew.undo', params: { path: e.path, previous: e.previous }, says: `keep the old ${e.name}'s tasks and notes for this folder`, confirm: '', seq: e.seq };
 
-/** The events that changed something, newest first, and what putting each back would mean. */
-/** A fork filed off the timeline (T18 row 6): stopped before it goes further. Any other filed task is what you
- *  typed, and stays. */
-const forkInverse = (e: Extract<Stamped, { type: 'task.created' }>): Undo | null =>
-  FORK.test(e.brief) ? { kind: 'call', method: 'task.kill', params: { taskId: e.taskId }, says: `stop the fork #${e.taskId} before it goes further`, confirm: '', seq: e.seq } : null;
 
 /** Each line you sent, by its key, and the tasks it filed, oldest first (`delegated.ts Said.line`) — and each such task's line. */
 type Line = { readonly id: string; readonly text: string };
@@ -69,8 +69,9 @@ const lineInverse = (line: Line, lines: Lines, tasks: readonly string[]): Undo =
 /** The tasks filed with a line's very words: an id alone does not say two lines are one. */
 const sameWords = (line: Line, lines: Lines): readonly string[] => (lines.tasks.get(line.id) ?? []).filter((id) => lines.of.get(id)?.text === line.text);
 
+/** A task a line you sent filed, a fork from the timeline included (it is sent as a line): taken back with the line. */
 const createdInverse = (e: Extract<Stamped, { type: 'task.created' }>, lines: Lines): Undo | null =>
-  e.line === undefined ? forkInverse(e) : lineInverse(e.line, lines, lines.tasks.get(e.line.id) ?? [e.taskId]);
+  e.line === undefined ? null : lineInverse(e.line, lines, lines.tasks.get(e.line.id) ?? [e.taskId]);
 
 /** **A stop of a task a line filed takes the line back, not a restart** (cards2-6): `^Z` after `/kill 3` is the line's one
  *  undo; `/resume 3` is how it starts again. Any other stop restarts the task, as it always has. */
@@ -92,7 +93,7 @@ const taskInverse = (e: Stamped, lines: Lines): Undo | null => {
       confirm: `Undo the merge of #${e.taskId}? What it landed is reverted on top of ${e.into ?? 'your branch'}; nothing is rewritten.`,
     };
   }
-  if (e.type === 'task.failed' && e.message.startsWith('killed')) return killedInverse(e, lines);
+  if (e.type === 'task.failed' && yourStop(e)) return killedInverse(e, lines);
   // Copies kept for a line whose work never started: the line is still its own `^Z` (a stop after the copy commit).
   if (e.type === 'files.copied') return e.line === undefined ? null : lineInverse(e.line, lines, sameWords(e.line, lines));
   return e.type === 'task.created' ? createdInverse(e, lines) : null;
@@ -200,7 +201,22 @@ export const didOf = (undo: Extract<Undo, { kind: 'call' }>, says: string): stri
   undo.promised !== undefined && says.endsWith(`: ${undo.promised}`) ? says.slice(0, -`: ${undo.promised}`.length) : says;
 /** What an undo says to the chat that asked: in the person's own session (`here`), a line or command not known to be theirs by a reference alone. */
 export const saysTo = async (undo: Undo, params: unknown, who: (() => Promise<string>) | undefined): Promise<string> =>
-  (undo.kind === 'call' && undo.unquoted !== undefined && !ownLine(undo, params) && await who?.() === 'here' ? undo.unquoted : undo.says);
+  (undo.unquoted !== undefined && !(undo.kind === 'call' && ownLine(undo, params)) && await who?.() === 'here' ? undo.unquoted : undo.says);
+
+/** A stop of yours: who asked for it, where the stop says. One that says is never read by its words; one from before it
+ *  said is read as it always was, by the words Briefy wrote for a stop of yours. */
+const yourStop = (e: Extract<Stamped, { type: 'task.failed' }>): boolean => (e.stop === undefined ? e.message.startsWith('killed') : e.stop.by === 'user');
+
+/** **A goal you stopped or dropped is one step**, named once: nothing takes it back (a dropped goal takes no new work),
+ *  and the next `^Z` goes on to the step it names, never one of the goal's own stops. */
+const goalDropped = (e: Extract<Stamped, { type: 'goal.dropped' }>, tail: readonly Stamped[]): Undo => {
+  const next = lastUndo(tail.filter((x) => x !== e));
+  const head = `goal ${e.goalId} was dropped (${e.reason}), and nothing takes that back: a dropped goal takes no new work, so neither /resume ${e.goalId} nor /resume of one of its tasks brings any of it back — send what is left of it again as a new line. The next ^Z goes on to: `;
+  return { kind: 'none', says: head + (next.kind === 'none' ? next.short ?? next.says : next.says), seq: e.seq, short: `goal ${e.goalId}, dropped too`, ...(next.unquoted === undefined ? {} : { unquoted: head + next.unquoted }) };
+};
+
+/** A step `^Z` names rather than takes back: a goal dropped by you, or a merge it cannot revert here. */
+const isNamed = (e: Stamped): boolean => (e.type === 'goal.dropped' && e.by === 'user') || cannotTakeBack(e) !== undefined;
 
 const inverseOf = (e: Stamped, lines: Lines): Undo | null => {
   if (e.type === 'repo.renewed') return renewInverse(e);
@@ -242,12 +258,8 @@ const goalInverse = (e: Extract<Stamped, { type: 'goal.merged' }>): Undo | null 
     confirm: `Undo the merge of goal ${e.goalId}${parts}? What it landed is reverted on top of ${e.into ?? 'your branch'}; nothing is rewritten.` };
 };
 
-const CHANGED: ReadonlySet<string> = new Set(['task.merged', 'task.failed', 'memory.forgotten', 'goal.merged', 'repo.left', 'repo.renewed', 'decision.made', 'task.created', 'chat.edited', 'chat.ran', 'files.copied']);
+const CHANGED: ReadonlySet<string> = new Set(['goal.dropped', 'task.merged', 'task.failed', 'memory.forgotten', 'goal.merged', 'repo.left', 'repo.renewed', 'decision.made', 'task.created', 'chat.edited', 'chat.ran', 'files.copied']);
 
-/** A task the timeline overlay forked from a turn (T18 row 6): its brief opens with these words. Filing it is
- *  the one filing `^Z` takes back — stopping the fork before it has done anything — because it was a keypress
- *  on an overlay, not a line you typed. */
-const FORK = /^fork #\d+ from turn \d+/u;
 
 type Made = Extract<Stamped, { readonly type: 'decision.made' }>;
 /** **A withdrawal spends its question**: every decision of it before the `decision.reversed`, since the question is the
@@ -274,6 +286,8 @@ export const standingDecision = (tail: readonly Stamped[], taskId: string, quest
  *  made since, and reopened the folder's thread for nothing. */
 const spends = (e: Stamped, spent: Set<string>): void => {
   if (e.type === 'undo.answered' && e.ok) spent.add(`seq:${String(e.step)}`);
+  // A task running again, however it was resumed, uses its stop up.
+  if (e.type === 'task.resumed') spent.add(`task:${e.taskId}`);
   if (e.type === 'chat.unedited') spent.add(e.id);
   if (e.type === 'chat.unran') spent.add(`ran:${e.id}`);
   if (e.type === 'task.reverted') spent.add(`merge:${e.taskId}`);
@@ -354,7 +368,7 @@ const turnEdits = (newest: Edited, older: readonly Stamped[], sofar: ReadonlySet
     spends(e, spent);
     if (!CHANGED.has(e.type) || isSpent(e, spent)) continue;
     if (e.type === 'chat.edited' && newest.run !== undefined && e.run === newest.run && e.turnId === newest.turnId) edits.push(e);
-    else if (cannotTakeBack(e) !== undefined || inverseOf(e, lines) !== null) break;
+    else if (isNamed(e) || inverseOf(e, lines) !== null) break;
   }
   return edits;
 };
@@ -362,7 +376,7 @@ const turnEdits = (newest: Edited, older: readonly Stamped[], sofar: ReadonlySet
 /** How far back `^Z` reads: the newest this many events an undo could be about. */
 export const UNDO_TAIL = 200;
 /** The events an undo could be about; anything else is noise between them. */
-export const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'goal.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'decision.reversed', 'undo.answered', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
+export const UNDOABLE: readonly string[] = ['task.merged', 'task.reverted', 'goal.reverted', 'task.failed', 'task.created', 'line.undone', 'repo.initialised', 'files.copied', 'memory.forgotten', 'goal.merged', 'repo.left', 'repo.joined', 'repo.renewed', 'decision.made', 'decision.reversed', 'undo.answered', 'task.resumed', 'goal.dropped', 'chat.edited', 'chat.unedited', 'chat.ran', 'chat.unran'];
 
 /** One walk of a tail, newest first, with what a newer event put back and every line's tasks read over it first. */
 type Walk = { readonly spent: Set<string>; readonly lines: Lines; readonly newestFirst: readonly Stamped[] };
@@ -397,7 +411,8 @@ export const lastUndo = (tail: readonly Stamped[]): Undo => {
   const w = walkOf(tail);
   for (const { e, at } of stepsMet(w)) {
     const named = cannotTakeBack(e);
-    if (named !== undefined) return { kind: 'none', says: named };
+    if (named !== undefined) return { kind: 'none', says: named, ...(e.type === 'goal.merged' ? { short: `the merge of goal ${e.goalId}, which ^Z cannot take back` } : {}) };
+    if (e.type === 'goal.dropped' && e.by === 'user') return goalDropped(e, w.newestFirst.toReversed());
     if (e.type === 'chat.edited') return turnInverse(turnEdits(e, w.newestFirst.slice(at + 1), w.spent, w.lines));
     const inverse = inverseOf(e, w.lines);
     if (inverse !== null) return inverse;

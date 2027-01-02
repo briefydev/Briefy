@@ -58,7 +58,7 @@ export type GoalsOptions = {
   readonly jail: (w: Worktree) => Jail;
   /** The controls a goal uses on its tasks: `kill` stops one now — what `/kill g1` does to each live task (M11.5) — and
    *  `pause`, `resume` and `hold` are what `/pause g1` and `/resume g1` do to them (S197). */
-  readonly tasks: OwnerPauseOptions['tasks'] & { readonly kill: (taskId: string) => Result<string, string> };
+  readonly tasks: OwnerPauseOptions['tasks'] & Pick<TaskControls, 'kill'>;
   /** Whether a finished task's review is still being made (`review.ts reviewing`): its goal waits for the verdict. */
   readonly reviewing?: (taskId: string) => boolean;
   /** Runner ownership before a worker is visible, and completion after it releases a resumed task. */
@@ -102,7 +102,7 @@ const landingNotes = (g: { readonly problems: readonly string[]; readonly noBran
 });
 
 export const createGoals = (input: GoalsOptions): Goals => { const shutdown = goalShutdown(input), o = shutdown.options;
-  const fail = (goalId: string, reason: string): void => { const row = goalRow(goalId); if (stopped || goalShut(row) !== null) return; rowSaved(o.bus, goalId, o.store.writeRowEvent({ kind: 'goal', id: goalId, patch: { state: 'failed', fromStates: ['planning', 'awaiting', 'running', 'failed'], summary: reason } }, { type: 'goal.dropped', goalId, state: 'failed', reason, repo: row?.repo ?? '', at: Date.now() }, o.bus.inject)); };
+  const fail = (goalId: string, reason: string): void => { const row = goalRow(goalId); if (stopped || goalShut(row) !== null) return; rowSaved(o.bus, goalId, o.store.writeRowEvent({ kind: 'goal', id: goalId, patch: { state: 'failed', fromStates: ['planning', 'awaiting', 'running', 'failed'], summary: reason } }, { type: 'goal.dropped', goalId, state: 'failed', reason, by: 'briefy', repo: row?.repo ?? '', at: Date.now() }, o.bus.inject)); };
   const card = createCard({ store: o.store, bus: o.bus, asker: o.asker, dial: o.profile, dialMoves: o.dialMoves, stopped: () => stopped });
   // What the bus already said about a task, so a dependent never waits on a board row written a tick later.
   const outcome = new Map<string, 'done' | 'failed'>(); const started = new Set<string>(); let stopped = false;
