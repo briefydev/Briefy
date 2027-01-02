@@ -103,3 +103,20 @@ export const landedIn = async (repo: string, range: { readonly base: string; rea
   if (await inHistory(repo, range, onto)) return 'merged';
   return (await contentIn(repo, range, onto)) ? BY_CONTENT : null;
 };
+
+/** **Whether a pull request of `tip` into `base` would carry nothing**: no commit of it that origin's `base` lacks, as last
+ *  fetched, where GitHub opens none. `merged` where its own commits past `fork` are on that base and none was taken back;
+ *  `none` where it has no commit of its own, or a revert there took them back. Null where that is not known here: origin
+ *  fetches from another place than it pushes to, its `base` was never fetched, or git failed. */
+export const nothingNew = async (repo: string, at: { readonly base: string; readonly fork: string; readonly tip: string }): Promise<'merged' | 'none' | null> => {
+  const [fetches, pushes] = await Promise.all([daemonGit(repo, ['remote', 'get-url', 'origin']), daemonGit(repo, ['remote', 'get-url', '--push', 'origin'])]);
+  if (!fetches.ok || !pushes.ok || fetches.value.trim() !== pushes.value.trim()) return null;
+  const onto = `refs/remotes/origin/${at.base}`, beyond = await daemonGit(repo, ['rev-list', '--count', `${onto}..${at.tip}`, '--']);
+  if (!beyond.ok || beyond.value.trim() !== '0') return null;
+  return at.fork !== '' && (await landedIn(repo, { base: at.fork, tip: at.tip }, onto)) === 'merged' ? 'merged' : 'none';
+};
+
+/** A `/pr` refused before anything is pushed (`nothingNew`): what was compared, what is the case, and how
+ *  to get past a base that changed on origin since it was fetched. */
+export const nothingNewSaid = (how: 'merged' | 'none', at: { readonly work: string; readonly base: string; readonly id: string }): string =>
+  `${at.work} has no commit that origin/${at.base} lacks, as last fetched, so GitHub would open no PR for it, and nothing was pushed — ${how === 'merged' ? `its commits are on ${at.base} already` : `it has no commit of its own, or a revert on ${at.base} took its commits back: a new commit, such as a revert of that revert, opens one`} · \`git fetch\` first if ${at.base} has changed on origin since, then /pr ${at.id}`;
