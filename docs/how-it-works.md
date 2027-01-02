@@ -175,12 +175,17 @@ cut short is tried once more, at that start only. A take that the merge refused 
 in your checkout or a conflict, is tried again, a conflict as described above. Other finished work is not taken on its
 own. Once its review is over and nothing is on its way for it, its row says once `finished earlier, and full-auto
 does not take it on its own — /merge 4 lands it, /diff 4 reads it`, and one line of news names every such task.
+Where `/merge` would meet something known, the row says that in place of `/merge 4 lands it`: what would hold it, the
+review findings it would ask about, a red on the same two commits, or a conflict, in that order.
 Turning the dial to full-auto while Briefy runs does the same. A row that already says why it was not taken keeps its
 own line.
 
 Before you merge, the merge card says the same when the task's branch would conflict with the branch it lands on, as
 your checkout has it: `it conflicts with main in src/slugify.js · /merge 1 files a task that brings main into it and
-keeps both sides`, or the rebase or `git merge` that is yours where that is what the merge would leave you. Briefy works
+keeps both sides`, or the rebase or `git merge` that is yours where that is what the merge would leave you. Before
+that it says what would hold the merge, such as a task that is not finished. If the last `/merge` was red on the same
+two commits, it says `the last try was red on these same two commits: test — /merge 1 tries it again`; that red means
+the trial merged, so no conflict is tried. It says nothing about checks that have not run on the merged tree. Briefy works
 it out in the background without touching your checkout, and the card says nothing while it does. It says nothing
 either for a clean merge, for a git older than 2.38, for a goal or a goal's task, or where
 the merge queue decides against origin's branch, which Briefy does not fetch for a card. It is read again when either

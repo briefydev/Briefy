@@ -28,7 +28,7 @@ import { blockingIn, blockingOf, mustFixLine, openSaid } from './severity.js';
 import { newestVerdict, onBaseOf, saysUngated, verdictGate } from './nothing-ran.js';
 import { git } from '../core/git-output.js';
 import { heldMerge, unaskedTaken, type Unread } from '../core/words.js';
-import { sayFinishedLeft } from '../memory/finished-before.js'; import { whileDeciding } from '../memory/deciding.js';
+import { sayFinishedLeft } from '../memory/finished-before.js'; import { conflictsAhead } from './land-fix.js'; import { clearCarried } from './results.js'; import { mergePreview } from '../workers/merge-preview.js'; import { whileDeciding } from '../memory/deciding.js';
 import { landingOf } from './lands-on.js';
 import { heldWorkId, workOf, type Work } from './landed.js';
 import { hands } from './board-list.js';
@@ -337,11 +337,12 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     if (o.repo === undefined || o.profile() !== 'full-auto') return;
     // Each decided as its live decision would be: a task stopped, merged or held since is decided so again.
     for (const e of open.flatMap((id) => newestReview(id) ?? [])) void (e.inSession === true ? again(e.taskId, resumed) : resumed(e)).catch(heldOnThrow(e));
-    sayFinishedLeft(o, { repo: o.repo, waits: (id, board) => open.includes(id) || waits(id, board) });
+    void sayFinishedLeft(o, { repo: o.repo, waits: (id, board) => open.includes(id) || waits(id, board), ahead, on: fullAuto });
   };
   /** A PR kept for the task, or a store that cannot say: its watch lands the work and answers its fixes (`pr-fix.ts`). */
   const hasPr = (id: string): boolean => { const pr = o.store.prOf(id); return !pr.ok || pr.value !== null; };
   const waits = (id: string, board: Pick<Store, 'tasks' | 'task'>): boolean => hasPr(id) || onItsWay(board, id);
+  const preview = mergePreview(), fullAuto = (): boolean => o.profile() === 'full-auto', ahead = (id: string): Promise<string> => conflictsAhead(o.store, o.repo ?? o.cwd, id, { preview, reviews: (row) => clearCarried(o, o.repo ?? o.cwd, row) });
   const again = (taskId: string, d: (r: Reviewed) => Promise<void> = decide): Promise<void> => decidedAgain({ store: o.store, cwd: o.cwd, ours, newest: newestReview, decide: (r) => d(r).catch(heldOnThrow(r)) }, taskId);
   /** A task's newest stored review, however long ago. */
   const newestReview = (taskId: string): Reviewed | undefined => {
@@ -423,7 +424,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   });
   // The dial in force turned to full-auto (the asked dial, or shadow let go): what finished earlier is said, never taken,
   // less any row a decision or a merge holds in Briefy's hands now.
-  const turned = o.bus.subscribe((e) => { if ((e.type === 'profile.changed' || e.type === 'shadow.changed') && o.profile() === 'full-auto' && o.repo !== undefined) sayFinishedLeft(o, { repo: o.repo, waits: (id, board) => hands.has(id) || waits(id, board) }); });
+  const turned = o.bus.subscribe((e) => { if ((e.type === 'profile.changed' || e.type === 'shadow.changed') && o.profile() === 'full-auto' && o.repo !== undefined) void sayFinishedLeft(o, { repo: o.repo, waits: (id, board) => hands.has(id) || waits(id, board), ahead, on: fullAuto }); });
   resumeFinished();
   return { stop: () => { unsubscribe(); turned(); clean.stop(); goals.stop(); stuck.stop(); races.stop(); } };
 };

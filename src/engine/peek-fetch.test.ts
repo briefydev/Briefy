@@ -270,6 +270,19 @@ describe('what /merge would meet, on the card', () => {
     expect(h.conflicts).toHaveLength(asked + 3);
   });
 
+  // The card had answered '' and the user's `/merge` then came back red: the answer was asked before that red, so it
+  // goes at once and the card says the client's own red until an answer asked after the red is in.
+  it('drops an answer asked before a red merge of the card, and asks again after it', async () => {
+    const h = await peeked(ok({ said: '' }));
+    const asked = h.conflicts.length;
+    h.show({ redOnMerge: { '1': { into: 'main', checks: ['test'] } } });
+    h.run();
+    expect([h.conflicts.length, h.extra().peeks['1']?.conflicts]).toEqual([asked + 1, undefined]);
+    await new Promise((r) => setTimeout(r, 0));
+    h.run();
+    expect([h.conflicts.length, h.extra().peeks['1']?.conflicts]).toEqual([asked + 1, '']);
+  });
+
   it('keeps the newest ask’s answer where an older one arrives after it', async () => {
     const h = await peeked('held');
     focus(h, 'out');

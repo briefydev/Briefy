@@ -46,7 +46,7 @@ export const elsewhereOf = async (git: Git, repo: string): Promise<Result<string
  *  null where nothing does. `made` is the commit the branch is about to move to. */
 type Still = (made?: string) => string | null | Promise<string | null>;
 /** Told the project's checks that were red on the merged tree, and the branch the merge was going into. */
-type OnRed = (into: string, checks: readonly string[]) => void;
+type OnRed = (into: string, checks: readonly string[], tip: string) => void;
 
 /** What one landing needs: the branch, the task's number and name, where it goes, how, the commit's words, and what is
  *  asked last. */
@@ -74,7 +74,7 @@ const gated = async (git: Git, repo: string, g: { readonly id: string; readonly 
   const ran = contract === null || contract.checks.length === 0 ? [] : await reachingAs(repo, g.id, () => ranIn(git, repo, { sha: g.sha, from: g.tip, checks: contract.checks, own: g.own }));
   // Only the checks the project declared run here, and one that did not pass holds the merge back.
   const failed = ran.filter((c) => !c.ok), red = failed.filter((c) => !lacking(c)).map((c) => c.name);
-  if (red.length > 0) g.onRed?.(g.into, red);
+  if (red.length > 0) g.onRed?.(g.into, red, g.tip);
   if (failed.length > 0) return err(`${g.label} did not merge into ${g.into}: ${redOr(red)} on the merged tree — ${checksLine(ran)}; nothing landed`);
   const held = await g.still(g.sha);
   if (held !== null) return err(`${g.label} did not merge: ${held}; nothing landed`);
