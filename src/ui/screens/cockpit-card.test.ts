@@ -190,6 +190,14 @@ describe('a card is the dialog, and the diff pane is the change', () => {
     expect([drawn('asked because the dial was not last set at this machine'), drawn()]).toEqual([true, false]);
   });
 
+  // In a shell line a backtick runs a command: a card that read the line as marked-up text dropped them, and showed
+  // `echo rm -rf build done` over `echo \`rm -rf build\` done`.
+  it('shows the command it asks about character for character: backticks, paths and spaces as they run', () => {
+    const run = 'run: echo `rm -rf build` done  >  src/out.txt';
+    const rows = rowTexts(cockpitScreen(cockpitFrom({ ...asked(), question: { ...ASKING, text: `w58: ${run}`, input: { command: run }, detail: { who: 'w58', run, reach: 'shell in the worktree', reversible: false } } })));
+    expect(rows.some((row) => row.includes(run))).toBe(true);
+  });
+
   // Every card grows up out of the composer, as wide as it, a block of its own.
   it('stands where the composer stood: its columns, its foot, and the bar right under it', () => {
     const trayIn = (f: FrameInput): { readonly rim: number; readonly x: number; readonly w: number; readonly foot: number } => {
