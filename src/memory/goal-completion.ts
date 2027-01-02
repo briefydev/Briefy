@@ -3,7 +3,7 @@ import { goalRequirements } from './goal-requirements.js';
 // A goal's report binds its judgment and branch checks to the same request and crew that were judged.
 import { z } from 'zod';
 import { hashOf } from '../core/prefix.js';
-import { attempt, type Result } from '../core/result.js';
+import { attempt, mapOk, type Result } from '../core/result.js';
 import { asMode } from '../core/intent.js';
 import type { GoalRow, Store, TaskRow } from './store.js';
 import type { CompletionPolicy } from './store-transitions.js';
@@ -110,10 +110,13 @@ export const goalCompletionBasis = (book: Book, row: GoalRow, event: Done): Resu
 
 type Reverted = Extract<Parameters<CompletionPolicy>[0]['event'], { readonly type: 'goal.reverted' }>;
 /** A merge undone leaves the goal done as it was judged: its `goal.done` receipt, read again against the row as it will
- *  stand, delivered with no checkout, as a merged goal gave its checkout back. */
+ *  stand, delivered with no checkout, as a merged goal gave its checkout back. The tasks it names go back in the same
+ *  write, each checked on its own receipt there, and the listing shows a write only once it commits: they are read as
+ *  done, before the write and inside it alike. */
 export const reversalStands = (book: Book, row: GoalRow, event: Reverted): void => {
   if (event.goalId !== row.id || event.completion === undefined) throw new Error('goal completion receipt required');
-  proofStands(book, row, event.completion);
+  const back = new Set(event.tasks);
+  proofStands({ ...book, goalTasks: (id) => mapOk(book.goalTasks(id), (rows) => rows.map((t) => (back.has(t.id) ? { ...t, state: 'done' } : t))) }, row, event.completion);
 };
 
 export const goalCompletionPolicy = (book: Book, extra?: CompletionPolicy): CompletionPolicy => (c) => {

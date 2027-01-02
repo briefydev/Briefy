@@ -1,4 +1,4 @@
-import { carriedParts, checkReversal, goalUndone, restoreReversal } from '../memory/reversal.js';
+import { carriedParts, checkReversal, goalUndone } from '../memory/reversal.js';
 // The results loop (pain 9, R26): a finished task's work lives on its branch in a kept worktree; the developer
 // sees the diff, merges it into the checkout (never onto a dirty tree), opens a PR, or drops it. Git and the
 // board only — no model in this file.
@@ -35,12 +35,12 @@ import { taskUsageLines } from './spend-usage.js';
 import { requestLines } from './request-spend.js';
 import { timeLines, timeOf } from './task-time.js';
 import { askCarried, carriedReviewHolds, mergeHeld, ownerMergeWord, reviewingNote, stillClear, type CarriedReview, type MergeBy } from './merge-wait.js';
-import { label, landedOutside, markMerged, reconcileMerged, stillMerging, whileMerging } from './landed.js';
+import { label, landedOutside, markMerged, reconcileMerged, stillMerging, whileMerging, git as viaDaemon } from './landed.js';
 import { checkoutBranch, tipOf } from '../workers/branch-history.js';
 import { refusedLanding } from './land-fix.js';
 import { nameTaken, putBack, readThrough, setAsideMerged } from './set-aside.js';
 import type { RowReview } from '../core/board-row.js';
-import { rowSaved } from './task-row.js'; import { CUT_OFF, unlessCut, type Off } from '../core/cut-off.js';
+import { restoreReversal, rowSaved } from './task-row.js'; import { CUT_OFF, unlessCut, type Off } from '../core/cut-off.js';
 import { saveFinal } from './kept-saved.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { exportsWritten } from './exports-guard.js';
@@ -373,7 +373,7 @@ const undone = async (deps: { readonly store: Store; readonly bus: EventBus }, r
  *  out, so its next landing carries them again; and what the work taught, resting on a merge that did not hold — a task's
  *  own, or each of a goal's tasks that went back — said once. */
 const settled = async (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, row: Work, parts: readonly string[]): Promise<string> => {
-  for (const id of parts) await putBack(git, repo, { id, branch: taskIn(deps.store, id)?.branch ?? '' });
+  for (const id of parts) await putBack(viaDaemon, repo, { id, branch: taskIn(deps.store, id)?.branch ?? '' });
   const credited = (row.kind === 'task' ? [row.id] : parts).map((id) => creditUndone(deps.store, deps.bus, id, { repo, now: Date.now() }));
   const taken = tookBack(credited.reduce((a, c) => ({ forgot: a.forgot + c.forgot, back: a.back + c.back, disputed: a.disputed + c.disputed }), { forgot: 0, back: 0, disputed: 0 }));
   const carried = parts.length === 0 ? '' : ` and ${plural(parts.length, 'task')} of it with it`;
@@ -397,7 +397,7 @@ const cannotUndo = async (store: Store, repo: string, row: Work & { readonly nam
 /** A goal's task whose name is another branch now: put back, it would be read as that branch's work, so the goal is not undone. */
 const partTaken = async (store: Store, repo: string, row: Work): Promise<string | null> => {
   for (const part of row.kind === 'goal' ? carriedParts(store, row.id) : []) {
-    if (await nameTaken(git, repo, part)) return `${label(row)} is not undone: a branch named ${part.branch ?? ''} is in your list again, so task #${part.id}'s branch cannot be put back — ${await byHand(repo, row)}`;
+    if (await nameTaken(viaDaemon, repo, part)) return `${label(row)} is not undone: a branch named ${part.branch ?? ''} is in your list again, so task #${part.id}'s branch cannot be put back — ${await byHand(repo, row)}`;
   }
   return null;
 };
@@ -411,7 +411,7 @@ const reversalChecked = async (store: Store, repo: string, row: Work): Promise<R
 const byHand = async (repo: string, row: Work): Promise<string> => {
   const sha = row.landed ?? '';
   if (sha === '') return 'revert its merge by hand';
-  const [, ...parents] = valueOr(await git(repo, ['rev-list', '--parents', '-n', '1', sha]), '').trim().split(/\s+/u);
+  const [, ...parents] = valueOr(await viaDaemon(repo, ['rev-list', '--parents', '-n', '1', sha]), '').trim().split(/\s+/u);
   return `\`git revert ${parents.length > 1 ? '-m 1 ' : ''}${shortHash(sha)}\` takes it back by hand`;
 };
 

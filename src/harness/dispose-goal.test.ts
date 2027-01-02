@@ -1,11 +1,11 @@
 // First: it and `merge-into.js` import each other, and the stand-in below holds only where this one loads before it.
 import { mergeTask } from './results.js';
+import { restoreReversal } from './task-row.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apart, disposeGoal, goalDisposition, type GoalInput } from './dispose-goal.js';
 import { createBus } from '../core/events.js';
 import { err, ok, valuesOf, type Result } from '../core/result.js';
-import { restoreReversal } from '../memory/reversal.js';
 import { takenBack } from './merge-wait.js';
 import { goalIn, taskIn, type Origin, type Store } from '../memory/store.js';
 import { reviewRef } from './review-fixture.js';

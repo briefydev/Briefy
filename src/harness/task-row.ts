@@ -3,9 +3,10 @@
 // misses one that was, and `board` writes a row alone, its news told apart. The store holds each move to the lifecycle table.
 import type { Event, EventBus, PendingEvent, Stamped } from '../core/events.js';
 import { log } from '../core/log.js';
-import { ok, type Result } from '../core/result.js';
+import { attempt, ok, orThrow, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js'; import { HeldRefused } from '../memory/held.js';
 import type { TaskPatch } from '../memory/store-tasks.js';
+import { reversalMoves } from '../memory/reversal.js';
 
 /** An event of the task being moved; `repo` is what it falls back to where its row names none. */
 type Said<E> = E extends { readonly taskId: string } ? Omit<E, 'taskId'> & { readonly repo?: string } : never;
@@ -37,3 +38,12 @@ export const board = (o: { readonly store: Pick<Store, 'updateTask'>; readonly b
   rowSaved(o.bus, taskId, saved, o.said);
   return saved;
 };
+
+/** A merge undone, saved: each task back to `done` on its own receipt, then the goal, or none of it. The ids of the tasks
+ *  that went back with a goal. */
+export const restoreReversal = (store: Store, publish: (e: Stamped) => void, row: { readonly kind: 'task' | 'goal'; readonly id: string }, repo: string): Result<readonly string[], Error> => store.transaction(() => attempt(() => {
+  const { parts, goal } = reversalMoves(store, row, repo);
+  for (const p of parts) orThrow(moveTask({ store, bus: { inject: publish } }, { id: p.row.id, expectedState: 'merged', publish }, { state: 'done', fromStates: ['merged'], landed: '', ...p.patch }, p.event));
+  if (goal !== null) orThrow(store.writeRowEvent({ kind: 'goal', id: row.id, expectedState: 'merged', patch: { state: 'done', fromStates: ['merged'], landed: '', gated: '' } }, goal, publish));
+  return goal?.tasks ?? [];
+}));

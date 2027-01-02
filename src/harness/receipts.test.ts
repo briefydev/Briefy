@@ -10,7 +10,8 @@ import { gateRecorder, greenGateAt, receipted, useReceipts, type ReceiptRequest 
 import { flakyOf } from './steady.js';
 import { clean, type Check } from './verify.js';
 import { beforeCompletion, recordCompletion } from './task-completion.js';
-import { checkReversal, goalUndone, restoreReversal } from '../memory/reversal.js';
+import { checkReversal, goalUndone } from '../memory/reversal.js';
+import { restoreReversal } from './task-row.js';
 import { takenBack } from './merge-wait.js';
 import { createCompletions } from './completion-run.js';
 import * as completionRun from './completion-run.js';
