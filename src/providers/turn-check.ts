@@ -19,7 +19,7 @@ import type { EventBus, Stamped } from '../core/events.js';
 import { onAbort } from '../core/abort.js';
 import { isObject } from '../core/schema.js';
 import { frontLook } from '../ui/doing-words.js';
-import { sameRed } from '../harness/base-red.js';
+import { sameRed } from '../harness/base-red.js'; import { outputKey } from '../core/check-words.js';
 import { checkJail } from '../workers/shared-checks.js';
 import { covered, declaredChecks, takesTests, type DeclaredCheck } from '../harness/checks.js';
 import { lookFirst, shellJail, type ShellRun } from '../harness/shell.js';
@@ -165,9 +165,12 @@ const standing = async (cwd: string, c: DeclaredCheck, tree: () => Promise<Resul
   if (!copy.ok) return { ...here, unrun: `it failed ${HERE}, and it could not be run in a copy of your files: ${copy.error}` };
   const there = copy.value.ran;
   if (there.ok) return { ...there, note: `· it passed in a copy of your files; it did not ${HERE}` };
-  if (silent(there) || sameRed({ check: { ok: false, evidence: here.output }, dir: cwd }, { check: { ok: false, evidence: there.output }, dir: cwd }) !== null) return there;
+  if (silent(there) || sameRed(heldAs(here, cwd), heldAs(there, cwd)) !== null) return there;
   return { ...twoReds(here, there), ...(await inDoubt(cwd, c, copy.value.lacks, o)) };
 };
+
+/** A run as `sameRed` reads it: both outputs are held in one form here, so each is keyed as it is held. */
+const heldAs = (r: Ran, cwd: string): Parameters<typeof sameRed>[0] => ({ check: { ok: r.ok, evidence: r.output, digest: outputKey(r.output, [cwd]) } });
 
 /** The paths that differ between trees, or a tree and the checkout, as git names them; null where git could not say. */
 const changedIn = async (cwd: string, args: readonly string[]): Promise<readonly string[] | null> => {
@@ -283,8 +286,7 @@ export const turnCheck = ({ bus, turnId, cwd, checks, launch }: Watched, checkin
   /** Whether the check was red the same way on the files the turn began with, read by running it there. */
   const redBefore = async (check: DeclaredCheck, now: Ran, signal: AbortSignal | undefined): Promise<boolean> => {
     const tree = await began, then = tree === null ? null : await checking.run(cwd, check, { tree, signal, cache });
-    const asCheck = (r: Ran): Parameters<typeof sameRed>[0] => ({ check: { ok: r.ok, evidence: r.output }, dir: cwd });
-    return then !== null && !silent(then) && sameRed(asCheck(now), asCheck(then)) !== null;
+    return then !== null && !silent(then) && sameRed(heldAs(now, cwd), heldAs(then, cwd)) !== null;
   };
   /** The run drawn, and the reason the turn goes on with, or null where it ends. */
   const ended = (due: { readonly check: DeclaredCheck; readonly tree: string }, now: Ran, o: { readonly before: boolean; readonly ms: number }): string | null => {

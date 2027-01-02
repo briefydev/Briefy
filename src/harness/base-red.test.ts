@@ -1,13 +1,14 @@
 // Was a refused check red before the task began? Asked of a real repo: the commit the task started from is checked out and
 // the same check runs there.
 import { describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ok } from '../core/result.js';
-import { fixtureRepo, gitSync } from '../workers/fixture.js';
-import { baseRedOn, type Runs } from './base-red.js';
+import { outputKey } from '../core/check-words.js';
+import { fixtureRepo, gitSync, tempDir } from '../workers/fixture.js';
+import { baseRedOn, sameRed, type Runs } from './base-red.js';
 import { bootHarness } from './fixture.js';
-import type { Check } from './verify.js';
+import { command, type Check } from './verify.js';
 
 const red = (evidence: string, more: Partial<Check> = {}): Check => ({ name: 'test', ok: false, evidence, ...more });
 const run = (...cases: readonly string[]): string => `${cases.map((c) => ` FAIL  ${c}`).join('\n')}\n Test Files  1 failed (1)\n      Tests  ${String(cases.length)} failed | 2 passed (${String(cases.length + 2)})`;
@@ -34,10 +35,12 @@ const taskPast = (changed: string, says: (dir: string) => Check, mustPass: reado
   taskOn({ start: { '.briefy.json': declaring('npx vitest run'), 'a.ts': 'one\n' }, changed: { [changed]: 'two\n' }, mustPass }, says);
 const FAILS = run('a.test.ts > adds');
 
-/** How many of the red cases were red there too: none where the base's run does not show it. */
+/** How many of the red cases were red there too: none where the base's run does not show it. Each run keyed as its folder
+ *  printed it, as a run captured whole is (`verify.ts command`). */
 const same = async (head: (dir: string) => string, base: (dir: string) => string): Promise<readonly number[]> => {
-  const t = await taskPast('a.ts', (dir) => red(base(dir)));
-  return (await t.ask(red(head(t.repo)))).red.map((r) => r.tests);
+  const keyed = (said: string, dir: string): Check => red(said, { digest: outputKey(said, [dir]) });
+  const t = await taskPast('a.ts', (dir) => keyed(base(dir), dir));
+  return (await t.ask(keyed(head(t.repo), t.repo))).red.map((r) => r.tests);
 };
 
 describe('the same red', () => {
@@ -53,9 +56,24 @@ describe('the same red', () => {
     expect((await t.ask(tail(['a.test.ts > takes']))).red).toEqual([]);
   });
 
-  it('is the same words, its folder and clock apart, where a run names no case', async () => {
+  it('is the same whole output, its folder and clock apart, where a run names no case, and none where a run has no key', async () => {
     expect(await same((dir) => `ImportError: no module x in ${dir}/app.py\n2 failed in 1.2s`, (dir) => `ImportError: no module x in ${dir}/app.py\n2 failed in 9.8s`)).toHaveLength(1);
     expect(await same(() => 'ImportError: no module x\n3 failed in 1.2s', () => 'ImportError: no module x\n2 failed in 1.2s')).toEqual([]);
+    // A capture cut short keeps no key: the same words are then not enough.
+    expect(sameRed({ check: red('ImportError: no module x') }, { check: red('ImportError: no module x') })).toBeNull();
+  });
+
+  // The gate keeps the tail of a red run and the starting commit's run keeps it whole: compared as kept, one run of 40
+  // lines never matched itself.
+  it('is told in one form, whatever each run keeps to show: the same failing run in two folders, one behind a link', async () => {
+    const real = await tempDir(), link = join(await tempDir(), 'link');
+    symlinkSync(real, link);
+    const failing = (failed: number): string => `pwd; pwd -P; for k in $(seq 1 40); do echo "ran case $k of the export in $$ ms"; done; echo "${String(failed)} failed"; exit 1`;
+    const sh = (failed: number): { readonly file: string; readonly args: readonly string[] } => ({ file: '/bin/sh', args: ['-c', failing(failed)] });
+    const gate = await command(await tempDir(), 'test', sh(2)), base = await command(link, 'test', sh(2), { whole: true });
+    expect(gate.evidence.length).toBeLessThan(base.evidence.length);
+    expect(sameRed({ check: gate }, { check: base })).not.toBeNull();
+    expect(sameRed({ check: gate }, { check: await command(link, 'test', sh(3), { whole: true }) })).toBeNull();
   });
 });
 

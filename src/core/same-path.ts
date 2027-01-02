@@ -15,6 +15,7 @@ import { existsSync, lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { canonicalPath } from './repo.js';
+import { tryCatch } from './result.js';
 
 const CASE_BLIND = process.platform === 'darwin' || process.platform === 'win32';
 
@@ -107,6 +108,12 @@ export const linkedSpellings = (path: string): readonly string[] => {
   } catch {
     return [path];
   }
+};
+
+/** A folder as a program may print it: made absolute, and with every link in its path followed (macOS's temp folders). */
+export const printedSpellings = async (path: string): Promise<readonly string[]> => {
+  const given = resolve(path), real = await tryCatch(() => realpath(given));
+  return real.ok ? [...new Set([given, real.value])] : [given];
 };
 
 /** Whether `child` lies inside `parent` — a synced folder's subtree, in the offer's refusal. */

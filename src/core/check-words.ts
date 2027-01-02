@@ -2,6 +2,7 @@
 // read `test ✗`; a node:test failure ends on a stack and a dumped error, and the verdict that kept its tail read
 // `test ✗ (diff: 'simple')`. A check stopped at its limit says so first, and what failed is read off the whole output.
 import { KILL, WORKER } from '../core/budgets.js';
+import { createHash } from 'node:crypto';
 import type { CheckExecution, TestRun } from '../core/events.js';
 import { clipMiddle, clipWords } from '../ui/paint/lay.js';
 import { shortClock } from '../ui/paint/units.js';
@@ -18,6 +19,15 @@ const PAST_TIME = ': it ran past its time';
  *  a time unit, any decimal — and nothing else. A count stays, in whatever words its runner says it: 12 failing then 1
  *  is another output (`arbiter.ts failureKey`, `base-red.ts`). */
 export const unclocked = (said: string): string => said.replace(/(?<![\d.])(?:\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?|\d+\.\d+(?:\s?m?s\b)?|\d+\s?m?s\b)/gu, '#');
+
+/** **A red run's whole output as one key**, so two runs compare in one form whatever each keeps to show: its folder, in
+ *  each spelling given (the longest first, as one may hold another), and its clock taken out. A count and every other
+ *  word stay. None for a capture cut short (its cap, its time, its own words said it was done): what is missing cannot be compared. */
+export const redDigest = (ran: Pick<Ran, 'exit'> & { readonly killed: boolean; readonly cut?: true }, said: string, folders: readonly string[]): { readonly digest?: string } =>
+  ran.exit === null || ran.killed || ran.cut === true ? {} : { digest: outputKey(said, folders) };
+/** The key of words as they are held, folder and clock taken out: two outputs held in one form compare by it. */
+export const outputKey = (said: string, folders: readonly string[]): string =>
+  createHash('sha256').update(unclocked([...folders].sort((a, b) => b.length - a.length).reduce((text, folder) => text.replaceAll(folder, '.'), said)).trim()).digest('hex');
 
 /** Whether a check's evidence says it was stopped at its time limit (`failedBy`), whatever limit its repo gave it. */
 export const ranPastTime = (evidence: string): boolean => evidence.startsWith(STOPPED) && evidence.split('\n')[0]?.includes(PAST_TIME) === true;

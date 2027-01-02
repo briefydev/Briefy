@@ -7,7 +7,7 @@ import { inSeries } from '../core/series.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { reachingAs } from '../workers/check-door.js';
-import { loadedRunOf, unclocked } from '../core/check-words.js';
+import { loadedRunOf } from '../core/check-words.js';
 import { declaredChecks, taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
 import { runnerIn } from './merge-after.js';
 import { failedCasesOf, withFiles } from './red-alone.js';
@@ -29,23 +29,20 @@ const NONE: BaseRed = { branch: '', red: [] };
 /** The test files a red check named it failed in. */
 const filesOf = (c: Check): readonly string[] => [...new Set([...(c.failing ?? []), ...(c.execution?.setupFailed ?? [])])];
 
-/** What a run printed, with what differs between two runs of the same thing taken out: its folder, its clock. */
-const plain = (said: string, dir: string): string => unclocked(said.replaceAll(dir, '.')).trim();
-
-type Ran = { readonly check: Pick<Check, 'ok' | 'evidence' | 'failedCases'>; readonly dir: string };
+type Ran = { readonly check: Pick<Check, 'ok' | 'evidence' | 'failedCases' | 'digest'> };
 /** The cases a run failed, by full name; null where it did not count them or names fewer than it counted. */
 const casesOf = (c: Pick<Check, 'evidence' | 'failedCases'>): readonly string[] | null => {
   const failed = loadedRunOf(c.evidence)?.failed ?? 0, cases = c.failedCases === undefined ? failedCasesOf(c.evidence) : c.failedCases;
   return failed > 0 && cases !== null && cases.length >= failed ? cases : null;
 };
 /** How many cases fail with the change, where the base fails the same way: every one of them by its full name, or, where
- *  a run names no cases or never started, the same words whole. Null where that is not shown. */
+ *  a run names no cases or never started, the same whole output (`digest`), which a run cut short has none of. Null where that is not shown. */
 export const sameRed = (head: Ran, base: Ran): number | null => {
   if (head.check.ok || base.check.ok) return null;
   const failed = loadedRunOf(head.check.evidence)?.failed ?? 0;
   const [now, before] = [casesOf(head.check), casesOf(base.check)];
   if (now !== null && before !== null) return now.every((c) => before.includes(c)) ? failed : null;
-  return plain(head.check.evidence, head.dir) === plain(base.check.evidence, base.dir) ? failed : null;
+  return head.check.digest !== undefined && head.check.digest === base.check.digest ? failed : null;
 };
 
 /** The branch the work lands on, in words: a planned work's own, else the default one. */
@@ -91,7 +88,7 @@ const redOnBase = async (store: Pick<Store, 'goal'>, { runs, row, red }: { reado
     const each = await inSeries(ask.asked, async ({ check, run }) => {
       const ran = await tryCatch(() => runner.value(run));
       // Two runs are compared only where both had what the task's commands have, or neither had.
-      const tests = ran.ok && ran.value.open === check.open ? sameRed({ check, dir: cwd }, { check: ran.value, dir: out.value.dir }) : null;
+      const tests = ran.ok && ran.value.open === check.open ? sameRed({ check }, { check: ran.value }) : null;
       return tests === null ? [] : [{ name: check.name, run: run.run, tests }];
     });
     return { branch: landsOn(store, row), red: each.flat() };
