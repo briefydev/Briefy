@@ -53,15 +53,25 @@ export const redSince = (now: RedRun, then: RedRun): Since | null => {
   return named !== null && before !== null ? byNames(named, before, { now: ranIn(now), then: ranIn(then) }) : byWords(now, then);
 };
 
-/** **What a failed round is compared on across rounds**: each red check's new failures by name, where its verdict named
- *  them, so a count moved by failures that were there before is no other failure; else its words with only the clock
- *  masked (`unclocked`). A check not told apart from its red before has nothing new known, and is left out. Whatever else changed is progress, never the same failure: a wrong "progress" costs one
- *  bounded round, a wrong "same" ends work that was moving. */
+/** **What a failed round is compared on across rounds**: each red check's new failures by name, each with the first
+ *  error under it (`caseErrors`), so a count moved by failures that were there before is no other failure, and the same
+ *  test failing on another error is progress; where a new case's error is not known, the check's words with only the
+ *  clock masked (`unclocked`). A check not told apart from its red before has nothing new known, and is left out.
+ *  Whatever else changed is progress, never the same failure: a wrong "progress" costs one bounded round, a wrong
+ *  "same" ends work that was moving. */
 export const failureKey = (checks: readonly Keyed[], since: readonly Told[] = []): string =>
-  checks.filter((c) => !c.ok && !unread(c, since)).map((c) => `${c.name}: ${newNames(since.find((s) => s.name === c.name)?.since) ?? unclocked(c.evidence)}`).join('\n');
-type Keyed = { readonly name: string; readonly ok: boolean; readonly evidence: string };
+  checks.filter((c) => !c.ok && !unread(c, since)).map((c) => `${c.name}: ${newKey(c, since.find((s) => s.name === c.name)?.since) ?? unclocked(c.evidence)}`).join('\n');
+type Keyed = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly caseErrors?: readonly (readonly [string, string])[] };
 type Told = { readonly name: string; readonly since: Since };
 const unread = (c: Pick<Keyed, 'name'>, since: readonly Told[]): boolean => since.some((s) => s.name === c.name && s.since.kind === 'unread');
+const newKey = (c: Keyed, s: Since | undefined): string | null => {
+  if (s?.kind !== 'new' || s.new.length === 0) return null;
+  const errors = new Map(c.caseErrors ?? []), each = [...s.new].sort().map((name) => `${name} — ${errors.get(name) ?? ''}`);
+  return s.new.every((name) => (errors.get(name) ?? '') !== '') ? each.join('\n') : null;
+};
+/** The red checks not told apart from their red before the work, by name. */
+export const unreadNames = (checks: readonly Keyed[], since: readonly Told[]): readonly string[] => checks.filter((c) => !c.ok && unread(c, since)).map((c) => c.name);
 /** Every red left was not told apart from its red before the work: nothing new is known of any of it. */
 export const allUnread = (checks: readonly Keyed[], since: readonly Told[]): boolean => checks.some((c) => !c.ok) && checks.every((c) => c.ok || unread(c, since));
-const newNames = (s: Since | undefined): string | null => (s?.kind === 'new' && s.new.length > 0 ? [...s.new].sort().join('\n') : null);
+/** The checks with those not told apart after the rest, so the row that quotes the first red quotes a new failure. */
+export const newFirst = <C extends Keyed>(checks: readonly C[], since: readonly Told[]): readonly C[] => [...checks.filter((c) => !unread(c, since)), ...checks.filter((c) => unread(c, since))];

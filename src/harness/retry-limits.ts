@@ -95,7 +95,7 @@ export const startupCorrection = (o: Context, taskId: string, error: string): bo
 
 export const refusalDecision = (o: Context, p: Pick<Progress, 'taskId' | 'request' | 'stopRevision'>, l: Refusals, next: Next): Next => {
   if (l.durable !== undefined && l.durable.state.status !== 'failed') keepRefusals(o, p, l, { status: 'failed', grant: '' });
-  if ('retry' in next) grantRefusal(o, p, l, { retries: l.retries + 1, sent: next.retry });
+  if ('retry' in next) grantRefusal(o, p, l, { retries: l.retries + (next.free === true ? 0 : 1), sent: next.retry });
   else if (next.outcome.ok) clearRefusal(o, p, l);
   return next;
 };

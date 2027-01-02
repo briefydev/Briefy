@@ -9,13 +9,13 @@ import { correctionCause, keepRefusals, refusalDecision, renewAttempts, type Dur
 // out whose fault a red is. One fact is read first (`base-red.ts`): a check red the same way before the task began is set
 // apart, said on the task, and never sent back or held — unless the task asked for it to pass, as the judge reads its words where its filing does not settle it.
 import { REVIEW, WORKER } from '../core/budgets.js';
-import { CUT_BEFORE, lineFitted } from '../core/fit.js'; import { failedLine, failedLines, lateAlone, lateSaid } from '../core/check-words.js';
+import { CUT_BEFORE, lineFitted } from '../core/fit.js'; import { failedLine, lateAlone, lateSaid, refusalCard } from '../core/check-words.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { ownerSaid as ownersOnTask } from './goal-requirements.js';
 import { ownersWord } from './answers.js';
 import type { RetryState } from '../memory/task-retries.js';
 import type { Report } from '../workers/report.js';
-import { arbiterOn, type Recourse } from './arbiter.js'; import { allUnread, failureKey } from '../core/red-since.js';
+import { arbiterOn, type Recourse } from './arbiter.js'; import { allUnread, failureKey, newFirst, unreadNames } from '../core/red-since.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN } from './ask.js';
 import { pausedOutcome, type Progress, type TaskRunnerOptions } from './legs.js';
@@ -31,14 +31,14 @@ export type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'
 /** What a prompt adds where the dial would have settled it, and this worker's is not the dial's to settle. */
 const whyAsked = (o: Pick<Deps, 'nobodyAsked'>, p: Pick<Task, 'lease'>): string => (o.nobodyAsked?.() === true && !o.nobodyAsked(p.lease) ? `\n${NOT_DIALLED_HERE}` : '');
 import { claimedBy, OWN_REFUSED, ownRefused, refusedBy, verifierPrompt, type Check, type Verification } from './verify.js';
-import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED, toldSince, UNREAD_ASK, unreadHeld } from '../core/words.js';
+import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, notToldApart, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED, toldSince, UNREAD_ASK, unreadHeld } from '../core/words.js';
 
 /** The original task keeps correction counts and the last refusal key across runners and routes.
  *  Direct unit callers may supply the same small in-memory shape; supervised work always loads durable state. */
 export type Refusals = { durable?: DurableRefusals; /** The words the last correction went back with. */ sent?: string | undefined; reportRetried?: boolean; /** The report its worker was asked to put right (`readied.ts`). */ faulty?: Report | undefined; retries: number; refused: string; /** A proven startup regression went back with its base proof once. */ startupRetried?: boolean; /** Read from older rows; nothing sets it now. */ disputed?: boolean; /** The same. */ rewritten?: boolean; /** The judge's answers, by check red before the task, and the hash of what it read of the task (`setApart`). */ wanted?: RetryState['wanted']; /** Each round's headline so far (`readied.ts overRounds`), saved with the next write of these. */ rounds?: RetryState['rounds']; /** Reds not told apart went back once (`unreadOnce`). */ unreadSent?: boolean | undefined };
 
 /** `p`: the task on a watch of its own again, where its packages were swapped for the checks (`tasks.ts watchedAgain`). */
-export type Next = { readonly outcome: Result<Report, string> } | { readonly retry: string; readonly p?: Progress };
+export type Next = { readonly outcome: Result<Report, string> } | { readonly retry: string; readonly p?: Progress; /** Spends no try: the once-in-a-task send-back of reds not told apart (`unreadOnce`). */ readonly free?: true };
 
 /** The next leg a retry asks for: on the progress it names, or the one that reported. */
 export const onto = (p: Progress, next: { readonly retry: string; readonly p?: Progress }): { readonly p: Progress; readonly input: string } => ({ p: next.p ?? p, input: next.retry });
@@ -50,8 +50,6 @@ export type Refused = { readonly v: Verification; readonly report: Report; reado
  *  row the bar is on (`card-model.ts cost`). The card's own keys (`r` · `a` · `k`) are the card model's. */
 const CHOICES = ['retry', 'accept', 'kill'] as const;
 const DOES: Readonly<Record<(typeof CHOICES)[number], string>> = { retry: 'sends it back with what failed', accept: 'takes the work as done', kill: 'stops it and keeps the branch' };
-/** Of a failed check, the lines the card shows: up to ten of the failures it named, else its last ten lines. The judge reads twenty. */
-const CARD_TAIL = 10;
 
 const names = (v: Verification): readonly string[] => v.checks.filter((c) => !c.ok).map((c) => c.name);
 /** Refused by timeouts alone: the verdict says so, or every red check only ran past its time. */
@@ -81,9 +79,7 @@ const asked = async (o: Deps, p: Task, v: Verification, round: number): Promise<
 
 /** The card raised, and its answer as it came back. */
 const cardOf = async (o: Deps, p: Task, { v, round }: { readonly v: Verification; readonly round: number }): Promise<string> => {
-  const refused = v.checks.filter((c) => !c.ok);
-  // No task number and no word about the keys: the dialog's chip and each of its rows say those.
-  const text = [`the verifier refused the report — ${refused.map((c) => `\`${c.name}\``).join(', ')} failed`, ...refused.map((c) => [`${c.name}:`, ...failedLines(c, CARD_TAIL), refusedSaid(c)].filter((line) => line !== '').join('\n'))].join('\n');
+  const text = refusalCard(v.checks.filter((c) => !c.ok), refusedSaid);
   const answer = await cardSaid(o, p, { id: `verify-${p.taskId}-${String(round)}`, text, choices: CHOICES, does: DOES });
   if (wordOf(answer)?.kind === 'retry') o.renew?.();
   return answer;
@@ -258,12 +254,14 @@ const keyed = (o: Deps, p: Task, l: Refusals, { left, since }: { readonly left: 
   keepRefusals(o, p, l, { refused: key, status: 'failed', grant: '' });
   return repeated;
 };
-/** What is left for the worker: the judge's, unless every red left was not told apart from its red before (`unreadOnce`). */
-const worker = (o: Deps, p: Task, left: Refused, { at, l, since, repeated }: { readonly at: Omit<Round, 'repeated'>; readonly l: Refusals; readonly since: BaseRed['since']; readonly repeated: boolean }): Promise<Next> | Next =>
-  (allUnread(left.v.checks, since) ? unreadOnce(o, p, left, l) : judged(o, p, left, { ...at, repeated }));
+/** The judge's, new failures first; reds all not told apart go back once, then hold (`unreadOnce`), at once for a no-change report (`heldUnchanged`). */
+const worker = (o: Deps, p: Task, left: Refused, { at, l, since, repeated }: { readonly at: Omit<Round, 'repeated'>; readonly l: Refusals; readonly since: BaseRed['since']; readonly repeated: boolean }): Promise<Next> | Next => {
+  const unread = unreadNames(left.v.checks, since), rest = { ...left, v: { ...left.v, checks: left.v.checks.filter((c) => !unread.includes(c.name)) } };
+  return (unread.length === 0 ? undefined : heldUnchanged(o, p, { all: left, left: rest, red: notToldApart(unread) })) ?? (allUnread(left.v.checks, since) ? unreadOnce(o, p, left, l) : judged(o, p, { ...left, v: { ...left.v, checks: newFirst(left.v.checks, since) } }, { ...at, repeated }));
+};
 /** Sent back once in the task's life with what each printed there, then held on the user's card like `heldUnchanged`: never failed. */
 const unreadOnce = (o: Deps, p: Task, left: Refused, l: Refusals): Promise<Next> | Next => {
   const again = `${verifierPrompt(left.v)}${left.told ?? ''}\n${UNREAD_ASK}`, held = unreadHeld(names(left.v));
-  if (l.unreadSent !== true) { keepRefusals(o, p, l, { unreadSent: true }); return { retry: again }; }
+  if (l.unreadSent !== true) { keepRefusals(o, p, l, { unreadSent: true }); return { retry: again, free: true }; }
   return ownerSaid(o, p, { kind: 'unread', text: `${held}${left.told ?? ''}`, retry: 'sends it back with what failed', held, again }, (why) => acted(o, p, left, { kind: 'accept', why, by: 'verifier' }));
 };

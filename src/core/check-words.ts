@@ -338,8 +338,14 @@ const STARTUP_SAID = 'vitest could not start (Startup Error), ended there, not a
  *  quoted from the run keeps in front; and `words`, the run's own, as kept, whatever is later said before or after them. */
 type Led = { readonly evidence: string; readonly lead?: string; readonly words?: string };
 const led = (lead: string, words: string): Led => ({ evidence: `${lead}${words}`, words, ...(lead === '' ? {} : { lead }) });
-/** A check as a receipt keeps it: without `words` and `lead`, which only the failed row and card read, never a receipt. */
-export const keptBody = (c: object): string => JSON.stringify(c, (key, value: unknown) => (key === 'words' || key === 'lead' ? undefined : value));
+/** Of a failed check, the lines the refusal card shows: up to ten of the failures it named, else its last ten lines. The judge reads twenty. */
+const CARD_TAIL = 10;
+/** The refusal card's words (`recourse.ts cardOf`): the checks that failed, then each with its lines and what else `said`
+ *  of its run. No task number and no word about the keys: the dialog's chip and each of its rows say those. */
+export const refusalCard = <C extends Failed & { readonly name: string }>(refused: readonly C[], said: (c: C) => string): string =>
+  [`the verifier refused the report — ${refused.map((c) => `\`${c.name}\``).join(', ')} failed`, ...refused.map((c) => [`${c.name}:`, ...failedLines(c, CARD_TAIL), said(c)].filter((line) => line !== '').join('\n'))].join('\n');
+/** A check as a receipt keeps it: without `words`, `lead` and `caseErrors`, which the failed row, the card and the round's key read, never a receipt. */
+export const keptBody = (c: object): string => JSON.stringify(c, (key, value: unknown) => (key === 'words' || key === 'lead' || key === 'caseErrors' ? undefined : value));
 /** `front` said before a check's words, and before its lead with them, so a line quoted from the run keeps it in front. */
 export const ledWith = <C extends Led>(c: C, front: string): C => ({ ...c, evidence: `${front}${c.evidence}`, lead: `${front}${c.lead ?? ''}` });
 

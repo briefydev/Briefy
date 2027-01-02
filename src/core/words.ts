@@ -279,7 +279,9 @@ const sinceTold = (name: string, s: Since): string => {
  *  in the task's life (`recourse.ts unreadOnce`). */
 export const UNREAD_ASK = 'Each check still red failed on the commit this task began from too, and the two runs could not be told apart; what it printed there is above. Fix only what your change caused. If none of it is yours, say so in your report and change nothing.';
 /** The card such reds raise once that retry is spent: held for the user, never failed. */
-export const unreadHeld = (names: readonly string[]): string => `${names.join(', ')} failed here and on the commit this task began from, and the two runs could not be told apart; it was sent back once with both, so it waits on you`;
+export const unreadHeld = (names: readonly string[]): string => `${notToldApart(names)}; it was sent back once with both, so it waits on you`;
+/** Reds not told apart from the same checks' reds on the commit the task began from, by name. */
+export const notToldApart = (names: readonly string[]): string => `${names.join(', ')} failed here and on the commit this task began from, and the two runs could not be told apart`;
 export const toldSince = (all: readonly { readonly name: string; readonly since: Since }[]): string => all.map((s) => sinceTold(s.name, s.since)).filter((line) => line !== '').map((line) => `\n${line}`).join('');
 /** How the events of a taken refusal are worded (`recourse.ts`), one spelling with the pull request that reads them back
  *  (`pr-publication-evidence.ts`): who took it, and on what. */

@@ -1476,7 +1476,8 @@ When you open a CLI yourself, more of it is yours:
   a different exit status, or a run cut short), it is told that, with the reason and the last ten lines the check
   printed on the starting commit. Where every red left is one that cannot be told apart, the work goes back once in the
   task's life, asked to fix only what its change caused and to say so where nothing is its own; after that it waits on a
-  card for you (**retry** or **accept**), whatever the dial, and never fails the task. A check the task's own done-when names
+  card for you (**retry** or **accept**), whatever the dial, and never fails the task. A report that claims no change,
+  with nothing else red but its empty branch, waits on the card at once. A check the task's own done-when names
   is the task's to turn green and is never set apart this way: when the chat files a task whose ask is to make a
   failing check pass, it gives that check's name or command as a done-when entry of its own, exactly as `.briefy.json`
   has it (`test`, `npm test`), and Briefy compares the entry with the declared name and command. For any other such
@@ -1513,8 +1514,9 @@ When you open a CLI yourself, more of it is yours:
   a new failing case, a failing test the task itself changed, a check the task was filed to turn green, a check red
   before that the task asked to pass, or a run on the starting commit that could not be read.
   The tries are counted on the new failures alone: a check that failed the same way before spends none, nor does one
-  that cannot be told apart. The same new failure twice ends the tries: where the run named its new failing cases,
-  they are compared by name, so a count moved by the old failures is not progress; otherwise the two outputs are
+  that cannot be told apart, whose one send-back is free. The same new failure twice ends the tries: where the run
+  named its new failing cases, they are compared by name and the first error under each, so a count moved by the old
+  failures is not progress and the same test failing on another error is; otherwise the two outputs are
   compared with only their clock masked (times of day, durations, decimals), so a failing count that changed, in any
   runner's words, is progress and not a repeat. Then a card comes up where you can be asked:
   **retry** sends the work back again and **accept** takes it as done; with nobody to ask the task ends with what the
