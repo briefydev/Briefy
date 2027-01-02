@@ -5,7 +5,7 @@ import { dirname, join, sep } from 'node:path';
 import { gitSync as git, refStoreOf, workedCheckout as worked } from './fixture.js';
 import { refRootOf } from '../core/branch.js';
 import * as daemon from './daemon-git.js';
-import { advanceBranch, awayOf, followHead, takenOver } from './head.js';
+import { advanceBranch, awayOf, followHead, renamedBranch, takenOver } from './head.js';
 import { pins } from './git-pins.js';
 import { gitDirsOf, removeWorktree, type Worktree } from './worktree.js';
 import { gitWritableOf, storeTo } from './checkout-common.js';
@@ -87,12 +87,38 @@ describe('a worker does not write the shared ref store', () => {
     expect(git(repo, ['show', '--format=', '--name-only', w.branch])).toContain('a.txt');
   });
 
-  it('follows the worker while it works, and says the last word when it stops', async () => {
-    const { repo, w } = await worked();
+  /** A commit the worker makes while its branch is followed, and the follow stopped: the commit. */
+  const followedCommit = async (w: Worktree, text = 'work\n'): Promise<string> => {
     const follow = followHead(w);
-    const head = commitIn(w, 'a.txt', 'work\n');
+    const head = commitIn(w, 'a.txt', text);
     await follow.stop();
-    expect(git(repo, ['rev-parse', w.branch])).toBe(head);
+    return head;
+  };
+
+  it('follows the worker while it works, says the last word when it stops, and makes a branch the user deleted again', async () => {
+    const { repo, w } = await worked();
+    const first = await followedCommit(w);
+    expect(git(repo, ['rev-parse', w.branch])).toBe(first);
+    git(repo, ['update-ref', '-d', `refs/heads/${w.branch}`]);
+    // A read answers the commit the work stands on, HEAD, and makes no branch; the task's own follow makes it again.
+    expect(await advanceBranch(w)).toEqual({ ok: true, value: git(w.path, ['rev-parse', 'HEAD']) });
+    expect(git(repo, ['for-each-ref', `refs/heads/${w.branch}`])).toBe('');
+    const after = await followedCommit(w, 'more work\n');
+    expect(git(repo, ['rev-parse', w.branch])).toBe(after);
+  });
+
+  it('moves a renamed branch under its new name, and makes the old one again from no mover', async () => {
+    const { repo, w } = await worked();
+    const to = await renamedBranch(w, () => {
+      git(repo, ['branch', 'feat/renamed', w.branch]);
+      git(repo, ['update-ref', '-d', `refs/heads/${w.branch}`]);
+      return Promise.resolve('feat/renamed');
+    });
+    const head = commitIn(w, 'a.txt', 'work\n');
+    expect((await advanceBranch(w)).ok).toBe(true);
+    const follow = followHead(w);
+    await follow.stop();
+    expect([to, git(repo, ['rev-parse', 'feat/renamed']), git(repo, ['for-each-ref', `refs/heads/${w.branch}`])]).toEqual(['feat/renamed', head, '']);
   });
 
   // Such a commit moves the branch the checkout is on and never its `HEAD` file: only HEAD's log says it was made.
