@@ -7,13 +7,15 @@ import { reviewRef } from './review-fixture.js';
 import { createReview } from './review.js';
 import * as results from './results.js';
 import * as branchDiff from './branch-diff.js';
-import { until } from '../workers/fixture.js';
+import { commitFiles, gitSync, until, workedCheckout } from '../workers/fixture.js';
+import { rmSync } from 'node:fs';
 import { SHORT_REVIEW } from '../memory/short-jobs.js';
-import { atReviewedHead, decidedBlock } from './review-state.js';
+import { atReviewedHead, decidedBlock, reviewHead } from './review-state.js';
 import { createBus } from '../core/events.js';
 import { createCurator } from '../memory/curator.js';
 import { emptyReport } from '../workers/report.js';
 import { SMALL_CHANGE_LINES } from './review-size.js';
+import { lockedBranch } from '../workers/head-fixture.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 const FOUND = { path: 'src/a.ts', line: 1, severity: 'must-fix', claim: 'standing blocker' };
@@ -266,5 +268,17 @@ describe('what a quick review is told the repo decided', () => {
     h.store.insertMemory({ text: 'PITCH = 7 over PITCH = 6', kind: 'decision', source: 'turn:t1', repo: '/r', owner: true });
     const ofOwn = decidedBlock({ store: h.store, repo: '/r', ownContext: (each) => each === id }, row);
     expect([ofOwn.includes('PITCH = 7'), ofOwn.includes('PITCH = 3')]).toEqual([true, false]);
+  });
+});
+
+describe('the head a review reads', () => {
+  it('is none where the branch did not take the checkout’s last commit, and the branch’s where the checkout is gone', async () => {
+    const { repo, w } = await workedCheckout();
+    await commitFiles(w.path, { 'a.txt': 'work\n' }, 'work');
+    const lock = lockedBranch(w.path, w.branch), row = { branch: w.branch, worktree: w.path }, read = await reviewHead(repo, row);
+    expect(read.ok ? '' : read.error.startsWith(`${w.branch} did not take the checkout's last commit (`)).toBe(true);
+    rmSync(lock);
+    rmSync(w.path, { recursive: true, force: true });
+    expect(await reviewHead(repo, row)).toEqual(ok(gitSync(repo, ['rev-parse', w.branch])));
   });
 });

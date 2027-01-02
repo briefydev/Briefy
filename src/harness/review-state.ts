@@ -4,15 +4,15 @@ import { decidedLine } from '../memory/compile.js';
 import { toldFor } from '../memory/store-repo.js';
 import { taskIn, taskMemoryContext, type Store, type TaskRow } from '../memory/store.js';
 import { identityOf, splitIdentity } from '../workers/adapter.js';
-import { advanceBranch } from '../workers/head.js';
+import { followedOr } from '../workers/head.js';
 import { git } from './results.js';
 import { reviewerUnavailable } from './review-session.js';
 
 type Branch = Pick<TaskRow, 'branch' | 'worktree'>;
 export const reviewHead = async (repo: string, row: Branch): Promise<Result<string, string>> => {
   if (row.branch === null || row.branch === '') return err('it has no branch');
-  if (row.worktree) await advanceBranch({ path: row.worktree, branch: row.branch, repo });
-  const read = await git(repo, ['rev-parse', row.branch]);
+  // A review of a branch that did not take the checkout's last commit would speak for older work.
+  const followed = row.worktree ? await followedOr({ path: row.worktree, branch: row.branch, repo }, '') : ok(''), read = followed.ok ? await git(repo, ['rev-parse', row.branch]) : followed;
   return read.ok ? ok(read.value.trim()) : read;
 };
 

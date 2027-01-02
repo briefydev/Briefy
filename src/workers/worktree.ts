@@ -409,8 +409,10 @@ export const removeWorktree = async (w: Worktree, o: Uncommitted = { uncommitted
   // product reads. This is the ordering that makes that impossible, and it is here rather than in each caller
   // because every path that spends a checkout — a merge, a `/drop`, the boot sweep, the pool's own release —
   // comes through this one function.
-  await lastMove(w, o.said);
-  if (o.uncommitted === 'keep' && !(await clearedToGo(w.path))) return err(new Error(HOLDS_WORK));
+  // A removal asked for goes on, the commits named under `refs/briefy/left`; any other keeps a checkout whose branch did not
+  // take its last commit.
+  const last = await lastMove(w, o.said);
+  if (o.uncommitted === 'keep' && (!last.ok || !(await clearedToGo(w.path)))) return err(new Error(last.ok ? HOLDS_WORK : last.error));
   await takenInBeforeRemoval(w.path, w.repo);
   // The worktree knows its own repo; a caller without it (the results loop) passes the path alone.
   const gone = await removed(w.repo === '' ? w.path : w.repo, w.path, o.uncommitted === 'discard' ? ['--force'] : [], o.said);

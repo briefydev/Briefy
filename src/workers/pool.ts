@@ -27,7 +27,7 @@ import { bornWithConsent } from './born.js';
 import { headOf } from '../core/repo.js';
 import { createWorktree, gitIn, movedHead, rebaseWorktree, removeWorktree, renameBranch, worktreeRoot, type Worktree } from './worktree.js'; import { gitWritableOf } from './checkout-common.js';
 import { join } from 'node:path';
-import { pruneSlots, slotFrom, slotNames, type Prune } from './slots.js'; import { toTask, type Said } from './ignored-aside.js'; import { takenOver } from './head.js';
+import { pruneSlots, slotFrom, slotNames, type Prune } from './slots.js'; import { toTask, type Said } from './ignored-aside.js'; import { followedOr, takenOver } from './head.js';
 import type { Warmth } from './warmth.js';
 import { weighAfter } from './weigh.js'; import { seeWayOut } from './way-out.js';
 import { commitRules, type CommitRules } from './rules-files.js';
@@ -508,7 +508,9 @@ export const createPool = (o: PoolOptions): Pool => {
       await park(l);
       scratch.drop(l.worktree.path); constraints.drop(l.taskId);
       checkouts.drop(l);
-      await removeWorktree(l.worktree, { uncommitted: 'keep', said: toTask(o.bus, l.taskId) });
+      const said = toTask(o.bus, l.taskId), gone = await removeWorktree(l.worktree, { uncommitted: 'keep', said });
+      // Said here, once as the task ends, and not by the sweeps that try again at every attach and merge.
+      if (!gone.ok) await followedOr(l.worktree, '').then((f) => { if (!f.ok) said(`its checkout stays: ${f.error}`); });
     },
     park,
     renamed: (l, branch) => { const named = { ...l, worktree: { ...l.worktree, branch } }; for (const held of [active, parked]) if (held.delete(l)) held.add(named); checkouts.renamed(named); return named; },

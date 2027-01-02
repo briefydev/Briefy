@@ -17,6 +17,7 @@ import { mergeTask, uncommittedIn } from './results.js';
 import { board, commitMore, readyTask } from './task-fixture.js';
 import { decoyGit } from '../workers/fixture.js';
 import type { Store } from '../memory/store.js';
+import { lockedBranch } from '../workers/head-fixture.js';
 
 const git = (cwd: string, args: readonly string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' });
 
@@ -199,5 +200,17 @@ describe('merging finished work whose branch or request moved after it was verif
     const merged = await mergeTask({ store: r.store, bus: createBus() }, r.repo, r.id);
     expect(merged.ok ? merged.value : merged.error).toContain(`taken on your word: #${r.id} was asked for more after its checks ran`);
     expect([board(r.store, r.id)?.state, landed(r.repo).includes('WORK.md')]).toEqual(['merged', true]);
+  });
+});
+
+describe('a commit the branch does not take', () => {
+  it('says where the commit is when the branch cannot take it, never that it is on the branch', async () => {
+    const { repo, store, id } = await threeHunks();
+    git(repo, ['checkout', '-q', '--detach']);
+    const first = await held(store, repo, id, 0);
+    lockedBranch(repo, 'main');
+    const took = await rejectHunk({ store, bus: createBus() }, repo, id, first);
+    expect(took.ok ? '' : took.error).toMatch(/^took f\.txt:\d+ back in a commit, but main did not take the checkout's last commit \([0-9a-f]+, in /u);
+    expect(git(repo, ['rev-parse', 'main'])).not.toBe(git(repo, ['rev-parse', 'HEAD']));
   });
 });

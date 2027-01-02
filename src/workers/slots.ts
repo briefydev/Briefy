@@ -70,8 +70,10 @@ export const slotFrom = async (w: Worktree, path: string, rules: Compiled, said:
   if (!head.ok) return head;
   const from = head.value.trim();
   if (!(await daemonGit(w.path, ['diff', '--quiet', from, '--', ...LOCKS])).ok) return err(new Error(LOCK_MOVED));
+  // Reset to the base, the checkout keeps none of its commits: only one whose branch took them is a slot.
+  const last = await lastMove(w, said);
+  if (!last.ok) return err(new Error(last.error));
   const moved = await keptThrough([w.path], said, async () => {
-    await lastMove(w, said);
     await clearedFor(w.repo, path);
     return gitIn(w.repo, ['worktree', 'move', w.path, path]);
   });

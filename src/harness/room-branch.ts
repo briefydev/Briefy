@@ -8,7 +8,7 @@ import { namesWork, untitled } from '../core/task-name.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { advanceBranch, awayOf, followHead, renamedBranch } from '../workers/head.js';
+import { advanceBranch, awayOf, followedTip, followHead, renamedBranch } from '../workers/head.js';
 import type { Leased, Pool } from '../workers/pool.js';
 import { untilFree } from '../workers/worktree.js';
 import { git, reclaim } from './results.js';
@@ -112,9 +112,8 @@ const emptyTip = async (repo: string, row: TaskRow): Promise<string | null> => {
   const branch = row.branch ?? '', at = { path: row.worktree ?? '', branch, repo };
   if (branch === '' || at.path === '' || row.base === null) return null;
   if ((await keepsTurns(at)) || (await awayOf(at)) !== null) return null;
-  await advanceBranch(at);
-  const tip = await git(repo, ['rev-parse', `refs/heads/${branch}`]);
-  if (!tip.ok) return null;
-  const began = tip.value.trim();
+  // A branch that did not take the room's last commits would read as empty: not known, so kept.
+  const began = await followedTip(at);
+  if (began === null) return null;
   return (await git(repo, ['merge-base', '--is-ancestor', began, row.base])).ok ? began : null;
 };
