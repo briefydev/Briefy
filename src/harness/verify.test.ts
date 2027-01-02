@@ -1006,10 +1006,10 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     expect((await command('.', 'slow', { file: '/bin/sh', args: ['-c', 'echo 1 failed; sleep 5'] }, { ms: 100 })).digest).toBeUndefined();
   });
 
-  it('keeps each failed case with the first error under it, read from all it printed', async () => {
-    const said = String.raw`printf ' FAIL  a.test.ts > adds\nError: Cannot find module 42\n ❯ a.test.ts:1:1\n'; i=0; while [ $i -lt 400 ]; do echo "    at frame $i of a long stack"; i=$((i+1)); done; exit 1`;
-    const red = await command('.', 'test', { file: '/bin/sh', args: ['-c', said] }, { ms: 60_000 });
-    expect(red.caseErrors).toEqual([['a.test.ts > adds', 'Error: Cannot find module #']]);
+  it('keys each failed case by the block printed under it, read from all it printed', async () => {
+    const keyOf = async (assertion: string, of: string): Promise<string | undefined> => new Map((await command('.', 'test', { file: '/bin/sh', args: ['-c', String.raw`printf ' FAIL  a.test.ts > adds\n${assertion}\n⎯⎯⎯⎯[${of}]⎯\n'; i=0; while [ $i -lt 400 ]; do echo "    at frame $i of a long stack"; i=$((i+1)); done; exit 1`] }, { ms: 60_000 })).caseKeys).get('a.test.ts > adds');
+    const [first, counted, other] = await Promise.all([keyOf('AssertionError: expected 12 to be 0', '1/2'), keyOf('AssertionError: expected 12 to be 0', '1/3'), keyOf('AssertionError: expected 1 to be 0', '1/2')]);
+    expect([first !== undefined, first === counted, first === other]).toEqual([true, true, false]);
   });
 
   it('keeps every failed case by name, though its evidence is the tail alone', async () => {

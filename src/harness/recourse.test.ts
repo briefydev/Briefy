@@ -351,42 +351,51 @@ const backThenFailed = async (deps: Parameters<typeof afterRefusal>[0]): Promise
 describe('a red check not told apart from its red before the task began', () => {
   const notTold = (more: BaseRed['since'] = []): ReadBase => () => Promise.resolve({ branch: 'main', red: [], since: [{ name: 'test', since: { kind: 'unread', why: SINCE_DIFFERS, then: 'ImportError: no module y' } }, ...more] });
   const refused = { v: refusedBy('ImportError: no module x'), report: REPORT };
+  /** A check that only ran past its time, naming no failing file: nothing new is known of it either. */
+  const LATE: Check = { name: 'e2e', ok: false, timedOut: true, evidence: 'stopped at 5m00s: it ran past its time' };
+  const LATE_SAID = '`e2e` timed out — not failed; nothing failed';
 
-  it('goes back once in the task’s life with what it printed there, then is held on the user’s card, never failed', async () => {
+  it.each([
+    { what: 'alone', late: [], said: '' },
+    { what: 'beside a check that only ran past its time, the card saying which is which', late: [LATE], said: `; ${LATE_SAID}` },
+  ])('goes back once in the task’s life with what it printed there, then is held on the user’s card, never failed: $what', async ({ late, said }) => {
     const h = answering(bootHarness(), 'accept'), { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'not getting there' } }), l = fresh();
-    const deps = { ...h, judge, onBase: notTold(), nobodyAsked: () => true };
-    const back = await afterRefusal(deps, TASK, refused, l);
+    const deps = { ...h, judge, onBase: notTold(), nobodyAsked: () => true }, both = { ...refused, v: { passed: false, checks: [...refused.v.checks, ...late] } };
+    const back = await afterRefusal(deps, TASK, both, l);
     const retry = 'retry' in back ? back.retry : '';
     expect(retry).toContain(`- test was red on the commit this task began from too, and the two runs could not be told apart: ${SINCE_DIFFERS}; the last lines it printed there:\n    ImportError: no module y`);
     expect(retry.endsWith(`\n${UNREAD_ASK}`)).toBe(true);
     expect([l.retries, l.unreadSent, asked.recourse.length, h.seen.some((e) => e.type === 'question.asked')]).toEqual([0, true, 0, false]);
     // Any later round, a review's fix round as much as the next: held for the user, whatever the dial.
-    const held = await afterRefusal(deps, TASK, refused, l);
+    const held = await afterRefusal(deps, TASK, both, l);
     const card = h.seen.find((e) => e.type === 'question.asked');
-    expect(card?.type === 'question.asked' ? card.text.split('\n')[0] : '').toBe(unreadHeld(['test']));
+    expect(card?.type === 'question.asked' ? card.text.split('\n')[0] : '').toBe(unreadHeld(`${notToldApart(['test'])}${said}`));
     expect([held, asked.recourse.length]).toEqual([{ outcome: ok(REPORT) }, 0]);
   });
 
   it('spends no round beside a new failure: the rounds, the same failure again and the failed row are the new one’s', async () => {
     const h = bootHarness(), l = fresh();
-    const lint = (error: string, count: number): Check => ({ name: 'lint', ok: false, evidence: `FAIL a.test.ts > takes\n Tests  ${String(count)} failed | 1 passed`, failedCases: ['a.test.ts > takes'], caseErrors: [['a.test.ts > takes', error]] });
-    const round = (test: string, error: string, count: number): Refused => ({ v: { passed: false, checks: [...refusedBy(test).checks, lint(error, count)] }, report: REPORT });
+    const lint = (block: string, count: number): Check => ({ name: 'lint', ok: false, evidence: `FAIL a.test.ts > takes\n Tests  ${String(count)} failed | 1 passed`, failedCases: ['a.test.ts > takes'], caseKeys: [['a.test.ts > takes', block]] });
+    const round = (test: string, block: string, count: number): Refused => ({ v: { passed: false, checks: [...refusedBy(test).checks, lint(block, count)] }, report: REPORT });
     const deps = { ...h, onBase: notTold([{ name: 'lint', since: { kind: 'new', new: ['a.test.ts > takes'], old: ['a.test.ts > adds'], by: 'names' } }]), nobodyAsked: () => true };
-    expect('retry' in (await afterRefusal(deps, TASK, round('ImportError: no module x', "Error: Cannot find module './sum'", 2), l))).toBe(true);
-    // The same test on another error is progress, whatever the check not told apart printed.
-    expect('retry' in (await afterRefusal(deps, TASK, round('ImportError: no module z', 'AssertionError: expected # to be #', 2), l))).toBe(true);
-    // The same error with only the old failures' count moved is the same new failure, and the row quotes it, not the check not told apart.
-    const ended = await afterRefusal(deps, TASK, round('ImportError: no module q', 'AssertionError: expected # to be #', 3), l);
+    expect('retry' in (await afterRefusal(deps, TASK, round('ImportError: no module x', 'key of a block: module not found', 2), l))).toBe(true);
+    // The same test failing another way is progress, whatever the check not told apart printed.
+    expect('retry' in (await afterRefusal(deps, TASK, round('ImportError: no module z', 'key of a block: expected 1 to be 2', 2), l))).toBe(true);
+    // The same block with only the old failures' count moved is the same new failure, and the row quotes it, not the check not told apart.
+    const ended = await afterRefusal(deps, TASK, round('ImportError: no module q', 'key of a block: expected 1 to be 2', 3), l);
     const error = 'outcome' in ended && !ended.outcome.ok ? ended.outcome.error : '';
     expect([error.includes('the same check refused it twice with the same output'), error.endsWith('it said last: a.test.ts > takes')]).toEqual([true, true]);
   });
 
-  it('holds a no-change report on the user’s card at once, its empty branch apart, and never judges it', async () => {
+  it.each([
+    { what: 'alone', late: [], said: '' },
+    { what: 'beside a check that only ran past its time', late: [LATE], said: `; ${LATE_SAID}` },
+  ])('holds a no-change report on the user’s card at once, its empty branch apart, and never judges it: $what', async ({ late, said }) => {
     const h = answering(bootHarness(), 'accept'), { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'not getting there' } }), l = fresh();
     const idle = { ...REPORT, changes: [], summary: 'Nothing to do: the sum already passes' };
-    const next = await afterRefusal({ ...h, judge, onBase: notTold(), nobodyAsked: () => true }, TASK, { v: { passed: false, checks: [bare('nothing was committed — the branch is exactly its base'), ...refusedBy('ImportError: no module x').checks] }, report: idle }, l);
+    const next = await afterRefusal({ ...h, judge, onBase: notTold(), nobodyAsked: () => true }, TASK, { v: { passed: false, checks: [bare('nothing was committed — the branch is exactly its base'), ...refusedBy('ImportError: no module x').checks, ...late] }, report: idle }, l);
     const card = h.seen.find((e) => e.type === 'question.asked');
-    expect(card?.type === 'question.asked' ? card.text : '').toBe(`finished with no change — ${notToldApart(['test'])}`);
+    expect(card?.type === 'question.asked' ? card.text : '').toBe(`finished with no change — ${notToldApart(['test'])}${said}`);
     expect([next, l.retries, l.unreadSent, asked.recourse.length]).toEqual([{ outcome: ok(idle) }, 0, undefined, 0]);
   });
 });

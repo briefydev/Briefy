@@ -57,23 +57,24 @@ describe('a red check read against the tree before the work', () => {
 });
 
 describe('the key a failed round is compared on', () => {
-  const NOT_FOUND = "Error: Cannot find module './sum'", WRONG = 'AssertionError: expected # to be #';
-  /** A red naming one case, the first error under it, and how many failed in all. */
-  const red = (error: string, count: number): RedRun & { readonly name: string; readonly caseErrors: readonly (readonly [string, string])[] } =>
-    ({ name: 'test', ok: false, evidence: ` FAIL  a.test.ts > adds${counted(count, 1)}`, caseErrors: error === '' ? [] : [['a.test.ts > adds', error]] });
+  const NOT_FOUND = 'key of the block: module not found', WRONG = 'key of the block: expected 1 to be 2';
+  /** A red naming one case, the key of the block under it, and how many failed in all. */
+  const red = (key: string, count: number): RedRun & { readonly name: string; readonly caseKeys: readonly (readonly [string, string])[] } =>
+    ({ name: 'test', ok: false, evidence: ` FAIL  a.test.ts > adds${counted(count, 1)}`, caseKeys: key === '' ? [] : [['a.test.ts > adds', key]] });
   it.each([
     { before: 'passed', since: { kind: 'new', new: ['a.test.ts > adds'], old: [], by: 'run' } },
     { before: 'failed', since: { kind: 'new', new: ['a.test.ts > adds'], old: ['a.test.ts > takes'], by: 'names' } },
-  ] as const)('is each new failure by name with its first error, where the before-run $before', ({ since }) => {
+  ] as const)('is each new failure by name with the key of its block, where the before-run $before', ({ since }) => {
     const told = [{ name: 'test', since }];
-    // The same test on another error is progress; the same error with only the count moved is the same failure.
+    // The same test failing another way is progress; the same block with only the count moved is the same failure.
     expect(failureKey([red(NOT_FOUND, 1)], told)).not.toBe(failureKey([red(WRONG, 1)], told));
     expect(failureKey([red(WRONG, 2)], told)).toBe(failureKey([red(WRONG, 3)], told));
-    // No error known under a new case: the check's words, as with no verdict.
+    // No block known under a new case: the check's words, as with no verdict.
     expect(failureKey([red('', 2)], told)).not.toBe(failureKey([red('', 3)], told));
     expect(failureKey([red(WRONG, 2)])).not.toBe(failureKey([red(WRONG, 3)]));
   });
-  it('leaves out a check not told apart from its red before', () => {
+  it('leaves out a check of which nothing new is known: not told apart from its red before, or only past its time', () => {
     expect(failureKey([red(WRONG, 1)], [{ name: 'test', since: { kind: 'unread', why: SINCE_DIFFERS, then: '' } }])).toBe('');
+    expect(failureKey([{ ...red(WRONG, 1), timedOut: true }])).toBe('');
   });
 });

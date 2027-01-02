@@ -275,11 +275,11 @@ const sinceTold = (name: string, s: Since): string => {
   return s.kind === 'new' && s.old.length > 0 ? `- ${name}: new since this task began: ${s.new.join(', ')}; failing before it too, and not this task's to fix: ${s.old.join(', ')}` : '';
 };
 /** Every such line, each on a line of its own after what failed. */
-/** What a retry adds where every red left could not be told apart from the same check's red before the task: said once
- *  in the task's life (`recourse.ts unreadOnce`). */
-export const UNREAD_ASK = 'Each check still red failed on the commit this task began from too, and the two runs could not be told apart; what it printed there is above. Fix only what your change caused. If none of it is yours, say so in your report and change nothing.';
+/** What a retry adds where nothing new is known of any red left (`red-since.ts nothingNew`): said once in the task's
+ *  life (`recourse.ts unreadOnce`). */
+export const UNREAD_ASK = 'Nothing new is known of the checks still red: each failed on the commit this task began from too and the two runs could not be told apart, what it printed there above, or only ran past its time. Fix only what your change caused. If none of it is yours, say so in your report and change nothing.';
 /** The card such reds raise once that retry is spent: held for the user, never failed. */
-export const unreadHeld = (names: readonly string[]): string => `${notToldApart(names)}; it was sent back once with both, so it waits on you`;
+export const unreadHeld = (red: string): string => `${red}; it was sent back once, so it waits on you`;
 /** Reds not told apart from the same checks' reds on the commit the task began from, by name. */
 export const notToldApart = (names: readonly string[]): string => `${names.join(', ')} failed here and on the commit this task began from, and the two runs could not be told apart`;
 export const toldSince = (all: readonly { readonly name: string; readonly since: Since }[]): string => all.map((s) => sinceTold(s.name, s.since)).filter((line) => line !== '').map((line) => `\n${line}`).join('');

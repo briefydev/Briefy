@@ -2,8 +2,8 @@
 // every gate, read from two runs of one check. The first reading that can answer gives it, and none guesses what the
 // output means from its words: the before-run passed, both runs named every failure they counted, or both printed the
 // same whole output with the same exit status. Anything else is `unread`.
-import { failedCasesOf, failedLines, loadedRunOf, unclocked } from './check-words.js';
-import { SINCE_CUT, SINCE_DIFFERS, sinceExits } from './words.js';
+import { failedCasesOf, failedLines, lateAlone, lateSaid, loadedRunOf, unclocked } from './check-words.js';
+import { notToldApart, SINCE_CUT, SINCE_DIFFERS, sinceExits } from './words.js';
 
 /** What a run is read by: whether it passed, its exit status where it was kept, what it printed (a tail, where
  *  `failedCases` was read from all of it), and its whole output as one key, absent where the capture was cut. */
@@ -53,25 +53,35 @@ export const redSince = (now: RedRun, then: RedRun): Since | null => {
   return named !== null && before !== null ? byNames(named, before, { now: ranIn(now), then: ranIn(then) }) : byWords(now, then);
 };
 
-/** **What a failed round is compared on across rounds**: each red check's new failures by name, each with the first
- *  error under it (`caseErrors`), so a count moved by failures that were there before is no other failure, and the same
- *  test failing on another error is progress; where a new case's error is not known, the check's words with only the
- *  clock masked (`unclocked`). A check not told apart from its red before has nothing new known, and is left out.
+/** **What a failed round is compared on across rounds**: each red check's new failures by name, each with the key of
+ *  all the run printed under it (`caseKeys`), so a count moved by failures that were there before is no other failure,
+ *  and the same test failing another way is progress; where a new case's block is not known, the check's words with
+ *  only the clock masked (`unclocked`). A check with nothing new known is left out: one not told apart from its red
+ *  before, or one that only ran past its time.
  *  Whatever else changed is progress, never the same failure: a wrong "progress" costs one bounded round, a wrong
  *  "same" ends work that was moving. */
 export const failureKey = (checks: readonly Keyed[], since: readonly Told[] = []): string =>
-  checks.filter((c) => !c.ok && !unread(c, since)).map((c) => `${c.name}: ${newKey(c, since.find((s) => s.name === c.name)?.since) ?? unclocked(c.evidence)}`).join('\n');
-type Keyed = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly caseErrors?: readonly (readonly [string, string])[] };
+  checks.filter((c) => !c.ok && !aside(c, since)).map((c) => `${c.name}: ${newKey(c, since.find((s) => s.name === c.name)?.since) ?? unclocked(c.evidence)}`).join('\n');
+type Keyed = { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly caseKeys?: readonly (readonly [string, string])[]; readonly timedOut?: boolean; readonly failing?: readonly string[] };
 type Told = { readonly name: string; readonly since: Since };
 const unread = (c: Pick<Keyed, 'name'>, since: readonly Told[]): boolean => since.some((s) => s.name === c.name && s.since.kind === 'unread');
+/** Nothing new is known of this red: not told apart from its red before, or only past its time. */
+export const nothingKnown = (c: Keyed, since: readonly Told[]): boolean => !c.ok && (unread(c, since) || lateAlone(c));
+const aside = nothingKnown;
 const newKey = (c: Keyed, s: Since | undefined): string | null => {
   if (s?.kind !== 'new' || s.new.length === 0) return null;
-  const errors = new Map(c.caseErrors ?? []), each = [...s.new].sort().map((name) => `${name} — ${errors.get(name) ?? ''}`);
-  return s.new.every((name) => (errors.get(name) ?? '') !== '') ? each.join('\n') : null;
+  const keys = new Map(c.caseKeys ?? []);
+  return s.new.every((name) => keys.has(name)) ? [...s.new].sort().map((name) => `${name} — ${keys.get(name) ?? ''}`).join('\n') : null;
 };
 /** The red checks not told apart from their red before the work, by name. */
 export const unreadNames = (checks: readonly Keyed[], since: readonly Told[]): readonly string[] => checks.filter((c) => !c.ok && unread(c, since)).map((c) => c.name);
-/** Every red left was not told apart from its red before the work: nothing new is known of any of it. */
-export const allUnread = (checks: readonly Keyed[], since: readonly Told[]): boolean => checks.some((c) => !c.ok) && checks.every((c) => c.ok || unread(c, since));
-/** The checks with those not told apart after the rest, so the row that quotes the first red quotes a new failure. */
-export const newFirst = <C extends Keyed>(checks: readonly C[], since: readonly Told[]): readonly C[] => [...checks.filter((c) => !unread(c, since)), ...checks.filter((c) => unread(c, since))];
+/** What is said of the reds of which nothing new is known (`recourse.ts worker`): those not told apart, then those only
+ *  past their time, in `lateSaid`'s words. */
+export const asideSaid = (checks: readonly Keyed[], since: readonly Told[]): string => {
+  const late = checks.filter((c) => !c.ok && !unread(c, since) && lateAlone(c));
+  return [notToldApart(unreadNames(checks, since)), ...(late.length === 0 ? [] : [lateSaid(late).text])].join('; ');
+};
+/** Nothing new is known of any red left: each not told apart from its red before or only past its time, one at least not told apart. */
+export const nothingNew = (checks: readonly Keyed[], since: readonly Told[]): boolean => checks.some((c) => !c.ok && unread(c, since)) && checks.every((c) => c.ok || aside(c, since));
+/** The checks with those of which nothing new is known after the rest, so the row that quotes the first red quotes a new failure. */
+export const newFirst = <C extends Keyed>(checks: readonly C[], since: readonly Told[]): readonly C[] => [...checks.filter((c) => !aside(c, since)), ...checks.filter((c) => aside(c, since))];

@@ -344,8 +344,8 @@ const CARD_TAIL = 10;
  *  of its run. No task number and no word about the keys: the dialog's chip and each of its rows say those. */
 export const refusalCard = <C extends Failed & { readonly name: string }>(refused: readonly C[], said: (c: C) => string): string =>
   [`the verifier refused the report — ${refused.map((c) => `\`${c.name}\``).join(', ')} failed`, ...refused.map((c) => [`${c.name}:`, ...failedLines(c, CARD_TAIL), said(c)].filter((line) => line !== '').join('\n'))].join('\n');
-/** A check as a receipt keeps it: without `words`, `lead` and `caseErrors`, which the failed row, the card and the round's key read, never a receipt. */
-export const keptBody = (c: object): string => JSON.stringify(c, (key, value: unknown) => (key === 'words' || key === 'lead' || key === 'caseErrors' ? undefined : value));
+/** A check as a receipt keeps it: without `words`, `lead` and `caseKeys`, which the failed row, the card and the round's key read, never a receipt. */
+export const keptBody = (c: object): string => JSON.stringify(c, (key, value: unknown) => (key === 'words' || key === 'lead' || key === 'caseKeys' ? undefined : value));
 /** `front` said before a check's words, and before its lead with them, so a line quoted from the run keeps it in front. */
 export const ledWith = <C extends Led>(c: C, front: string): C => ({ ...c, evidence: `${front}${c.evidence}`, lead: `${front}${c.lead ?? ''}` });
 
@@ -423,6 +423,31 @@ export const failedCasesOf = (said: string): readonly string[] | null => {
   const named = lines.map((line) => FAIL_LINE.exec(line)).filter((m) => m !== null);
   const node = nodeCasesOf(lines);
   return named.some((m) => m[2] === undefined) || node === null ? null : [...new Set([...named.map((m) => `${m[1] ?? ''} > ${m[2] ?? ''}`), ...node])];
+};
+
+/** The line vitest puts after each failure's block, counting the failures (`⎯…[1/2]⎯`), and before each section. */
+const SEPARATOR = '⎯';
+/** **Each failed case's block, as one key**: all the run printed under its FAIL line, to the runner's separator, the next
+ *  case or its tally, with only the clock masked (`unclocked`). The separator and the tally count the failures, old ones
+ *  too, so they stay out. FAIL lines with only blank lines between them share the block under them (`redLinesOf`). A hash per case, so nothing
+ *  large travels with the check; the same case named twice keeps its first block. */
+export const caseBlocks = (said: string): ReadonlyMap<string, string> => {
+  const keys = new Map<string, string>();
+  let open: string[] = [], body: string[] = [];
+  const close = (): void => {
+    const key = createHash('sha256').update(unclocked(body.join('\n')).trim()).digest('hex');
+    for (const c of open) if (!keys.has(c)) keys.set(c, key);
+    [open, body] = [[], []];
+  };
+  for (const line of withoutAnsi(said).split('\n')) {
+    const named = FAIL_LINE.test(line) ? (failedCasesOf(line) ?? []) : null;
+    if (named !== null && body.some((line) => line.trim() !== '')) close();
+    if (named !== null) open = [...open, ...named];
+    else if (line.trimStart().startsWith(SEPARATOR) || counts(line.trim())) close();
+    else if (open.length > 0) body = [...body, line];
+  }
+  close();
+  return keys;
 };
 
 type Failed = Led & { readonly failedCases?: readonly string[] | null };

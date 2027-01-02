@@ -15,7 +15,7 @@ import { ownerSaid as ownersOnTask } from './goal-requirements.js';
 import { ownersWord } from './answers.js';
 import type { RetryState } from '../memory/task-retries.js';
 import type { Report } from '../workers/report.js';
-import { arbiterOn, type Recourse } from './arbiter.js'; import { allUnread, failureKey, newFirst, unreadNames } from '../core/red-since.js';
+import { arbiterOn, type Recourse } from './arbiter.js'; import { asideSaid, failureKey, newFirst, nothingKnown, nothingNew, unreadNames } from '../core/red-since.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN } from './ask.js';
 import { pausedOutcome, type Progress, type TaskRunnerOptions } from './legs.js';
@@ -31,7 +31,7 @@ export type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'
 /** What a prompt adds where the dial would have settled it, and this worker's is not the dial's to settle. */
 const whyAsked = (o: Pick<Deps, 'nobodyAsked'>, p: Pick<Task, 'lease'>): string => (o.nobodyAsked?.() === true && !o.nobodyAsked(p.lease) ? `\n${NOT_DIALLED_HERE}` : '');
 import { claimedBy, OWN_REFUSED, ownRefused, refusedBy, verifierPrompt, type Check, type Verification } from './verify.js';
-import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, notToldApart, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED, toldSince, UNREAD_ASK, unreadHeld } from '../core/words.js';
+import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED, toldSince, UNREAD_ASK, unreadHeld } from '../core/words.js';
 
 /** The original task keeps correction counts and the last refusal key across runners and routes.
  *  Direct unit callers may supply the same small in-memory shape; supervised work always loads durable state. */
@@ -254,14 +254,14 @@ const keyed = (o: Deps, p: Task, l: Refusals, { left, since }: { readonly left: 
   keepRefusals(o, p, l, { refused: key, status: 'failed', grant: '' });
   return repeated;
 };
-/** The judge's, new failures first; reds all not told apart go back once, then hold (`unreadOnce`), at once for a no-change report (`heldUnchanged`). */
+/** The judge's, new failures first; where nothing new is known of any red (`nothingNew`), once back, then held (`unreadOnce`), at once for a no-change report (`heldUnchanged`). */
 const worker = (o: Deps, p: Task, left: Refused, { at, l, since, repeated }: { readonly at: Omit<Round, 'repeated'>; readonly l: Refusals; readonly since: BaseRed['since']; readonly repeated: boolean }): Promise<Next> | Next => {
-  const unread = unreadNames(left.v.checks, since), rest = { ...left, v: { ...left.v, checks: left.v.checks.filter((c) => !unread.includes(c.name)) } };
-  return (unread.length === 0 ? undefined : heldUnchanged(o, p, { all: left, left: rest, red: notToldApart(unread) })) ?? (allUnread(left.v.checks, since) ? unreadOnce(o, p, left, l) : judged(o, p, { ...left, v: { ...left.v, checks: newFirst(left.v.checks, since) } }, { ...at, repeated }));
+  const red = asideSaid(left.v.checks, since), rest = { ...left, v: { ...left.v, checks: left.v.checks.filter((c) => !nothingKnown(c, since)) } };
+  return (unreadNames(left.v.checks, since).length === 0 ? undefined : heldUnchanged(o, p, { all: left, left: rest, red })) ?? (nothingNew(left.v.checks, since) ? unreadOnce(o, p, left, { l, red }) : judged(o, p, { ...left, v: { ...left.v, checks: newFirst(left.v.checks, since) } }, { ...at, repeated }));
 };
 /** Sent back once in the task's life with what each printed there, then held on the user's card like `heldUnchanged`: never failed. */
-const unreadOnce = (o: Deps, p: Task, left: Refused, l: Refusals): Promise<Next> | Next => {
-  const again = `${verifierPrompt(left.v)}${left.told ?? ''}\n${UNREAD_ASK}`, held = unreadHeld(names(left.v));
+const unreadOnce = (o: Deps, p: Task, left: Refused, { l, red }: { readonly l: Refusals; readonly red: string }): Promise<Next> | Next => {
+  const again = `${verifierPrompt(left.v)}${left.told ?? ''}\n${UNREAD_ASK}`, held = unreadHeld(red);
   if (l.unreadSent !== true) { keepRefusals(o, p, l, { unreadSent: true }); return { retry: again, free: true }; }
   return ownerSaid(o, p, { kind: 'unread', text: `${held}${left.told ?? ''}`, retry: 'sends it back with what failed', held, again }, (why) => acted(o, p, left, { kind: 'accept', why, by: 'verifier' }));
 };

@@ -2,8 +2,8 @@
 import { numbersMasked } from './arbiter.js';
 import { redLinesOf } from './red-alone.js'; import { failedCasesOf } from '../core/check-words.js';
 
-/** Each case a run said failed, by full name, with the first error line under it — its numbers masked, as two rounds
- *  of one failure are compared (`red-since.ts failureKey`): a pid in a temp path is no other failure. FAIL lines that
+/** Each case a run said failed, by full name, with the first error line under it — its numbers masked, so a pid in a
+ *  temp path is no other failure (rounds are compared otherwise: `red-since.ts failureKey`). FAIL lines that
  *  share one error share it (`red-alone.ts redLinesOf`), and one with none under it has ''. */
 export const failuresOf = (said: string): ReadonlyMap<string, string> => {
   const errors = new Map<string, string>();

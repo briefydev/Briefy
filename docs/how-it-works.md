@@ -1478,7 +1478,8 @@ When you open a CLI yourself, more of it is yours:
   names its failing cases and some are new, the agent is told which cases are new since the task began and which
   failed before it too and are not its to fix; where the two runs cannot be told apart (different words and no names,
   a different exit status, or a run cut short), it is told that, with the reason and the last ten lines the check
-  printed on the starting commit. Where every red left is one that cannot be told apart, the work goes back once in the
+  printed on the starting commit. Where nothing new is known of any red left (each cannot be told apart, or only ran
+  past its time, and one at least cannot be told apart), the work goes back once in the
   task's life, asked to fix only what its change caused and to say so where nothing is its own; after that it waits on a
   card for you (**retry** or **accept**), whatever the dial, and never fails the task. A report that claims no change,
   with nothing else red but its empty branch, waits on the card at once. A check the task's own done-when names
@@ -1519,8 +1520,8 @@ When you open a CLI yourself, more of it is yours:
   before that the task asked to pass, or a run on the starting commit that could not be read.
   The tries are counted on the new failures alone: a check that failed the same way before spends none, nor does one
   that cannot be told apart, whose one send-back is free. The same new failure twice ends the tries: where the run
-  named its new failing cases, they are compared by name and the first error under each, so a count moved by the old
-  failures is not progress and the same test failing on another error is; otherwise the two outputs are
+  named its new failing cases, each is compared by name and all the run printed under it, so a count moved by the old
+  failures is not progress and the same test failing another way is; otherwise the two outputs are
   compared with only their clock masked (times of day, durations, decimals), so a failing count that changed, in any
   runner's words, is progress and not a repeat. Then a card comes up where you can be asked:
   **retry** sends the work back again and **accept** takes it as done; with nobody to ask the task ends with what the
