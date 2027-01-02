@@ -2,7 +2,7 @@
 import type { EventBus, Stamped } from '../core/events.js';
 import { asMode, parseBriefLine, type Mode } from '../core/intent.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
-import { FOR_AN_UPDATE, liftSaid } from '../core/words.js';
+import { endedEmpty, FOR_AN_UPDATE, liftSaid } from '../core/words.js';
 import { columnOf } from '../core/board.js';
 import { answerJob } from './worker-answer.js';
 import { attempt, err, ok, orThrow, type Result } from '../core/result.js'; import { placeOf } from '../core/hunks.js';
@@ -194,7 +194,7 @@ export const shortReview = (row: Pick<TaskRow, 'brief'>): boolean => isShortRevi
 
 /** What an ending refuses, if it is one: a check that found no change to review refused nothing. */
 const refusalIn = (event: Extract<Stamped, { readonly type: 'task.failed' | 'task.paused' }>): string | null => {
-  if (event.type === 'task.failed') return event.noChanges === true ? null : event.message;
+  if (event.type === 'task.failed') return endedEmpty(event.message) ? null : event.message;
   return reviewerRefusal(event.taskId, event.why);
 };
 /** Full sessions publish their refusal on the reviewed row; bounded jobs return it to their waiting caller. */

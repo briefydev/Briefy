@@ -3,7 +3,7 @@
 // you, how long you were gone — and, since P16, what the light workers cost against what a full one costs here.
 //
 // It is deliberately one line. Anything longer is the transcript, which is still there.
-import { plural } from '../core/words.js';
+import { plural, stoppedBy } from '../core/words.js';
 import { kOf } from './paint/units.js';
 import type { Stamped } from '../core/events.js';
 
@@ -18,7 +18,7 @@ export const emptyAway = (): Away => ({ done: 0, failed: 0, waiting: 0, merged: 
 /** What one event adds to the tally. A question answered while you were away takes its card back off it. */
 export const awayReducer = (a: Away, e: Stamped): Away => {
   if (e.type === 'task.done') return { ...a, done: a.done + 1 };
-  if (e.type === 'task.failed') return { ...a, failed: a.failed + 1 };
+  if (e.type === 'task.failed') return stoppedBy(e.message) === null ? { ...a, failed: a.failed + 1 } : a;
   if (e.type === 'task.paused') return { ...a, waiting: a.waiting + 1 };
   if (e.type === 'task.merged') return { ...a, merged: a.merged + 1 };
   if (e.type === 'question.asked') return { ...a, waiting: a.waiting + 1 };

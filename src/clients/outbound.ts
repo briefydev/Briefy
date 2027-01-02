@@ -4,7 +4,7 @@
 // effect on load: `telegram.ts` runs its relay the moment it is imported, which is why this is not in it.
 import { CARD_HERE, CARD_IN_WORDS, CARD_SECRET, CARD_SENDS_ONE } from '../core/card-words.js';
 import type { Door, Via } from '../core/relay.js';
-import { pausedLine } from '../core/words.js';
+import { pausedLine, stoppedBy } from '../core/words.js';
 import type { Stamped } from '../core/events.js';
 import { CLI_OWN_ASKS } from '../core/words.js';
 import { writtenLine } from '../memory/rules.js';
@@ -60,6 +60,8 @@ const doneText = (e: Extract<Stamped, { type: 'task.done' }>): string => {
 /** A failure in the words its card says it in (`harness/fault.ts faultOf`): what failed, and what to do now — never
  *  the vendor's raw text, which can run to pages; the card keeps the rest. */
 const failedText = (e: Extract<Stamped, { type: 'task.failed' }>): string => {
+  const by = stoppedBy(e.message);
+  if (by !== null) return `task #${e.taskId} stopped ${clipWords(by, HEADLINE_CHARS)}`;
   const f = faultOf(e.message, e.fault);
   return `task #${e.taskId} failed: ${clipWords(f.what, HEADLINE_CHARS)}${f.next === '' ? '' : ` — ${clipWords(f.next, HEADLINE_CHARS)}`}`;
 };

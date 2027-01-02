@@ -1,5 +1,5 @@
 import { shownWhole } from '../workers/shown-finding.js';
-import { reviewCheckContext } from './prove.js'; import { changesUnasked, plural } from '../core/words.js'; import { keptForReview } from './kept-shown.js';
+import { reviewCheckContext } from './prove.js'; import { changesUnasked, plural, type Unread } from '../core/words.js'; import { keptForReview } from './kept-shown.js';
 import type { Finding } from '../core/hunks.js';
 import { atReviewedHead, decidedBlock, quickReviewer, reviewHead, reviewOwnerCurrent, reviewWriter } from './review-state.js';
 import { answerLeft, sessionOut } from './review-left.js';
@@ -30,7 +30,7 @@ import { touchedFiles } from './review-files.js';
 import { reviewInOneCall, type CallInput } from './review-call.js';
 import { reviewMissing } from './reviewed.js';
 import { blockingIn, firstNamed, mustFixLine, reviewFact, reviewFailed, standingRow } from './severity.js';
-import { depthOf, landedAlready, reviewWork, startWithChanges, resumeFiledReview, filedStarting, endUnreviewed, readsAgain, unreadOn, type Unread, shownSince, standsUnchanged, waivedTrivial } from './review-size.js';
+import { depthOf, landedAlready, reviewWork, startWithChanges, resumeFiledReview, filedStarting, endUnreviewed, readsAgain, unreadOn, shownSince, standsUnchanged, waivedTrivial } from './review-size.js';
 import { atOnce, roundLine, roundNotes, sentTo, takeFix, unstartedNotes, whyDown } from './round-check.js';
 import { createFlight } from './review-flight.js';
 import { findingsOf as storedFindings, reviewOnRecord, reviewStands, runningReview, supersededKept, besideStanding } from './findings.js';

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CARD_HERE, CARD_SENDS_ONE } from '../core/card-words.js';
 import { err, ok, type Result } from '../core/result.js';
 import { card, inboundAnswer, outbound, sendAnswer } from './outbound.js';
-import { CLI_OWN_ASKS } from '../core/words.js';
+import { CLI_OWN_ASKS, NO_CHANGES } from '../core/words.js';
 
 describe('relay mapping', () => {
   it('turns questions into keyboards and results into messages', () => {
@@ -26,6 +26,8 @@ describe('relay mapping', () => {
     expect(failed?.text).toMatch(/^task #5 failed: /u);
     expect(failed?.text).not.toContain('stderr line 400');
     expect(failed?.text.split('\n')).toHaveLength(1);
+    // A stop is said as one, never as a failure.
+    expect(['killed by you: stopped with /kill', NO_CHANGES].map((message) => outbound({ type: 'task.failed', taskId: '5', message, seq: 4, at: 0, repo: '' })?.text)).toEqual(['task #5 stopped by you with /kill', 'task #5 stopped by Briefy — there was no change to review']);
   });
 
   // Row 41: a card with nothing to press went to every door with y and n under it, so a tap answered a question that
