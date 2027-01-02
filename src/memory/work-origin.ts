@@ -55,6 +55,8 @@ export const lineSender = (p: { readonly door?: Door | undefined; readonly via?:
 
 /** Whether a row was filed through one of these doors; a row with no origin kept came through none that is known. */
 export const isFrom = (row: { readonly origin?: Origin | undefined }, ...kinds: readonly OriginKind[]): boolean => row.origin !== undefined && kinds.includes(row.origin.kind);
+/** A repair of a conflict, whose review reads only its resolutions: into your branch (`land`) or a goal's (`merge-fix`). */
+export const readsResolution = (row: { readonly origin?: Origin | undefined }): boolean => isFrom(row, 'land', 'merge-fix');
 
 /** What a filed row is, as its `task.created` says it: its door, what for, the title its goal's plan gave it, and its mode. */
 export const filedAs = (row: { readonly origin?: Origin | undefined; readonly mode: string } | undefined): { readonly origin?: Pick<Origin, 'kind' | 'ref' | 'facts'>; readonly mode?: string } =>

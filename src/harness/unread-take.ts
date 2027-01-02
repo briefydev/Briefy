@@ -44,10 +44,10 @@ export const unreadVerdict = async (d: UnreadDeps, row: TaskRow, why: Unread): P
 };
 
 /** A goal's part whose newest word on its own log is that nobody read it gets the verdict a lone task gets. One that
- *  changed nothing lands nothing of its own, so it is only counted as not reviewed. No such word, a later finish or
- *  review, a kind no review reads or an unknown reason leaves it to its review, as before. */
+ *  changed nothing lands nothing of its own, nor one settled as a kind no review read (a repair before repairs were
+ *  read): each is only counted as not reviewed. Any other word, or none, leaves it to its review, as before. */
 export const unreadPart = async (d: UnreadDeps, taskId: string): Promise<Taken | undefined> => {
   const last = valuesOf(d.store.events(taskId, 1, ENDINGS)).at(-1), row = taskIn(d.store, taskId);
-  if (last?.type !== 'task.unreviewed' || !ours(row) || last.why === 'kind' || isUnknown(last.why)) return undefined;
-  return last.why === 'unchanged' ? unreadTake(whyUnread(row, last.why)) : unreadVerdict(d, row, last.why);
+  if (last?.type !== 'task.unreviewed' || !ours(row) || isUnknown(last.why)) return undefined;
+  return last.why === 'unchanged' || last.why === 'kind' ? unreadTake(whyUnread(row, last.why)) : unreadVerdict(d, row, last.why);
 };

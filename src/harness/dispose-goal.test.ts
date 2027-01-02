@@ -387,14 +387,13 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
   };
   // 2026-10-28: take-main restarts the daemon after every landing, and g186, g164, g165 and g175 each finished on
   // full-auto with a task reviewed before the restart: held on "was reviewed before this daemon started" for a /merge.
-  // …and g164 again on #2214, a merge it resolved, which no review ever reads: never reviewed, it asks no verdict.
   // …and g171 on #2348, a failed evidence task removed from the crew before any review.
-  // …and not #4102 (g255, 2026-11-08): work whose request held that merge's words, taken unread. Only what the goal
-  // recorded filing is its merge, and what nothing read is never said to be reviewed.
+  // A merge the goal resolved is read as any part, its resolutions alone. One settled before that, as a kind no review
+  // read, stays settled: counted as not reviewed, never a hold.
   it.each([
-    { how: 'takes the goal', recorded: true, left: '' },
-    { how: 'holds it on work that only holds a merge repair’s words', recorded: false, left: 'not taken — task #2: no finished review of it is on record — /review 2 buys one, /merge g1 lands it unread' },
-  ])('reads back earlier reviews, skips work outside review or the crew, and $how', async ({ recorded, left }) => {
+    { how: 'takes the goal, its repair settled before repairs were read', settled: true, left: '' },
+    { how: 'holds it on a repair no review has read', settled: false, left: 'not taken — task #2: no finished review of it is on record — /review 2 buys one, /merge g1 lands it unread' },
+  ])('reads back earlier reviews, skips work outside review or the crew, and $how', async ({ settled, left }) => {
     // The checkout declares one check, and the task's branch sits at REPORTS_HEAD with one source file changed: git
     // says so, and nothing else.
     const { store, bus, goal, task } = reportsPart();
@@ -402,7 +401,8 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     const resolved = taskOf(store, 'resolve goal/reports', goal, MERGE_FIX);
     const looked = taskOf(store, 'find where the reports page reads its data', goal);
     expect(fakeDone(store, resolved, { branch: 'goal/reports', dependsOn: JSON.stringify([task]) }).ok).toBe(true);
-    if (recorded) store.nextSeq({ type: 'goal.landed', goalId: goal, taskId: task, outcome: 'conflict', detail: 'src/reports.ts', fixTaskId: resolved, at: 1 });
+    store.nextSeq({ type: 'goal.landed', goalId: goal, taskId: task, outcome: 'conflict', detail: 'src/reports.ts', fixTaskId: resolved, at: 1 });
+    if (settled) store.nextSeq({ type: 'task.unreviewed', taskId: resolved, why: 'kind', at: 1 });
     expect(fakeDone(store, looked, { branch: 'feat/look', mode: 'investigate' }).ok).toBe(true);
     const removed = taskOf(store, 'gather evidence for the reports page', goal);
     store.updateTask(removed, { state: 'failed', branch: 'feat/evidence', dismissedAt: 1 });
@@ -413,7 +413,7 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     expect(fakeGoalDone(store, goal, '').ok).toBe(true);
     // Reviewed clear by the daemon before this one: on the log, never on this process's bus.
     reviewedOnLog(store, task);
-    await disposedAs({ store, bus, goal }, [recorded ? [goal] : [], left]);
+    await disposedAs({ store, bus, goal }, [settled ? [goal] : [], left]);
   });
 
   // At full auto a goal lands by itself, so its undo must hold: nothing the undo says, and no disposition started again
@@ -466,6 +466,8 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
     { why: 'quiet', said: 'nothing read this: its branch changes no file a review reads' },
     { why: 'unread', said: 'not reviewed: its review gave no verdict, and none when asked again' },
     { why: 'unchanged', said: 'nothing read this: its branch changes no file' },
+    { why: 'clean', said: 'nothing read this: its merge met no conflict, so there was nothing to resolve' },
+    { why: 'kind', said: 'nothing read this: no review reads work of its kind' },
   ] as const)('takes a goal whose part ended $why, nobody reading it, and says why on its merge', async ({ why, said }) => {
     const { store, bus, goal, task } = reportsPart();
     unreadBy(store, task, why);
@@ -488,7 +490,6 @@ describe('a goal whose tasks went out as their own PRs (2026-09-25)', () => {
   });
   it.each([
     { what: 'a finish after it', then: (store: Store, task: string) => fakeDone(store, task, { summary: 'again' }).ok, last: 'task.done' },
-    { what: 'a kind no review reads', then: (store: Store, task: string) => store.nextSeq({ type: 'task.unreviewed', taskId: task, why: 'kind', at: 1 }) !== null, last: 'task.unreviewed' },
   ])('holds a goal whose part ended unread with $what, as it held before', async ({ then, last }) => {
     const { store, bus, goal, task } = reportsPart();
     unreadBy(store, task, 'waived');

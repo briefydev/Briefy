@@ -5,7 +5,7 @@
 // Two rules. **The list is git's own and never cut**: `--numstat` names every file with its counts, whatever
 // the size. **The bodies are read in pieces**: whole files, up to a budget, and any one file on request. And a
 // lock file, which nobody reads, is not in either.
-import { extname } from 'node:path';
+import { basename, extname } from 'node:path';
 import { ok, type Result } from './result.js';
 import { plural } from './words.js';
 
@@ -30,6 +30,8 @@ export const LOCK_FILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', '
  *  screen or in a review. Glob, so a workspace's every package drops its own. Every manager's, not npm's alone: a
  *  pnpm or yarn lock is as long and as unread. */
 const QUIET: readonly string[] = LOCK_FILES.map((name) => `:(exclude,glob)**/${name}`);
+/** Whether a path is one of them. */
+export const isQuiet = (path: string): boolean => LOCK_FILES.some((name) => basename(path) === name);
 /** The same files, asked for alone. */
 const QUIET_ONLY: readonly string[] = LOCK_FILES.map((name) => `:(glob)**/${name}`);
 

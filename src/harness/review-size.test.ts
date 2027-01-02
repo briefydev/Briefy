@@ -1,10 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { KeptFile } from '../core/events.js';
 import type { Finding } from '../core/hunks.js';
 import { taskIn, type TaskRow } from '../memory/store.js';
-import { branchedRepo, BRANCHED, commitFiles, gitSync, headSha } from '../workers/fixture.js';
+import { branchedRepo, BRANCHED, commitFiles, fixtureRepo, gitSync, headSha } from '../workers/fixture.js';
+import { reviewChanges } from './branch-diff.js';
 import { bootHarness, filedTask, judgeSaying, recording } from './fixture.js';
-import { changedLines, depthOf, notReviewed, SMALL_CHANGE_LINES, standsUnchanged, unreadOn, waivedTrivial } from './review-size.js';
+import { changedLines, depthOf, notReviewed, SMALL_CHANGE_LINES, standsUnchanged, startFiledReview, unreadOn, waivedTrivial } from './review-size.js';
+import { reviewMissing } from './reviewed.js';
+import * as daemon from '../workers/daemon-git.js';
+import { err } from '../core/result.js';
 import { withSpec, type Spec } from './spec.js';
 
 const SPEC: Spec = { size: 'small', files: [], follow: '', outOfScope: [], acceptance: [], omissions: [], interfaces: [], assumptions: [], answers: [], notes: [], dropped: [] };
@@ -202,6 +208,81 @@ describe('what a branch no review found a change on holds over the branch it lan
   it('says nothing where git cannot tell', async () => {
     const s = await finishedOn(BRANCHED.then, 'tip');
     expect(await s.read('/nonexistent-repo-for-unread')).toBeNull();
+  });
+});
+
+// A repair's review reads its resolutions alone; where that read is empty, git says by each merge whether it met a
+// conflict: none did, and nothing was left to resolve, or one did and the merge kept it as git wrote it.
+describe('a repair of a conflict, read by its resolutions', () => {
+  /** git's own step, which exits non-zero on the conflict the test wants. */
+  const tried = (repo: string, args: readonly string[]): void => { spawnSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args]); };
+  type How = 'resolved' | 'clean' | 'markers' | 'rebase' | 'lock';
+  /** The task changes a.txt and adds b.txt (only a lock file where `how` is lock); the landing changes a.txt too (c.txt
+   *  where `how` is clean); the repair, cut from the landing's tip, brings the task in: merged and resolved, merged clean,
+   *  merged with the conflict committed as git wrote it, or picked onto the tip, resolved. */
+  const repairOn = async (how: How, origin: 'land' | 'merge-fix') => {
+    const h = bootHarness();
+    const repo = await fixtureRepo({ 'a.txt': 'base\n', 'c.txt': 'c\n' }, 'base');
+    gitSync(repo, ['checkout', '-q', '-b', 'feat/work']);
+    await commitFiles(repo, how === 'lock' ? { 'package-lock.json': '{}\n' } : { 'a.txt': 'task\n', 'b.txt': 'more\n' }, 'the task');
+    gitSync(repo, ['checkout', '-q', 'main']);
+    await commitFiles(repo, how === 'clean' ? { 'c.txt': 'moved\n' } : { 'a.txt': 'main\n' }, 'the landing moved');
+    const base = headSha(repo);
+    gitSync(repo, ['checkout', '-q', '-b', 'fix/merge']);
+    tried(repo, how === 'rebase' || how === 'lock' ? ['cherry-pick', 'feat/work'] : ['merge', '-q', '--no-edit', 'feat/work']);
+    if (how === 'resolved' || how === 'rebase') writeFileSync(`${repo}/a.txt`, 'task and main\n');
+    if (how === 'resolved' || how === 'rebase' || how === 'markers') { gitSync(repo, ['add', '-A']); gitSync(repo, ['commit', '-q', '-m', 'keep both sides']); }
+    gitSync(repo, ['checkout', '-q', 'main']);
+    const id = filedTask(h, 'keep both sides', { branch: 'fix/merge', base, landsOn: 'main', state: 'done' }, { kind: origin, ref: '' });
+    return { h, repo, id };
+  };
+  /** What its review lists, and the ending an empty read of it comes to. */
+  const readOf = async (how: How, origin: 'land' | 'merge-fix') => {
+    const { h, repo, id } = await repairOn(how, origin);
+    const read = await reviewChanges(h.store, repo, id);
+    return { files: read.ok ? read.value.map((c) => c.file) : read.error, unread: await unreadOn({ repo }, rowOf(h, id)) };
+  };
+  const HELD = 'not reviewed: its merge committed the conflict in a.txt as git wrote it, so there is no resolution to read';
+  /** git's answer to every merge-tree: a conflict in a.txt, as its exit and its output say one. */
+  const conflicted = (): void => {
+    const real = daemon.daemonGit;
+    vi.spyOn(daemon, 'daemonGit').mockImplementation((path, args, io) => (args[0] === 'merge-tree' ? Promise.resolve(err(Object.assign(new Error('conflict'), { code: 1, stdout: 'tree\0a.txt\0' }))) : real(path, args, io)));
+    onTestFinished(() => { vi.restoreAllMocks(); });
+  };
+
+  it.each(['land', 'merge-fix'] as const)('reads only the resolution of a merge that resolved a conflict (%s)', async (origin) => {
+    expect((await readOf('resolved', origin)).files).toEqual(['a.txt']);
+  });
+
+  it.each(['land', 'merge-fix'] as const)('says nothing was left to resolve where the merge met no conflict (%s)', async (origin) => {
+    expect(await readOf('clean', origin)).toEqual({ files: [], unread: 'clean' });
+  });
+
+  // Its read shows the markers wherever git labels them otherwise than the worker's merge did; where it shows nothing,
+  // this is the ending, a hold in its own words. Never nothing to review.
+  it.each(['land', 'merge-fix'] as const)('holds, in those words, a merge that committed the conflict as git wrote it (%s)', async (origin) => {
+    expect((await readOf('markers', origin)).unread).toEqual({ held: HELD });
+  });
+
+  it('reads a repair made by rebase whole: no merge on its line shows its resolution alone', async () => {
+    expect((await readOf('rebase', 'merge-fix')).files).toEqual(['a.txt', 'b.txt']);
+  });
+
+  it('asks a repair with no merge on its line what any change is asked: a lock file alone is quiet', async () => {
+    expect(await readOf('lock', 'merge-fix')).toEqual({ files: [], unread: 'quiet' });
+  });
+
+  // A saved review started again after a restart reads nothing, and the hold is said on the reviewed task after the empty
+  // read's own word, as the live road says it; nothing asks it again from here.
+  it('says the hold on the reviewed task where a saved review started again finds nothing to read', async () => {
+    const { h, repo, id } = await repairOn('clean', 'merge-fix');
+    conflicted();
+    const { bus, seen } = recording();
+    const review = filedTask(h, `review #${id}`, { reviewOf: id, mode: 'review', state: 'queued' });
+    let started = 0;
+    await startFiledReview({ store: h.store, repo, bus }, rowOf(h, review), () => { started += 1; });
+    const said = reviewMissing({ taskId: id, reviewTaskId: review, why: HELD });
+    expect([started, rowOf(h, id).lastAction, seen.filter((e) => e.type === 'task.alert' && e.taskId === id).map((e) => e.type === 'task.alert' && e.detail)]).toEqual([0, said, ['review: none · no changes to review', said]]);
   });
 });
 

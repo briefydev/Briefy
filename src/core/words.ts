@@ -149,12 +149,14 @@ export const redSaid = (red: { readonly into: string; readonly checks: readonly 
  *  yet can be taken back, so no corner offers `^Z` over it (`engine/say.ts cornerSaid`). */
 export const TAKEN = 'accepted · its checks run now, and the result appears here when they finish';
 /** Why a finished task got no review: waived, the dial off, or nothing in it to read — `unchanged`, its branch holds its
- *  landing fork's files, so there is nothing to land either; `quiet`, only files no review reads, a lock file's alone. */
-export type Unread = 'waived' | 'off' | 'unchanged' | 'quiet' | 'kind' | 'unread';
+ *  landing fork's files, so there is nothing to land either; `quiet`, only files no review reads, a lock file's alone;
+ *  `clean`, a repair whose merges met no conflict, so it resolved nothing. */
+export type Unread = 'waived' | 'off' | 'unchanged' | 'quiet' | 'clean' | 'kind' | 'unread';
 /** A change with nothing a review reads, as its ending says it. */
 export const NOTHING_TO_READ: Readonly<Record<Exclude<Unread, 'waived' | 'off'>, string>> = {
   unchanged: 'nothing read this: its branch changes no file',
   quiet: 'nothing read this: its branch changes no file a review reads',
+  clean: 'nothing read this: its merge met no conflict, so there was nothing to resolve',
   kind: 'nothing read this: no review reads work of its kind',
   unread: 'not reviewed: its review gave no verdict, and none when asked again',
 };

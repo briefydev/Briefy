@@ -89,7 +89,7 @@ const ownTasks = (store: Store, goalId: string): readonly TaskRow[] => valuesOf(
  *  (`outOfCrew`, and a part the user let go none of whose work is on the goal branch, `memory/removed.ts
  *  leftOutOfGoal`), as in the goal's report: work of it that landed is reviewed as any. */
 const tasksOf = (store: Store, goalId: string, verdict: GoalDeps['taskVerdict']): Promise<GoalInput['tasks']> =>
-  Promise.all(ownTasks(store, goalId).filter((r) => reviewable(store, r) && !outOfCrew(r) && !leftOutOfGoal(store, r)).map(async (r) => {
+  Promise.all(ownTasks(store, goalId).filter((r) => reviewable(r) && !outOfCrew(r) && !leftOutOfGoal(store, r)).map(async (r) => {
     const said = await verdict(r.id);
     return { id: r.id, verdict: said, unread: said === undefined && !reviewFinished(store, r.id) };
   }));
