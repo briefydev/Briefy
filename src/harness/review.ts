@@ -1,5 +1,5 @@
 import { shownWhole } from '../workers/shown-finding.js';
-import { reviewCheckContext } from './prove.js'; import { changesUnasked, plural } from '../core/words.js'; import { keptForReview } from './kept-shown.js';
+import { reviewCheckContext } from './prove.js'; import { changesUnasked, plural, type Unread } from '../core/words.js'; import { keptForReview } from './kept-shown.js';
 import type { Finding } from '../core/hunks.js';
 import { atReviewedHead, decidedBlock, quickReviewer, reviewHead, reviewOwnerCurrent, reviewWriter } from './review-state.js';
 import { answerLeft, sessionOut } from './review-left.js';
@@ -25,11 +25,12 @@ import { reachingAs, refusedFor } from '../workers/check-door.js';
 import { arbiterOn, type Arbiter } from './arbiter.js';
 import { reviewPriced } from './estimate.js';
 import { diffRead, type DiffRead } from './branch-diff.js';
+import { baseOf } from './results.js';
 import { touchedFiles } from './review-files.js';
 import { reviewInOneCall, type CallInput } from './review-call.js';
 import { reviewMissing } from './reviewed.js';
 import { blockingIn, firstNamed, mustFixLine, reviewFact, reviewFailed, standingRow } from './severity.js';
-import { depthOf, landedAlready, reviewWork, startWithChanges, resumeFiledReview, endUnreviewed, readsAgain, unreadOn, type Unread, shownSince, standsUnchanged, waivedTrivial } from './review-size.js';
+import { depthOf, landedAlready, reviewWork, startWithChanges, resumeFiledReview, filedStarting, endUnreviewed, readsAgain, unreadOn, shownSince, standsUnchanged, waivedTrivial } from './review-size.js';
 import { atOnce, roundLine, roundNotes, sentTo, takeFix, unstartedNotes, whyDown } from './round-check.js';
 import { createFlight } from './review-flight.js';
 import { findingsOf as storedFindings, reviewOnRecord, reviewStands, runningReview, supersededKept, besideStanding } from './findings.js';
@@ -41,6 +42,9 @@ import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import type { Asker } from './ask.js';
 import { reviewWarnings } from './review-warnings.js';
 import { answerIn, askedInFull, billedReview, fileReviewTask, reportOf, reviewable, reviewerUnavailable, reviewLineOf, shortReview, refusedReview, verifiedPins, verifiedRed, verifiedTests, type ReviewAt, type ReviewerJob } from './review-session.js';
+
+/** Git failing to say what a branch with nothing in its own range holds: no review, said as one. */
+const UNREAD_BRANCH = 'cannot read the diff: git could not say what its branch holds';
 export { independentReviewAssignments } from './review-session.js';
 
 /** on: every task you asked for is reviewed when it finishes · off: only `/review <task>` does. */
@@ -76,6 +80,8 @@ export type Review = {
    *  goal never starts it (`goal-waits.ts goalStarts`), so on its `/resume` nothing else would. What it says, or null
    *  for any other row. */
   readonly resumeFiled: (taskId: string, cleared?: number) => Result<string, string> | null;
+  /** Why such a row's `/resume` is refused now, before anything of it is kept: its start is under way. Null otherwise. */
+  readonly filedStarting: (taskId: string) => string | null;
   /** A finished task whose review a restart cut off before its verdict: taken up again. */
   readonly recover: (taskId: string) => void;
   readonly stop: () => void; readonly drain: () => Promise<void>;
@@ -125,7 +131,7 @@ export const createReview = (o: ReviewOptions): Review => {
   const warnings = reviewWarnings(o);
   const pricedSummary = (id: string, line: string): void => { if (rowOf(id)?.state !== 'paused') o.store.updateTask(id, { summary: line }); };
 
-  const start = (row: TaskRow, before: Handed = { findings: [] }): Result<string, string> => {
+  const start = (row: TaskRow, before: Handed, from: string | undefined): Result<string, string> => {
     if (stopped) return err('the review loop is stopped');
     if (!row.branch) return err(`task #${row.id} has no branch to review`);
     // A merge can land while the diff was read.
@@ -139,11 +145,17 @@ export const createReview = (o: ReviewOptions): Review => {
     const independent = reviewerUnavailable(wrote, o.reviewerFor(wrote)) === null;
     const price = reviewPriced(taskRows(o.store));
     warnings.before(row);
-    const filed = file(reviewLineOf(row, 'git', { ...at(row), quick: before.findings, ...(before.unread === undefined ? {} : { unread: before.unread }) }), 'review', row, { ...(independent ? reviewAt(row, row.branch) : { from: row.branch }), price });
+    const filed = file(reviewLineOf(row, 'git', { ...at(row), ...(from === undefined ? {} : { start: from }), quick: before.findings, ...(before.unread === undefined ? {} : { unread: before.unread }) }), 'review', row, { ...(independent ? reviewAt(row, row.branch) : { from: row.branch }), price });
     if (!filed.ok) sayNoReview(row.id, '', filed.error);
     else pricedSummary(filed.value, `review of #${row.id} · ${price.line}`);
     return filed;
   };
+
+  /** The session review, told the range its size was read on: the branch from where its work begins (`results.ts baseOf`),
+   *  as every read of the change is, never its row's base where the branch has since taken in what it lands on. Where there is
+   *  no repo to ask, or the row has no base, none is worked out and the row's own base speaks, as before. */
+  const started = async (row: TaskRow, before: Handed = { findings: [] }): Promise<Result<string, string>> =>
+    start(row, before, o.repo === '' || row.branch === null || (row.base ?? '') === '' ? undefined : await baseOf(o.repo, { ...row, kind: 'task', branch: row.branch }));
 
   /** The task's one fix round, as a fix task, where the writer's own session cannot take it (`fix-line.ts fixInSession`). */
   const fixFor = (reviewed: TaskRow, of: TaskRow, blockers: readonly Finding[]): FixAttempt => {
@@ -158,6 +170,7 @@ export const createReview = (o: ReviewOptions): Review => {
   /** The same start `file` made, on the row it filed (`fix-line.ts filedFrom`), queued again first so the row no
    *  longer says it is paused. */
   const resumeFiled = (taskId: string, cleared?: number): Result<string, string> | null => stopped ? null : resumeFiledReview(o, taskId, { fly, reviewing }, cleared);
+  const starting = (taskId: string): string | null => (stopped ? null : filedStarting(o, taskId, { reviewing }));
 
   /** Whether the writer's own session takes the round: never on work a cut-off phone started. */
   const sessionFor = (row: TaskRow, blockers: readonly Finding[]): ReturnType<typeof backInSession> => (unaskedHolds(o.store, row.id) === null ? backInSession(o, row, { blockers }) : {});
@@ -237,7 +250,7 @@ export const createReview = (o: ReviewOptions): Review => {
     if (rowOf(reviewedId)?.lastAction !== detail) { o.store.updateTask(reviewedId, { review: noVerdictOn(rowOf(reviewedId)), lastAction: detail }); o.bus.emit({ type: 'task.alert', taskId: reviewedId, kind: 'declared', detail }); }
     if (cutHolds(o.store, reviewedId) === null) readAgain(reviewedId, reviewTaskId);
   };
-  const readAgain = readsAgain({ finished: (id) => latestCompletion(o.store, id)?.head ?? '', unattended: o.unattended, rowOf, start: (row) => start(row), unread: (row) => { endUnread(row); } });
+  const readAgain = readsAgain({ finished: (id) => latestCompletion(o.store, id)?.head ?? '', unattended: o.unattended, rowOf, start: (row) => { fly([row.id], () => started(row).then(() => undefined)); }, unread: (row) => { endUnread(row); } });
   /** Work whose reviews gave no verdict: a must-fix found on the way still gets the one fix round. One whose round is already out is that round's to end. */
   const endUnread = (row: TaskRow): void => { const found = storedFindings(o.store, row.id); if (roundSpent(row) || sentTo(found, undefined).length === 0) unreviewed(row, 'unread'); else verdict(row, { found, by: '', reviewTaskId: '', of: row, upTo: null, unread: 'all of it' }); };
 
@@ -259,7 +272,7 @@ export const createReview = (o: ReviewOptions): Review => {
     const answer = answerIn(reportOf(review));
     if (!answer.ok) { sayNoReview(reviewed.id, review.id, answer.error); return; }
     const { findings: found, sites, ...said } = answer.value, read = review.base ?? '';
-    if (said.unread !== undefined && !rows().some((r) => r.reviewOf === reviewed.id && r.id !== review.id && askedInFull(r, read)) && !refusedFor(o.repo, review.id, sites)) { fullRead(reviewed, answer.value); return; }
+    if (said.unread !== undefined && !rows().some((r) => r.reviewOf === reviewed.id && r.id !== review.id && askedInFull(r, read)) && !refusedFor(o.repo, review.id, sites)) { await fullRead(reviewed, answer.value); return; }
     warnings.after(reviewed, review);
     // The review's checkout was cut at the reviewed branch's head (`worktree.ts` forks it there): its base is the head it
     // read, and a branch that has moved on since is newer work this verdict never read, so it cannot settle it.
@@ -275,16 +288,16 @@ export const createReview = (o: ReviewOptions): Review => {
   /** One call with the diff on the other model, or in a fresh session of the writer's own where the user's roles give
    *  no other (`review-state.ts quickReviewer`), concluded as a session would be. A call that cannot be made, or that
    *  asks for a session, is the session review instead, which is handed what the call `said`. */
-  const missedCall = (row: TaskRow, why: string, detail = `review: one call could not be made — ${why} · a reviewer session reads it instead`, said: Handed = { findings: [] }): void => {
+  const missedCall = async (row: TaskRow, why: string, detail = `review: one call could not be made — ${why} · a reviewer session reads it instead`, said: Handed = { findings: [] }): Promise<void> => {
     if (!reviewCurrent(row)) return;
     const cut = cutHolds(o.store, row.id);
     if (cut !== null || why.startsWith(REVIEW_REFUSAL)) { sayNoReview(row.id, '', cut ?? why); return; }
     o.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail });
-    start(row, said);
+    await started(row, said);
   };
   /** **A review that could not read the change is retried once a commit**, by a full review told why, but not where all it
    *  missed was for sites you said no to. The second is the last: the work goes on, said as not reviewed. */
-  const fullRead = (row: TaskRow, said: Handed): void => {
+  const fullRead = async (row: TaskRow, said: Handed): Promise<void> => {
     if (cutHolds(o.store, row.id) !== null) {
       if (reviewCurrent(row)) verdict(row, { found: said.findings, by: '', reviewTaskId: '', of: row, upTo: null, unread: said.unread ?? 'all of it' });
       return;
@@ -293,7 +306,7 @@ export const createReview = (o: ReviewOptions): Review => {
     const had = storedFindings(o.store, row.id), must = blockingIn(effectiveFindings(row, said.findings, true)), late = roundSpent(row) && blockingIn(had).length === 0;
     const filed = atOnce(must, { sent: late ? [] : must, filed: '', why: whyDown({ spent: true, couldNot: '' }), taskId: row.id }).findings;
     if (must.length > 0) o.store.updateTask(row.id, { reviewFindings: JSON.stringify([...filed, ...had.filter((f) => blockingIn([f]).length === 0)]) });
-    missedCall(row, '', `review: full · ${said.unread === undefined ? 'the quick reviewer asked for a session' : `the reviewer could not read ${said.unread}`} — a reviewer reads the branch`, said);
+    await missedCall(row, '', `review: full · ${said.unread === undefined ? 'the quick reviewer asked for a session' : `the reviewer could not read ${said.unread}`} — a reviewer reads the branch`, said);
   };
   /** The one call's question for this row as it stands, or why there is none: the diff unread, or too big for one call. */
   const callFor = async (row: TaskRow): Promise<{ readonly read: Result<DiffRead, string>; readonly whole: string | null; readonly input?: CallInput }> => {
@@ -305,15 +318,15 @@ export const createReview = (o: ReviewOptions): Review => {
 
   const oneCall = async (row: TaskRow): Promise<void> => {
     const wrote = reviewWriter(row);
-    if (!quickReviewer(wrote, { configured: () => o.reviewerFor(wrote), disclose: () => { warnings.before(row); } }).callable) { start(row); return; }
+    if (!quickReviewer(wrote, { configured: () => o.reviewerFor(wrote), disclose: () => { warnings.before(row); } }).callable) { await started(row); return; }
     const { read, whole, input } = await callFor(row);
-    if (whole !== null) { missedCall(row, whole, whole); return; }
+    if (whole !== null) { await missedCall(row, whole, whole); return; }
     const called = input === undefined ? err(read.ok ? 'the diff could not be read' : read.error) : await reviewInOneCall(input);
     // Billed to the task it reads (row 6): a one-call review is the only review a `small` change gets, and as an
     // unattributed aside its cost reached no row, no `/report` and no sum of what the task cost.
     billedReview(o, row);
-    if (!called.ok) { missedCall(row, called.error); return; }
-    if (called.value.session === true) { fullRead(row, called.value); return; }
+    if (!called.ok) { await missedCall(row, called.error); return; }
+    if (called.value.session === true) { await fullRead(row, called.value); return; }
     await pinnedVerdict(row, { found: called.value.findings, by: called.value.by, reviewTaskId: '', of: row, upTo: read.ok ? read.value.head : '' });
   };
 
@@ -335,7 +348,7 @@ export const createReview = (o: ReviewOptions): Review => {
     const depth = await depthOf({ store: o.store, repo: o.repo, bus: o.bus, judge, owed: reviewOnRecord(o.store, row.id) !== null, previous: at(row).previous, ...quickReviewer(reviewWriter(row), { configured: () => o.reviewerFor(reviewWriter(row)) }) }, row);
     if (depth === 'none') unreviewed(row, 'waived');
     else if (depth === 'one-call') await oneCall(row);
-    else start(row);
+    else await started(row);
   };
 
   /** The size policy. A review on record that does not answer for the commit now on the branch (`judged`
@@ -351,7 +364,8 @@ export const createReview = (o: ReviewOptions): Review => {
   const judged = async (row: TaskRow): Promise<void> => {
     const changed = await reviewWork(o, row);
     if (!changed.ok) { sayNoReview(row.id, '', `cannot read the diff: ${changed.error}`); return; }
-    if (!changed.value) { const why = await unreadOn(o, row); if (why !== null) unreviewed(row, why); return; }
+    // Nothing in its own range: git says why nothing is read, or git failed, which is no review, never silence.
+    if (!changed.value) { const why = await unreadOn(o, row); if (why === null) sayNoReview(row.id, '', UNREAD_BRANCH); else unreviewed(row, why); return; }
     // Failed verdicts clear upTo: the record owes a read unless a replacement review is already running.
     // A leg that left the reviewed commit as it was — a worker's "no code change" — is never read again: there is nothing
     // to show, and its row says what still stands (`standsUnchanged`).
@@ -413,11 +427,11 @@ export const createReview = (o: ReviewOptions): Review => {
     review: async (taskId) => {
       if (stopped) return err('the review loop is stopped'); const row = rowOf(taskId);
       if (row === null) return err(`no task #${taskId}`);
-      const target = reviewTarget(rows(), row); const work = startWithChanges(o, target, start);
+      const target = reviewTarget(rows(), row); const work = startWithChanges(o, target, (r) => started(r));
       fly([target.id], () => work.then(() => undefined));
       return work;
     },
-    reviewMode: () => { const now = config().review; if (now !== seen) { seen = now; mode = asReviewMode(now) ?? mode; } return mode; }, reviewing, resumeFiled,
+    reviewMode: () => { const now = config().review; if (now !== seen) { seen = now; mode = asReviewMode(now) ?? mode; } return mode; }, reviewing, resumeFiled, filedStarting: starting,
     setReviewMode: async (next) => { if (stopped) return; mode = next; await o.save(next); },
     stop, drain: () => { stop(); return drain(); },
   };

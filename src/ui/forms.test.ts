@@ -10,6 +10,8 @@ import { USAGE_LIMIT } from '../providers/plan-limits.js';
 import { transcriptRows } from './conversation.js';
 import { textOf } from './paint/model.js';
 import { titleOf } from './work-title.js';
+import { NO_CHANGES } from '../core/words.js';
+
 
 let seq = 0;
 const ev = (o: Record<string, unknown>): Stamped => {
@@ -236,6 +238,7 @@ describe('what a task costs the conversation', () => {
     expect(pairOf(ev({ type: 'task.failed', taskId: '6', message: 'killed by you: removed from the crew' }))).toMatchObject({ result: 'by you — removed from the crew' });
     expect(pairOf(ev({ type: 'task.failed', taskId: '6', message: 'killed by you: stopped from the board' })).ink).not.toBe('fail');
     expect(formOf(ev({ type: 'task.failed', taskId: '6', message: 'stopped by Briefy: its early review no longer wanted' }))).toBeNull();
+    expect(pairOf(ev({ type: 'task.failed', taskId: '6', message: NO_CHANGES }))).toMatchObject({ subject: 'stopped', result: 'by Briefy — there was no change to review' });
   });
 
   // Task row 62 (the R20 review): a typed merge was drawn nowhere — its command answered in the corner, which expires,

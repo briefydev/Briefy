@@ -68,7 +68,7 @@ export const taskControls = (workers: Workers, d: TaskDeps): TaskControls => {
   // the run itself. The words go to the task as a tell does, above the line its brief resumes on (`answers.ts ownersWord`).
   const refusedNow = (w: NonNullable<Workers>, taskId: string, row: TaskRow): string | null => {
     const stopping = w.runner.admits(taskId, asMode(row.mode));
-    return stopping === null ? lostStart(store, row) : notResumed(taskId, stopping === BY_A_RESTART ? STOPPING : stopping);
+    return stopping !== null ? notResumed(taskId, stopping === BY_A_RESTART ? STOPPING : stopping) : lostStart(store, row) ?? dial.review?.filedStarting(taskId) ?? null;
   };
   const resumeNow: TaskControls['resumeNow'] = (taskId, settled = '', by, ownerResume) => {
     if (!workers) return err(noPool);

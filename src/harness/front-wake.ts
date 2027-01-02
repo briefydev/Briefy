@@ -12,7 +12,7 @@ import { BY_YOU } from '../tools/types.js';
 import { FRONT } from '../core/budgets.js';
 import { PICTURE_ENDS } from '../core/files.js';
 import { goalDropState, goalOutcome, goalTally, type EventBus, type NewsAbout, type Stamped } from '../core/events.js';
-import { STOPPED_BY_BRIEFY, FRONT_ONLY, heldMerge, liftSaid, notesSaid, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou, stopResumes, unaskedSaid } from '../core/words.js'; import { submodulesNote } from '../core/submodules.js';
+import { pausedLine, FRONT_ONLY, heldMerge, liftSaid, plural, endedEmpty, notesSaid, OWN_SESSION, redAsBefore, STOPPED_BY_BRIEFY, stoppedBy, stoppedByYou, stopResumes, unaskedSaid } from '../core/words.js'; import { submodulesNote } from '../core/submodules.js';
 export { shownNews } from '../core/words.js';
 import { UNGATED_HERE } from '../core/prefer.js';
 import { waitShort } from './goal-block.js';
@@ -52,8 +52,9 @@ const PICTURE_PATH = new RegExp(String.raw`(^|\s)@\/\S+${PICTURE_ENDS}(?=\s|$)`,
 const ownWords = (words: string): string => clip(oneLine(words).replace(PICTURE_PATH, '$1(a picture)'), WORDS_CHARS);
 /** A task's row as the wake reads it: its goal, its mode and what it last said; null where it has none. */
 type TaskOf = (taskId: string) => { readonly goalId: string | null; readonly mode: string; readonly lastAction?: string } | null;
-type Standing = { readonly state: string; readonly goalId?: string | null; readonly room?: string; readonly dismissedAt?: number };
-const resumes = (row: Standing | undefined): boolean => row?.state === 'failed' && (row.room ?? '') === '' && (row.dismissedAt ?? 0) === 0;
+type Standing = { readonly state: string; readonly goalId?: string | null; readonly room?: string; readonly dismissedAt?: number; readonly summary?: string };
+/** A review Briefy ended on a change with nothing to read left nothing to take up. */
+const resumes = (row: Standing | undefined): boolean => row?.state === 'failed' && (row.room ?? '') === '' && (row.dismissedAt ?? 0) === 0 && !endedEmpty(row.summary ?? '');
 /** Off a row, the dial and whether its goal is `shut` to work: only finished work lands, on full-auto by Briefy but for a room's, and no resume takes up a closed room or a removed row. */
 export const standsOf = (row: Standing | undefined, { takes, shut }: { readonly takes: boolean; readonly shut?: boolean }): ReturnType<Stands> =>
   ({ goal: row?.goalId ?? null, landing: row !== undefined && row.state !== 'done' ? 'none' : takes && (row?.room ?? '') === '' ? 'briefy' : 'yours', resumes: shut !== true && resumes(row) });

@@ -5,6 +5,7 @@
 import { basename } from 'node:path';
 import { readConfig } from '../core/config.js';
 import type { Stamped } from '../core/events.js';
+import { stoppedBy } from '../core/words.js';
 import { err, ok, valuesOf, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import type { Store } from '../memory/store.js';
@@ -37,7 +38,7 @@ const byProject = (landed: readonly Stamped[]): readonly string[] => {
 export const summaryOf = (events: readonly Stamped[]): Summary | null => {
   const answered = new Set(events.flatMap((e) => (e.type === 'question.answered' ? [e.questionId] : [])));
   const landed = events.filter((e) => e.type === 'task.merged'), goals = events.filter((e) => e.type === 'goal.merged');
-  const tasksOf = (type: 'task.failed' | 'goal.landed') => new Set(events.flatMap((e) => (e.type === type && (e.type !== 'goal.landed' || e.outcome === 'landed') ? [`${e.repo ?? ''}#${e.taskId}`] : []))).size;
+  const tasksOf = (type: 'task.failed' | 'goal.landed') => new Set(events.flatMap((e) => (e.type === type && (e.type === 'goal.landed' ? e.outcome === 'landed' : stoppedBy(e.message) === null) ? [`${e.repo ?? ''}#${e.taskId}`] : []))).size;
   const waiting = new Set(events.flatMap((e) => (e.type === 'question.asked' && !answered.has(e.questionId) ? [e.questionId] : [])));
   const said = [[landed.length, `${String(landed.length)} landed`], [goals.length, `${plural(goals.length, 'goal')} landed`], [tasksOf('goal.landed'), `${String(tasksOf('goal.landed'))} landed on a goal’s branch`], [tasksOf('task.failed'), `${String(tasksOf('task.failed'))} failed`], [waiting.size, `${plural(waiting.size, 'card')} waiting on you`]] as const;
   const words = said.filter(([n]) => n > 0).map(([, word]) => word);

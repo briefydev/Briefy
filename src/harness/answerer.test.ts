@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORKER } from '../core/budgets.js';
 import { type EventBus, type Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { lastUndo } from '../core/undo.js';
+import { lastUndo, stillUndoable } from '../core/undo.js';
 import { REVERSE_MS, reverseDecision, SAFEST, SUPERVISED, SUPERVISOR } from './answerer.js';
 import { createAnswerer } from './answers.js';
 import { createAsker, type Asker } from './ask.js';
@@ -74,7 +74,7 @@ const room = (o: { readonly taskless?: boolean; readonly dial?: Profile } = {}):
     ask: (question = QUESTION, options = OPTIONS, signal) => answerer.ask({ taskId: task, workerId: 'w' }, question, options, signal),
     reply: (answer) => asker.answer(asker.pending()[0]?.questionId ?? '', answer, 'owner'),
     cards: () => h.seen.flatMap((e) => (e.type === 'question.asked' ? [e.text] : [])),
-    digest: () => digestBody(h.seen),
+    digest: () => digestBody(h.seen, Date.now(), { undoable: stillUndoable(h.seen) }),
     from: () => h.seen.flatMap((e) => (e.type === 'task.answered' ? [e.from] : [])),
     made: () => h.seen.flatMap((e) => (e.type === 'decision.made' ? [e] : [])),
     reverse: (now = NOW, question?: string) => reverseDecision({ tail: h.seen, taskId: task, now, bus: h.bus, tell, ...(question === undefined ? {} : { question }) }),
@@ -264,7 +264,8 @@ describe('one decision is one event, and the digest prints it once', () => {
   it('and the withdrawal is its own line, so a week’s digest shows both halves of one act', async () => {
     const r = await withdrawn();
     // Ranked by what taking each back would cost (`reversal.ts`): the withdrawal has no inverse, so it comes first.
-    expect(r.digest()).toEqual([`#1 withdrew “${SUPERVISED.text}” on “${QUESTION}” — the question is yours again`, expect.stringContaining(`#1 answered “${QUESTION}”: ${SUPERVISED.text} — ${NOBODY}`)]);
+    // The answer withdrawn is no longer `^Z`'s to take back, so it carries no mark.
+    expect(r.digest()).toEqual([`#1 withdrew “${SUPERVISED.text}” on “${QUESTION}” — the question is yours again`, `#1 answered “${QUESTION}”: ${SUPERVISED.text} — ${NOBODY}`]);
   });
 
   it('reaches the digest the daemon actually prints, off the store and not off a list', async () => {

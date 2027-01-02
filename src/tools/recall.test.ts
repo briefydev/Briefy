@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { stampedSchema } from '../core/events.js';
-import { forRepo } from '../memory/store-repo.js';
+import { forRepo, onlyWork } from '../memory/store-repo.js';
 import type { Store } from '../memory/store.js';
 import { toolCtx } from './fixture.js';
 import { recall } from './recall.js';
@@ -211,5 +211,15 @@ describe('recall in the conversation (Part C: every word ever said here)', () =>
     expect(await reg.call('recall', { in: 'conversation' }, ctx)).toEqual({ ok: true, value: [] });
     expect(await reg.call('recall', { in: 'conversation', query: 'x', from: 'last week' }, ctx)).toEqual({ ok: false, error: 'recall: not a date: last week' });
     expect(await reg.call('recall', {}, ctx)).toEqual({ ok: false, error: 'recall: memory is searched by words' });
+  });
+
+  // On a turn the chat takes by itself for the person, the store shows only their work, and no line names a task.
+  // Read through it, recall found nothing and said so as an empty list, as if nothing had been said.
+  it('says plainly that a turn nobody typed reads no conversation, rather than answering that nothing was said', async () => {
+    const { ctx, s } = chat();
+    s.answer('t0', 'the release waits for QA on Friday', day(3));
+    const narrowed = { ...ctx, store: onlyWork(ctx.store, () => true) };
+    expect(await reg.call('recall', { in: 'conversation', query: 'Friday' }, narrowed)).toEqual({ ok: false, error: 'recall: nobody typed this turn, so it reads only the work it is about and no conversation. The conversation can be searched on the user\'s next line.' });
+    expect(JSON.stringify(await ask(ctx, { query: 'Friday' }))).toContain('the release waits for QA on Friday');
   });
 });

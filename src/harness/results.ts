@@ -122,9 +122,12 @@ export const uncommittedIn = async (worktree: string | null): Promise<readonly s
 export const rangeOf = async (repo: string, row: Work & { readonly branch: string }): Promise<string> => {
   // A running task's worker commits on a detached HEAD, so its branch is only as current as its last move. A hunk taken back
   // is taken from this diff and applied to the checkout (`rejectHunk`), which must hold the same commits.
-  if (row.worktree !== null && row.worktree !== '') await advanceBranch({ path: row.worktree, branch: row.branch, repo });
+  // The name is taken to its commit once and the read goes by that: a room renames its branch at its first prompt, and a
+  // name read a second time may be gone. Where it is gone, HEAD is the work (`head.ts advanceBranch`).
+  const at = row.worktree !== null && row.worktree !== '' ? await advanceBranch({ path: row.worktree, branch: row.branch, repo }) : null;
+  const head = at?.ok === true && at.value !== '' ? at.value : row.branch;
   // Through the repo at the branch: the diff of finished work still answers once its checkout is given back.
-  return `${await baseOf(repo, row)}..${row.branch}`;
+  return `${await baseOf(repo, { ...row, branch: head })}..${head}`;
 };
 
 /** A spent checkout given back (1,481 directories for 22 tasks once built up); the branch stays — it is the work.

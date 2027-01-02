@@ -11,6 +11,7 @@
 // session whatever its lines (`depthOf`).
 import type { EventBus } from '../core/events.js';
 import type { Finding } from '../core/hunks.js';
+import { NO_CHANGES, NOTHING_TO_READ, type Unread } from '../core/words.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import type { Arbiter } from './arbiter.js';
 import { diffRead, reviewChanges, type DiffRead } from './branch-diff.js';
@@ -24,20 +25,20 @@ import { err, ok, type Result } from '../core/result.js';
 import type { JobInput } from '../memory/short-jobs.js';
 import { changedIn, type Changed } from '../core/changes.js';
 import { parseSpec } from './spec.js';
-import { failedAnswer } from './worker-answer.js';
-import { goalStarts, neverRan, notResumed, queuedAgain, shutFor } from './goal-waits.js';
+import { ANSWER_ENDS, failedAnswer } from './worker-answer.js';
+import { goalStarts, notResumed, queuedAgain, shutFor, unrun } from './goal-waits.js';
 import { filedFrom, fixesIn } from './fix-line.js';
 import { fixOpen } from './merge-wait.js';
 import { taskRows } from '../memory/store.js';
 import { asMode } from '../core/intent.js';
 import { git } from './results.js';
+import { taskStopReason } from './task-stop.js';
 import type { StartTask } from '../tools/types.js';
 import type { Flight } from './review-flight.js';
 
 type Depth = Awaited<ReturnType<Arbiter['depth']>>;
 
 type WorkDeps = { readonly store: Store; readonly repo: string; readonly bus: EventBus };
-const NO_CHANGES = 'review: none · no changes to review';
 const usableRef = (ref: string): boolean => ref !== '' && !ref.startsWith('-') && !ref.includes('..') && !/\s/u.test(ref);
 const savedRange = (row: TaskRow, input: JobInput | undefined): Result<Parameters<typeof reviewChanges>[3], string> => {
   if (input === undefined) return ok(undefined);
@@ -97,14 +98,14 @@ export const landedAlready = (store: Pick<Store, 'task'>, id: string): Result<ne
   taskIn(store, id)?.state === 'merged' ? err(`task #${id} is merged already, so no review of it was started — /report ${id} has the details`) : null;
 
 /** The explicit and legacy review doors keep the same preflight as automatic completion. */
-export const startWithChanges = async (d: WorkDeps, row: TaskRow, start: (row: TaskRow) => Result<string, string>): Promise<Result<string, string>> => {
+export const startWithChanges = async (d: WorkDeps, row: TaskRow, start: (row: TaskRow) => Promise<Result<string, string>>): Promise<Result<string, string>> => {
   if (row.branch === null || row.branch === '') return err(`task #${row.id} has no branch to review`);
   const landed = landedAlready(d.store, row.id);
   if (landed !== null) return landed;
   const work = await reviewWork(d, row);
   if (!work.ok) return err(`cannot read the diff: ${work.error}`);
   if (!work.value) return ok(NO_CHANGES);
-  const filed = start(row);
+  const filed = await start(row);
   return filed.ok ? ok(`task #${filed.value} reviews #${row.id}`) : filed;
 };
 
@@ -118,20 +119,37 @@ export const startFiledReview = async (d: WorkDeps, row: TaskRow, start: () => u
   const work = await reviewWork(d, target, row.inputState);
   if (!work.ok) { failedAnswer(d, row.id, `cannot read the diff: ${work.error}`); return; }
   if (work.value) { await start(); return; }
+  await endNothingToReview(d, row, target);
+};
+/** Nothing to review ends the row, marked so the loop does not read it as a failed review (`refusedReview`), and the
+ *  reviewed task ends as the live road ends it (`review.ts judged`): with a reason only where git gives one. That word
+ *  comes first, in the same turn: the row's end can settle its goal, whose take reads it. */
+const endNothingToReview = async (d: WorkDeps, row: TaskRow, target: TaskRow): Promise<void> => {
+  const why = await unreadOn(d, target);
   const written = d.store.updateTask(row.id, { lastAction: NO_CHANGES });
   if (!written.ok) { failedAnswer(d, row.id, written.error.message); return; }
-  failedAnswer(d, row.id, NO_CHANGES);
+  const state = taskIn(d.store, row.id)?.state;
+  if (why !== null && ANSWER_ENDS.some((s) => s === state)) endUnreviewed(d.bus, target, why);
+  failedAnswer(d, row.id, NO_CHANGES, { noChanges: true });
 };
 
-const awaitingWorker = (row: TaskRow): boolean => neverRan(row) || (row.state === 'queued' && row.workerId === null && (row.branch ?? '') === '');
+/** Where a filed review `/resume` starts again as it was filed would start from, or null for any other row. */
+const filedStart = (d: WorkDeps, row: TaskRow | undefined): ReturnType<typeof filedFrom> | null => (row !== undefined && unrun(row) && !goalStarts(row) && shutFor(d.store, row.goalId) === null ? filedFrom(taskRows(d.store), row) : null);
+/** Why a filed review's `/resume` is refused now, asked before the resume keeps anything: its start is under way with
+ *  nothing against it. A pause or stop put on it meanwhile would refuse that start; the resume lifts it instead. */
+export const filedStarting = (d: WorkDeps, taskId: string, flight: Pick<Flight, 'reviewing'>): string | null => {
+  const row = taskIn(d.store, taskId);
+  return row?.state === 'queued' && filedStart(d, row) !== null && flight.reviewing(taskId) && taskStopReason(d.store, taskId) === '' ? `task #${taskId} is already starting as it was filed` : null;
+};
 /** Restart and /resume keep the filed row and starting branch, with one preflight in flight per row. */
 export const resumeFiledReview = (d: WorkDeps & { readonly start: StartTask }, taskId: string, flight: Pick<Flight, 'fly' | 'reviewing'>, cleared?: number): Result<string, string> | null => {
-  const row = taskIn(d.store, taskId);
-  const from = row !== undefined && awaitingWorker(row) && !goalStarts(row) && shutFor(d.store, row.goalId) === null ? filedFrom(taskRows(d.store), row) : null;
+  const row = taskIn(d.store, taskId), from = filedStart(d, row);
   if (row === undefined || from === null) return null;
-  if (flight.reviewing(taskId)) return ok(`task #${taskId} is already starting as it was filed`);
+  // Queued again first: a `/pause` put on it sets no stop for the resume to clear, and a paused row refuses its start.
   const queued = queuedAgain(d, taskId, cleared);
   if (!queued.ok) return err(notResumed(taskId, queued.error));
+  // Past `filedStarting`, the start under way runs on the row as the resume left it: it reads its stop when it runs.
+  if (flight.reviewing(taskId)) return ok(`task #${taskId} is already starting as it was filed`);
   flight.fly([row.id, row.reviewOf ?? row.id], () => startFiledReview(d, row, () => { d.start(taskId, row.brief, asMode(row.mode), from); }));
   return ok(`task #${taskId} is checking changes before restarting from ${from.from}, as it was filed`);
 };
@@ -163,17 +181,6 @@ export const notReviewed = (brief: string): string =>
   parseSpec(brief)?.size === 'trivial'
     ? 'not reviewed: the task was sized as trivial, and a trivial change gets no review'
     : 'not reviewed: the judge saw the task line and the report, not the diff, and asked for no review';
-
-/** Why a finished task got no review: waived, the dial off, or nothing in it to read — `unchanged`, its branch holds its
- *  landing fork's files, so there is nothing to land either; `quiet`, only files no review reads, a lock file's alone. */
-export type Unread = 'waived' | 'off' | 'unchanged' | 'quiet' | 'kind' | 'unread';
-/** A change with nothing a review reads, as its ending says it. */
-export const NOTHING_TO_READ: Readonly<Record<Exclude<Unread, 'waived' | 'off'>, string>> = {
-  unchanged: 'nothing read this: its branch changes no file',
-  quiet: 'nothing read this: its branch changes no file a review reads',
-  kind: 'nothing read this: no review reads work of its kind',
-  unread: 'not reviewed: its review gave no verdict, and none when asked again',
-};
 
 /** **What a branch no review found a change on holds over the branch it lands on**, read where the verifier reads it
  *  (`diff-base.ts`). A review reads from the row's own base, so the rest of a task handed on near its cap that added

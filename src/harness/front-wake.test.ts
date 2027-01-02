@@ -6,7 +6,7 @@ import { offlineFront } from './fixture.js';
 import { EVENT_PREFIX } from './front-state.js';
 import { createWake, standsOf, wakeLine, shownNews } from './front-wake.js';
 import { BY_CHAT, BY_YOU } from '../tools/types.js';
-import { FRONT_ONLY } from '../core/words.js';
+import { FRONT_ONLY, NO_CHANGES } from '../core/words.js';
 import { FRONT } from '../core/budgets.js';
 import { claimPause } from './reopen.js';
 import { formOf } from '../ui/forms.js';
@@ -69,6 +69,10 @@ describe('what the daemon wakes the front with', () => {
     expect(wakeLine(stamped({ type: 'task.failed', taskId: '23', message: 'killed by you: removed from the crew\nits checkout is kept' }))).toBe('task #23 stopped by you — removed from the crew');
     // A stop Briefy made itself is its own tidying, and no news (2026-12-15: it took a chat turn to say).
     expect(wakeLine(stamped({ type: 'task.failed', taskId: '4871', message: 'stopped by Briefy: its early review no longer wanted' }))).toBeNull();
+    // A review Briefy ended on a change with nothing to read is news, a stop and no failure, with nothing `/resume` takes up.
+    const empty = stamped({ type: 'task.failed', taskId: '31', message: NO_CHANGES });
+    expect(wakeLine(empty, new Map(), () => standsOf({ state: 'failed', summary: NO_CHANGES }, { takes: false }))).toBe('task #31 stopped by Briefy — there was no change to review');
+    expect(standsOf({ state: 'failed', summary: 'verifier: test failed' }, { takes: false }).resumes).toBe(true);
     // A goal merged says where it went, and the checkout only where Briefy made the merge there: a PR's landed nothing in it.
     expect(['abc1234', undefined].map((sha) => wakeLine(stamped({ type: 'goal.merged', goalId: 'g1', branch: 'goal/x', into: 'main', ...(sha === undefined ? {} : { sha }) })))).toEqual(['goal g1 merged into main — it landed in the checkout', 'goal g1 merged into main']);
     // A shadow hold is the row's alone: no news.
@@ -444,7 +448,6 @@ describe('a task’s done news and its review', () => {
   // the whole hold for one. The hold lets it go, said with it, so the chat never offers the merge without the must-fix.
   const stands = '1 must-fix standing, no fix task — nothing changed since its review · /review 1 reads them';
   /** What a review that found nothing to read leaves on the row and says (`review-size.ts reviewWork`). */
-  const NO_CHANGES = 'review: none · no changes to review';
   it.each([
     ['waived by the judge, or the dial off', { type: 'task.unreviewed', taskId: '1', why: 'waived' }, ''],
     ['a hold saying what its review found still stands', { type: 'task.alert', taskId: '1', kind: 'no-take', detail: stands }, `#1: ${stands}`],

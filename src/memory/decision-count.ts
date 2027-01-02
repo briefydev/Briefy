@@ -10,8 +10,9 @@ import { parseRows, SCOPES, type Scope } from './store-events.js';
 type DecidedCount = { readonly parked: number; readonly other: number };
 
 export type DecisionCountStore = {
-  /** Every `supervisor.decided` of `repo`, read as `recent` reads it, on the stamp and type index. */
-  readonly decidedCount: (repo?: string) => Result<DecidedCount, Error>;
+  /** Every `supervisor.decided` of `repo`, read as `recent` reads it, on the stamp and type index. With `mine`, only those
+   *  of the tasks it says yes to, asked once for each task that has any. */
+  readonly decidedCount: (repo?: string, mine?: (taskId: string) => boolean) => Result<DecidedCount, Error>;
   /** The parks of `repo` whose `until` is after `now`, oldest first: those still waiting on their lift, by the
    *  deadline each was written with and no setting read now. */
   readonly parksWaiting: (repo: string | undefined, now: number) => Result<readonly Stamped[], Error>;
@@ -23,12 +24,13 @@ const repoArg = (repo: string | undefined): readonly string[] => (scopeOf(repo) 
 
 export const decisionCountStore = (db: Db): DecisionCountStore => {
   const counts = byScope((scope) => db.prepare(`SELECT COALESCE(SUM(json_extract(body, '$.outcome') = 'parked'), 0) AS parked, COUNT(*) AS n FROM events WHERE type = 'supervisor.decided' AND ${SCOPES[scope]}`));
+  const perTask = byScope((scope) => db.prepare(`SELECT task_id, COALESCE(SUM(json_extract(body, '$.outcome') = 'parked'), 0) AS parked, COUNT(*) AS n FROM events WHERE type = 'supervisor.decided' AND ${SCOPES[scope]} GROUP BY task_id`));
   const waiting = byScope((scope) => db.prepare(`SELECT body FROM events WHERE type = 'supervisor.decided' AND ${SCOPES[scope]} AND json_extract(body, '$.outcome') = 'parked' AND json_extract(body, '$.until') > ? ORDER BY seq`));
   return {
-    decidedCount: (repo) => attempt(() => {
-      const row = counts[scopeOf(repo)].get(...repoArg(repo));
-      const parked = Number(row?.['parked'] ?? 0);
-      return { parked, other: Number(row?.['n'] ?? 0) - parked };
+    decidedCount: (repo, mine) => attempt(() => {
+      const rows = mine === undefined ? [counts[scopeOf(repo)].get(...repoArg(repo))] : perTask[scopeOf(repo)].all(...repoArg(repo)).filter((r) => mine(String(r['task_id'])));
+      const [parked, n] = rows.reduce<readonly [number, number]>(([p, all], r) => [p + Number(r?.['parked'] ?? 0), all + Number(r?.['n'] ?? 0)], [0, 0]);
+      return { parked, other: n - parked };
     }),
     parksWaiting: (repo, now) => attempt(() => parseRows(waiting[scopeOf(repo)].all(...repoArg(repo), now))),
   };

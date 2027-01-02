@@ -8,7 +8,7 @@ import { namesWork, untitled } from '../core/task-name.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { advanceBranch, awayOf, followHead } from '../workers/head.js';
+import { advanceBranch, awayOf, followHead, renamedBranch } from '../workers/head.js';
 import type { Leased, Pool } from '../workers/pool.js';
 import { untilFree } from '../workers/worktree.js';
 import { git, reclaim } from './results.js';
@@ -84,8 +84,11 @@ const moved = async (repo: string, l: Leased, want: string, moves: (to: string) 
   const tip = await daemonGit(l.worktree.path, ['rev-parse', `refs/heads/${from}`]);
   if (!tip.ok) return null;
   const at = tip.value.trim();
-  const got = await untilFree(repo, want, (to) => daemonGit(l.worktree.path, ['update-ref', '--stdin'], { input: `create refs/heads/${to} ${at}\ndelete refs/heads/${from} ${at}\n${moves(to)}` }));
-  return got.ok ? got.value : null;
+  // Told to the movers first (`head.ts renamedBranch`): one that read the old name moves the new one, never makes the old one again.
+  return renamedBranch(l.worktree, async () => {
+    const got = await untilFree(repo, want, (to) => daemonGit(l.worktree.path, ['update-ref', '--stdin'], { input: `create refs/heads/${to} ${at}\ndelete refs/heads/${from} ${at}\n${moves(to)}` }));
+    return got.ok ? got.value : null;
+  });
 };
 
 /** A room ended — closed for good, or found so at boot — with nothing of its own: no commit past where it began, no turn

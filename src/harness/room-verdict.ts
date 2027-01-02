@@ -8,7 +8,7 @@ import type { Leased } from '../workers/pool.js';
 import type { RoomState } from '../workers/room-signals.js'; import type { Asked, Off } from '../core/cut-off.js';
 import { roomDone, roomReady, type Checked, type DoneDeps, type Read } from './room-done.js';
 import { findingsOf, reviewerOf, reviewStands } from './findings.js';
-import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js'; import { blockingIn, blockingOf } from './severity.js';
+import { notReviewed } from './review-size.js'; import { endedEmpty, NO_CHANGE_READ, NOTHING_TO_READ, type Unread } from '../core/words.js'; import { blockingIn, blockingOf } from './severity.js';
 
 /** What a verdict needs of a room: its lease, whether it is open and at rest, what its CLI last claimed, and its
  *  checked `/done` that waits on the review. */
@@ -33,7 +33,6 @@ const unread = (why: Unread | Unknown, brief: string): string => {
 };
 /** Whether a review was wanted and did not come whole, by why none came: the rest are decisions that none was needed. */ const WANTED: Readonly<Record<Unread, boolean>> = { waived: false, off: false, unchanged: false, quiet: false, kind: false, unread: true };
 const RETURN = '^A a';
-
 export type VerdictDeps = {
   readonly d: DoneDeps;
   readonly bus: EventBus;
@@ -89,7 +88,8 @@ export const roomVerdicts = (o: VerdictDeps): Verdicts => {
   const close = o.bus.subscribe((e) => {
     if (e.type === 'task.reviewed') carded(e.taskId, { by: e.adapter, findings: e.findings, blocking: blockingOf(e), found: e.found, unread: e.unread });
     else if (e.type === 'task.unreviewed') carded(e.taskId, { none: unread(e.why, o.rowOf(e.taskId)?.brief ?? ''), wanted: isUnknown(e.why) || WANTED[e.why] });
-    else if (e.type === 'task.failed') carded(o.rowOf(e.taskId)?.reviewOf ?? '', { none: `the review did not finish: ${e.message}`, wanted: true });
+    // A word on the reviewed task came first and carded it; this cards only a room that got none.
+    else if (e.type === 'task.failed') carded(o.rowOf(e.taskId)?.reviewOf ?? '', endedEmpty(e.message) ? { none: NO_CHANGE_READ, wanted: true } : { none: `the review did not finish: ${e.message}`, wanted: true });
   });
   return { done, card, close };
 };
