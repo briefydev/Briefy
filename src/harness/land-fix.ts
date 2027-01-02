@@ -12,9 +12,9 @@
 // branch in cannot be rebased on it.
 import type { EventBus, Stamped } from '../core/events.js';
 import { parseBriefLine } from '../core/intent.js';
-import { log } from '../core/log.js';
+import { log } from '../core/log.js'; import { redKnown } from '../memory/red-ahead.js'; import { valueOr } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
-import { STOPPED_BY_BRIEFY } from '../core/words.js';
+import { conflictPaths, settledBy, STOPPED_BY_BRIEFY, type NextFix } from '../core/words.js';
 import { taskIn, taskRows, type Origin, type Store, type TaskRow } from '../memory/store.js';
 import { filedAs, isFrom } from '../memory/work-origin.js';
 import type { TaskControls } from '../tools/types.js';
@@ -22,7 +22,7 @@ import { fixBrief } from './integrate.js';
 import { idsOf, TERMINAL } from './landing.js';
 import { finishedForMerge, git, label, markMerged, stillMerging, sweptOnto, whileMerging, workOf, type Landable, type Work } from './landed.js';
 import { tipOf } from '../workers/branch-history.js'; import { conflictsIn, type Preview } from '../workers/merge-preview.js';
-import { ABORTED } from './merge-into.js';
+import { ABORTED } from './merge-into.js'; import { askCarried, mergeHeld, type CarriedReview } from './merge-wait.js';
 import { wayFor } from './merge-way.js'; import { viaQueue } from './merge-queue.js'; import { landingOf } from './lands-on.js';
 import { WATCHED } from './pr-outside.js';
 import { rowWait } from './row-wait.js';
@@ -31,7 +31,6 @@ import { endedForStop, taskStopRevision } from './task-stop.js';
 import { fileChild } from './accounting-parent.js';
 import { saveFinal } from './kept-saved.js';
 
-const SHOWN = 8;
 /** Fixes for one work at most: past them, what still conflicts is yours. */
 const FIX_LIMIT = 3;
 const SHORT = 12;
@@ -44,11 +43,9 @@ const markerOf = (row: Landable): string => `Bring your branch into this work ($
 /** A goal's fix that finished has landed on the goal's branch; a task's is the way its work lands until it is merged. */
 const onItsWay = (row: Landable, state: string): boolean => (row.kind === 'goal' ? !TERMINAL.has(state) : state === 'done' || !TERMINAL.has(state));
 
-type Next = { readonly kind: 'going'; readonly id: string } | { readonly kind: 'file' | 'yours' };
-
 /** The fix that settles this landing now: one still on its way; else a new one, where the last was spent on another tip
  *  of your branch and fewer than `FIX_LIMIT` were filed; else yours. */
-const nextFix = (store: Pick<Store, 'tasks'>, row: Work, tip: string): Next => {
+const nextFix = (store: Pick<Store, 'tasks'>, row: Work, tip: string): NextFix => {
   if (isFrom(row, 'land')) return { kind: 'yours' };
   const fixes = taskRows(store).filter((r) => isFrom(r, 'land') && r.origin?.ref === row.id);
   const going = fixes.find((f) => (f.stopReason ?? '') === '' && onItsWay(row, f.state)); // one asked to stop settles nothing
@@ -56,16 +53,6 @@ const nextFix = (store: Pick<Store, 'tasks'>, row: Work, tip: string): Next => {
   const last = fixes.at(-1);
   return fixes.length < FIX_LIMIT && (last === undefined || last.origin?.facts?.tip !== tip) ? { kind: 'file' } : { kind: 'yours' };
 };
-
-/** Who settles the conflict, in the words the refusal ends on. */
-const settledBy = (row: Work, onto: string, next: Next): string => {
-  if (next.kind !== 'going') return `it is yours: \`git merge ${row.branch}\` in your checkout and keep both sides — /diff ${row.id} reads it`;
-  // The command closes the line, so the chat's chip is the fix's merge, never the refused one (the sixth walk, 2026-11-29).
-  const lands = row.kind === 'goal' ? `; goal ${row.id} checks itself again, then /merge ${row.id}` : ` — /merge ${next.id} lands both once it is checked and reviewed`;
-  return `task #${next.id} brings ${onto} into it and keeps both sides${lands}`;
-};
-
-const pathsSaid = (files: readonly string[]): string => `${files.slice(0, SHOWN).join(', ')}${files.length > SHOWN ? ` and ${String(files.length - SHOWN)} more` : ''}`;
 
 /** **A refusal the same two tips give again**, which a boot may wait on: a conflict, or a merge git aborted naming no
  *  path — yours too, as no fix can bring in what git did not say (g199 judge, 2026-10-29: it was merged and said again
@@ -89,18 +76,29 @@ export const refusedLanding = async (deps: { readonly store: Store; readonly bus
 
 /** **A conflict and what settles it, one way on the card and the refusal**: the repo's rebase, a fix on its way, one `/merge` would file (`before`), or yours. */
 const conflictSaid = async (store: Store, at: { readonly repo: string; readonly onto: string; readonly tip: string; readonly before: boolean }, work: Work, files: readonly string[]): Promise<string> => {
-  const head = `it conflicts with ${at.onto} in ${pathsSaid(files)}`, next = nextFix(store, work, at.tip);
+  const head = `it conflicts with ${at.onto} in ${conflictPaths(files)}`, next = nextFix(store, work, at.tip);
   if ((await wayFor(at.repo, work)) === 'rebase') return `${head} · this repo lands work by rebase, so it is yours: \`git rebase ${at.onto}\` on ${work.branch}, then /merge ${work.id}`;
   return `${head} · ${at.before && next.kind === 'file' ? `/merge ${work.id} files a task that brings ${at.onto} into it and keeps both sides` : settledBy(work, at.onto, next)}`;
 };
 
-/** **What `/merge` would meet, for its card**: a conflict on the branch it lands on, as this checkout has it; '' for a goal's task (it lands with its goal) and through the queue (origin's tip counts, never fetched for a card). */
-export const conflictsAhead = async (store: Store, repo: string, id: string, preview: (repo: string, into: string, branch: string) => Promise<Preview>): Promise<string> => {
+type Ahead = { readonly preview: (repo: string, into: string, branch: string) => Promise<Preview>; /** Absent on the merge card, which draws the review itself. */ readonly reviews?: (row: Work) => Promise<readonly CarriedReview[]> };
+/** **What `/merge` would meet**, in its order: a hold, the reviews it asks about, then the merged tree: a red its gate
+ *  met on these same two commits (so the trial merged), else a conflict (none through the queue); '' for a goal's task. */
+export const conflictsAhead = async (store: Store, repo: string, id: string, reads: Ahead): Promise<string> => {
   const work = workOf(store, id);
   if (work === null || typeof taskIn(store, id)?.goalId === 'string') return '';
-  const landing = await landingOf({ store, repo }, work), seen = landing.ok && !(await viaQueue(git, repo, landing.value)) ? await preview(repo, landing.value, work.branch) : null;
-  return !landing.ok ? '' : seen?.kind === 'conflicts' ? conflictSaid(store, { repo, onto: landing.value, tip: seen.onto, before: true }, work, seen.files) : '';
+  const held = mergeHeld(store, heldRow(store, work), {}), landing = await landingOf({ store, repo }, work);
+  if (held !== null || !landing.ok) return held ?? '';
+  return (await asksNow(reads, work)) || (await redKnown(store, repo, { id, branch: work.branch, into: landing.value })) || clashNow(store, repo, work, { into: landing.value, preview: reads.preview });
 };
+/** The row as the hold reads it: a goal's own report says why it failed. */
+const heldRow = (store: Store, work: Work): Work & { readonly report: string | null } => ({ ...work, report: work.kind === 'goal' ? (valueOr(store.goal(work.id), null)?.report ?? null) : null });
+const clashNow = async (store: Store, repo: string, work: Work, at: { readonly into: string; readonly preview: Ahead['preview'] }): Promise<string> => {
+  const seen = (await viaQueue(git, repo, at.into)) ? null : await at.preview(repo, at.into, work.branch);
+  return seen?.kind === 'conflicts' ? conflictSaid(store, { repo, onto: at.into, tip: seen.onto, before: true }, work, seen.files) : '';
+};
+/** The reviews `/merge` asks about, in the words it refuses them in where nobody can answer. */
+const asksNow = async (reads: Ahead, work: Work): Promise<string> => { const asks = reads.reviews === undefined ? null : await askCarried(await reads.reviews(work), undefined); return asks === null || asks.ok ? '' : asks.error; };
 
 export type LandFixDeps = {
   readonly store: Store;

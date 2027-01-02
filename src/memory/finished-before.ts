@@ -3,7 +3,7 @@ import type { EventBus, Stamped } from '../core/events.js';
 import { finishedBefore, finishedBeforeNews } from '../core/words.js';
 import { ok, valuesOf } from '../core/result.js';
 import { letGoOf } from './removed.js';
-import { taskRows, type Store, type TaskRow } from './store.js';
+import { taskIn, taskRows, type Store, type TaskRow } from './store.js';
 
 /** How far back a row's own events are read for its newest finish, review or closing word. */
 const OWN_READ = 50;
@@ -25,6 +25,11 @@ type Left = {
   /** Something else takes it up or is on its way for it: a decision, a review, a fix, a PR kept. It reads the board as
    *  `board` holds it, read once for the whole pass. */
   readonly waits: (id: string, board: Board) => boolean;
+  /** What `/merge` would meet on the row, in its own words (`harness/land-fix.ts conflictsAhead`); '' where nothing
+   *  known stands in the way. One that cannot be read is said as nothing known. */
+  readonly ahead: (id: string) => Promise<string>;
+  /** Whether the pass still applies when a row's turn to be said comes: full-auto, as the dial is now. */
+  readonly on: () => boolean;
 };
 
 /** A done task of the repo's own, still to land, whose review is over and unsaid: not a goal's part, which its goal
@@ -41,13 +46,31 @@ const boardOnce = (rows: readonly TaskRow[]): Board => {
   return { tasks: () => ok(rows), task: (id) => ok(byId.get(id) ?? null) };
 };
 
-/** Each such row said once, quietly on its row (`shadow-held`), and one line of news for them all. */
-export const sayFinishedLeft = (d: { readonly store: Store; readonly bus: Pick<EventBus, 'emit'> }, o: Left): void => {
+type Said = { readonly store: Store; readonly bus: Pick<EventBus, 'emit'> };
+/** Each such row said once, quietly on its row (`shadow-held`) with what `/merge` would meet, and one line of news for
+ *  them all. */
+const sayPass = async (d: Said, o: Left): Promise<void> => {
   const rows = taskRows(d.store), board = boardOnce(rows);
-  const ids = rows.filter((row) => left(d.store, o, row, board)).map((row) => row.id);
-  for (const id of ids) {
-    d.store.updateTask(id, { lastAction: finishedBefore(id) });
-    d.bus.emit({ type: 'task.alert', taskId: id, kind: 'shadow-held', detail: finishedBefore(id) });
+  const said: { readonly id: string; readonly met: boolean }[] = [];
+  // One row at a time: each asks git for a trial merge, and a long board would start them all at once.
+  for (const id of rows.filter((row) => left(d.store, o, row, board)).map((row) => row.id)) {
+    const ahead = await o.ahead(id).catch(() => '');
+    // Read again after the wait: a row merged, stopped, let go or taken up meanwhile keeps its newer word.
+    const row = taskIn(d.store, id);
+    if (!o.on() || row === undefined || !left(d.store, o, row, boardOnce(taskRows(d.store)))) continue;
+    const line = finishedBefore(id, ahead);
+    d.store.updateTask(id, { lastAction: line });
+    d.bus.emit({ type: 'task.alert', taskId: id, kind: 'shadow-held', detail: line });
+    said.push({ id, met: ahead !== '' });
   }
-  if (ids.length > 0) d.bus.emit({ type: 'task.alert', taskId: '', kind: 'no-take', detail: finishedBeforeNews(ids) });
+  if (said.length > 0) d.bus.emit({ type: 'task.alert', taskId: '', kind: 'no-take', detail: finishedBeforeNews(said.map((s) => s.id), said.filter((s) => s.met).length) });
+};
+/** The pass each store is in: a pass waits on what `/merge` would meet, so one begun meanwhile waits for it and reads its
+ *  rows as said, never saying a row twice. */
+const passes = new WeakMap<Store, Promise<void>>();
+/** One pass at a time per store; it never rejects. */
+export const sayFinishedLeft = (d: Said, o: Left): Promise<void> => {
+  const next = (passes.get(d.store) ?? Promise.resolve()).then(() => sayPass(d, o)).catch(() => undefined);
+  passes.set(d.store, next);
+  return next;
 };
