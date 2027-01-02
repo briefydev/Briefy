@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { githubSaid, publishingDoor, PUBLISHING_SAID } from './config.js';
 import { DEFAULT_CONFIG, featureOff, featureOn, featureSaid, featuresSaid, heldConfig, rolesIn, onConfigNote, PHONE_OFF, readConfig, relayOf, unreadFields, writeConfig } from './config.js';
 import { featureWord, FEATURES } from './features.js';
@@ -239,6 +239,25 @@ describe('config', () => {
     expect(said[0]).toBe(`${path} could not be read as settings: it is kept as ${path}.unreadable, and a new file was written with the defaults`);
   });
 
+  // Kept in one millisecond, or by two processes, each copy still gets a name of its own: a name is taken only by an empty
+  // file made where none is (`free-name.ts`), never looked at first and then used.
+  it('keeps every unreadable copy under a name of its own with the clock held still', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'briefy-cfg-still-'));
+    const path = join(dir, 'config.json');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1), stop = onConfigNote(() => undefined);
+    /** A file Briefy cannot read, written over by a choice. */
+    const over = async (before: string): Promise<boolean> => { await writeFile(path, before); return (await writeConfig(path, { marks: 'symbols' })).ok; };
+    expect([await over('[1]'), await over('"two"'), await over('three')]).toEqual([true, true, true]);
+    stop();
+    now.mockRestore();
+    const kept = (await readdir(dir)).filter((name) => name !== 'config.json').sort();
+    expect(await Promise.all(kept.map(async (name) => [name, await readFile(join(dir, name), 'utf8')]))).toEqual([
+      ['config.json.unreadable', '[1]'],
+      ['config.json.unreadable.1', '"two"'],
+      ['config.json.unreadable.1.2', 'three'],
+    ]);
+  });
+
   it('writes nothing over a file it cannot read and cannot set aside', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-stuck-')), 'config.json');
     await writeFile(path, '[1]');
@@ -246,6 +265,8 @@ describe('config', () => {
     const refused = await writeConfig(path, { marks: 'symbols' });
     expect(!refused.ok && refused.error).toContain('so nothing was written over it');
     expect(await readFile(path, 'utf8')).toBe('[1]');
+    // The name held for the copy is let go with the rename that failed.
+    expect((await readdir(dirname(path))).filter((name) => name.startsWith('config.json.unreadable'))).toEqual([]);
   });
 
   it('answers from memory while the file is unchanged, and reads it again once it changed', async () => {

@@ -38,7 +38,7 @@
   "src/workers/room-home.ts": {"fs": 4},
   "src/workers/room-homes.ts": {"fs": 1},
   "src/workers/scratch.ts": {"fs": 6},
-  "src/workers/set-aside.ts": {"subprocess": 2, "fs": 12},
+  "src/workers/set-aside.ts": {"subprocess": 2, "fs": 14},
   "src/workers/slots.ts": {"fs": 1},
   "src/workers/taught.ts": {"fs": 1},
   "src/workers/vendor-home.ts": {"fs": 4},

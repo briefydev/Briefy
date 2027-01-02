@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import { paths } from '../core/paths.js';
+import { firstFreeSync } from '../core/free-name.js';
 import { attempt } from '../core/result.js';
 import type { RepoSay } from './adapter.js';
 import { CLOSED } from './daemon-git.js';
@@ -94,6 +95,13 @@ const putBack = (w: Worktree, rel: string, kept: Kept): void => {
   else writeFileSync(at, bytes, { flag: 'wx', ...(kept.mode === RUN ? { mode: RUN_BITS } : {}) });
 };
 
+/** A folder of its own under `aside` for one set-aside: never one an earlier set-aside holds, whatever the clock says. */
+const freshFolder = (aside: string, label: string): string => {
+  mkdirSync(aside, { recursive: true });
+  const stamp = String(Date.now()), made = firstFreeSync((n) => join(aside, `${label}-${stamp}${n === 0 ? '' : `-${String(n)}`}`), (at) => { mkdirSync(at); });
+  if (!made.ok) throw made.error;
+  return made.value;
+};
 /** Moved, not copied: a rename, or across disks a copy and a removal. A link is moved as itself. */
 const moveTo = (from: string, to: string): void => {
   mkdirSync(dirname(to), { recursive: true });
@@ -117,7 +125,7 @@ export const setAsideIn = (w: Worktree, say: RepoSay | undefined, aside: string 
   const kept = keptAt(w, say);
   if (kept === null) return [];
   const moved = heldNow(w.path, say).filter((rel) => !ownSay(w, rel, kept.get(rel)));
-  const to = join(aside, `${basename(w.path)}-${String(Date.now())}`);
+  const to = moved.length === 0 ? '' : freshFolder(aside, basename(w.path));
   for (const rel of moved) moveTo(join(w.path, rel), join(to, rel));
   for (const [rel, own] of kept) attempt(() => { putBack(w, rel, own); });
   return moved.map((rel) => ({ rel, at: join(to, rel) }));

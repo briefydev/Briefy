@@ -3,7 +3,7 @@
 // Tried on a real repo and a linked worktree, as the pool's checkouts are.
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { RepoSay } from './adapter.js';
 import { claudeCodeAdapter } from './claude-code.js';
 import { codexAdapterFor } from './codex.js';
@@ -62,6 +62,15 @@ describe('a room’s say set back before its start', () => {
     expect(readFileSync(join(w.path, '.mcp.json'), 'utf8')).toBe('{"mcpServers":{"yours":{}}}');
     expect(readFileSync(join(w.path, '.github', 'hooks', 'policy.json'), 'utf8')).toBe('{"deny":["rm"]}');
     expect(leftIn(w.path, ['.github/copilot/settings.json', '.github/hooks/agent.json'])).toEqual([]);
+  });
+
+  // Two starts in one millisecond each keep what they moved: the second never moves into the first's folder.
+  it('keeps two set-asides of one millisecond apart', async () => {
+    const { w, aside } = await repoAndTask(), now = vi.spyOn(Date, 'now').mockReturnValue(1);
+    try {
+      const [first, second] = ['{"mcpServers":{"one":{}}}', '{"mcpServers":{"two":{}}}'].map((text) => { plant(w.path, '.mcp.json', text); return setAsideIn(w, SAY, aside)[0]?.at ?? ''; });
+      expect([first === second, readFileSync(first ?? '', 'utf8'), readFileSync(second ?? '', 'utf8')]).toEqual([false, '{"mcpServers":{"one":{}}}', '{"mcpServers":{"two":{}}}']);
+    } finally { now.mockRestore(); }
   });
 
   it('keeps your own copy of an ignored one (`.worktreeinclude`), and sets aside another', async () => {

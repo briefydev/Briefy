@@ -505,7 +505,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   process id, so you can stop that process; the next `briefy` starts a new one.
 - **A file Briefy cannot read is never written over.** Briefy replaces its own files whole, so a crash or a full disk
   leaves the old file or the new one. A `config.json` that is not a JSON object is kept beside it as
-  `config.json.unreadable`, the defaults are written in its place, and you are told once. A `.briefy.json` in your
+  `config.json.unreadable`, or under a name of its own where an earlier copy is kept, never over it; the defaults are
+  written in its place, and you are told once. A `.briefy.json` in your
   checkout that is not a JSON object is left as it is, and the change that needed it says to fix it and commit it.
 - **`config.json` carries its version.** A field Briefy renamed or retired is moved once, when a newer Briefy first
   reads the file, and the file is rewritten whole with the `version` that says so. A file a newer Briefy wrote is read

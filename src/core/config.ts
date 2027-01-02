@@ -1,6 +1,7 @@
 // The user's own choices (R22): which front to use, how tasks are assigned, what is reviewed. One small JSON file;
 // absence of a field means "the default".
-import { readFile, rename, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { besideNames, firstFree, moveOnto } from './free-name.js';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { DEFAULT_MARKS, DEFAULT_THEME } from './theme.js';
@@ -406,13 +407,12 @@ export const heldConfig = (path: string): Promise<Config> => inTurn(path, async 
  *  settings, and a human can repair it by hand where a machine cannot (R27). */
 const UNREADABLE_SUFFIX = '.unreadable';
 
-/** The unreadable file moved to a name of its own, never onto one kept earlier; why where it could not be moved. */
+/** The unreadable file moved to a name of its own, never onto one kept earlier, by this process or another, in the same
+ *  millisecond too (`free-name.ts`); why where it could not be moved. */
 const setAside = async (path: string): Promise<Result<void, string>> => {
-  const first = `${path}${UNREADABLE_SUFFIX}`;
-  const kept = (await tryCatch(() => stat(first))).ok ? `${first}.${String(Date.now())}` : first;
-  const moved = await tryCatch(() => rename(path, kept));
-  if (!moved.ok) return err(`${path} cannot be read as settings and could not be set aside (${moved.error.message}), so nothing was written over it`);
-  noteOnce(`${path} could not be read as settings: it is kept as ${kept}, and a new file was written with the defaults`);
+  const kept = await firstFree(besideNames(`${path}${UNREADABLE_SUFFIX}`, String(Date.now())), moveOnto(path));
+  if (!kept.ok) return err(`${path} cannot be read as settings and could not be set aside (${kept.error.message}), so nothing was written over it`);
+  noteOnce(`${path} could not be read as settings: it is kept as ${kept.value}, and a new file was written with the defaults`);
   return ok(undefined);
 };
 

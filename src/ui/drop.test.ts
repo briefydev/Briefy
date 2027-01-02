@@ -1,6 +1,6 @@
+import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
 import { dropElsewhere, dropFrom, dropped, keepDropped, keepLarge, mentionsFor } from './drop.js';
 
 const REAL = new Set(['/Users/me/repo/src/a.ts', '/Users/me/repo/a.ts', '/Users/me/repo/my file.txt', '/Users/me/repo/b.ts', '/Users/me/repo/notes (old).md']);
@@ -74,6 +74,18 @@ describe('a very large paste (2026-12-13)', () => {
     expect([text?.startsWith(join(home, 'drops')), kept[0]?.toString() === long]).toEqual([true, true]);
     expect([picture?.endsWith('.png'), kept[1]?.equals(Buffer.from(bytes, 'latin1')), small]).toEqual([true, true, null]);
   });
+});
+
+// Two kept in one millisecond each get their own file: the second never writes over the first (`free-name.ts`).
+it('keeps two large pastes of one millisecond apart', () => {
+  const home = mkdtempSync('/tmp/briefy-home-'), now = vi.spyOn(Date, 'now').mockReturnValue(1);
+  try {
+    const first = keepLarge(home)('first paste\n'.repeat(20_000)) ?? '', second = keepLarge(home)('second paste\n'.repeat(20_000)) ?? '';
+    expect([first === second, readFileSync(first, 'utf8').startsWith('first'), readFileSync(second, 'utf8').startsWith('second')]).toEqual([false, true, true]);
+  } finally {
+    now.mockRestore();
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 describe('keepDropped (2026-09-24)', () => {
