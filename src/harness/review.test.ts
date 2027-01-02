@@ -9,6 +9,7 @@ import { branchedRepo, BRANCHED, commitFiles, fixtureRepo, gitSync, headSha, unt
 import type { Arbiter } from './arbiter.js';
 import { bootHarness, filedTask, judgeSaying, markCutOff, markRemoved, recordedHarness, reportJson, settled, type TestHarness } from './fixture.js';
 import { fakeDone, fakeWorkerDone } from './completion-fixture.js';
+import type { Origin } from '../memory/work-origin.js';
 import { dismissFinding } from './dismiss.js';
 import { findingsOf, foundLines, reviewOnRecord, reviewRead } from './findings.js';
 import { FOR_AN_UPDATE } from '../core/words.js';
@@ -942,9 +943,10 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     return { review, idle: (id) => !review.reviewing(id) };
   };
 
-  /** `before`: what a case writes on the task between its filing and its end — what its checks kept, the user's words. */
-  const done = async (h: ReturnType<typeof bootHarness>, brief: string, paths: readonly string[] = ['README.md'], { before, idle, ...patch }: TaskPatch & { readonly before?: (id: string) => void; readonly idle?: (id: string) => boolean } = {}): Promise<string> => {
-    const id = filedTask(h, brief, { branch: 'briefy/task-1', base: 'abc123', state: 'done', summary: 'done: added it', report: reportJson(paths), ...patch });
+  /** `before`: what a case writes on the task between its filing and its end — what its checks kept, the user's words.
+   *  `origin`: who filed it, as the product files it. */
+  const done = async (h: ReturnType<typeof bootHarness>, brief: string, paths: readonly string[] = ['README.md'], { before, idle, origin, ...patch }: TaskPatch & { readonly before?: (id: string) => void; readonly idle?: (id: string) => boolean; readonly origin?: Origin } = {}): Promise<string> => {
+    const id = filedTask(h, brief, { branch: 'briefy/task-1', base: 'abc123', state: 'done', summary: 'done: added it', report: reportJson(paths), ...patch }, origin);
     before?.(id);
     // These depth-policy cases have no repository; supply the changed paths at the Git boundary.
     const changed = vi.spyOn(branchDiff, 'reviewChanges').mockResolvedValue(ok(paths.map((file) => ({ file, added: 1, removed: 0 }))));
@@ -1034,18 +1036,35 @@ describe('how much review a finished task is worth: the judge’s call for a tri
     expect(started[0]).toContain('git diff abc123..HEAD');
   });
 
-  it('a merge repair its goal recorded is not reviewed, and another task of that goal is not taken for it', async () => {
+  /** A goal with one part, and the origin its landing files a repair of that part with (`goals.ts`). */
+  const soakGoal = () => {
     const h = recordedHarness(), started: string[] = [], { review, idle } = toSession(h, started);
     expect(h.store.addGoal('soak it').ok).toBe(true);
     const work = filedTask(h, 'make soak', { goalId: 'g1' });
+    return { h, started, review, idle, work, repairOf: { kind: 'merge-fix', ref: work, facts: { files: ['soak.ts'] } } satisfies Origin };
+  };
+  // A repair is filed by its goal's landing as `merge-fix` (`goals.ts`), and that origin alone makes it one: its review
+  // reads what its merges resolved. Other work of the goal in the same words is read whole, as any.
+  it('reviews a merge repair its goal filed by its resolutions, and another task of that goal in its words by its whole range', async () => {
+    const { h, started, review, idle, work, repairOf } = soakGoal();
     h.bus.emit({ type: 'goal.landed', goalId: 'g1', taskId: work, outcome: 'conflict', detail: 'soak.ts', fixTaskId: String(Number(work) + 1) });
     const patch = { goalId: 'g1', dependsOn: JSON.stringify([work]) };
-    const repair = await done(h, REPAIR_WORDS, ['soak.ts'], patch);
-    // It ends unread by its kind, said so (the first-time walk, 2026-11-28: its news waited ten minutes on silence).
-    expect([started.length, unreviewed(h).map((e) => [e.taskId, e.why])]).toEqual([0, [[repair, 'kind']]]);
+    const repair = await done(h, REPAIR_WORDS, ['soak.ts'], { ...patch, idle, origin: repairOf });
     const other = await done(h, REPAIR_WORDS, ['soak.ts'], { ...patch, idle });
     review.stop();
-    expect([started.length, taskRows(h.store).filter((r) => r.reviewOf === other).length]).toEqual([1, 1]);
+    expect([repair, other].map((id) => taskRows(h.store).filter((r) => r.reviewOf === id).length)).toEqual([1, 1]);
+    expect(started.map((brief) => [brief.includes('git log --first-parent --remerge-diff --sparse --format= -p abc123..HEAD'), brief.includes('git diff abc123..HEAD')])).toEqual([[true, false], [false, true]]);
+    expect(unreviewed(h)).toEqual([]);
+  });
+
+  // A repair's news waited ten minutes on silence when it ended unread by its kind. Now one whose read shows nothing, and
+  // whose branch git cannot read here, ends named on its row, as any work does: no review, and why.
+  it('ends a merge repair whose read shows nothing with its reason said, never in silence', async () => {
+    const { h, started, review, idle, work, repairOf } = soakGoal();
+    const repair = await done(h, REPAIR_WORDS, [], { goalId: 'g1', dependsOn: JSON.stringify([work]), idle, origin: repairOf });
+    review.stop();
+    expect([started.length, unreviewed(h).length, taskIn(h.store, repair)?.lastAction]).toEqual([0, 0, expect.stringContaining('git could not say what its branch holds')]);
+    expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === repair && e.detail.includes('git could not say what its branch holds'))).toBe(true);
   });
 
   /** What a trivial task's row says of its review: none was made, and why. */
