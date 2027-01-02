@@ -9,7 +9,7 @@ import type { Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { numbersMasked } from './arbiter.js';
 import { ranNothing } from './nothing-ran.js';
-import { isCode } from '../core/changes.js';
+import { isCode, namesOf, shownPath } from '../core/changes.js';
 import { addedAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, nameSaid, type DeclaredCheck } from './checks.js';
 import { isFlaky } from './steady.js';
 import { lateAlone, saidTimedOut, timedOutBeside } from './verify-scope.js';
@@ -187,13 +187,13 @@ const endsOf = (range: string): { readonly from: string; readonly to: string } =
 export const changedIn = async (cwd: string, range: string, flags: readonly string[] = []): Promise<readonly string[] | null> => {
   const git = (args: readonly string[]) => daemonGit(cwd, args, { raw: true });
   const [r, common] = await Promise.all([
-    git(['diff', '--name-only', ...flags, range]), git(['rev-parse', '--git-common-dir']),
+    git(['diff', '--name-only', '-z', ...flags, range]), git(['rev-parse', '--git-common-dir']),
   ]);
   if (!r.ok) return null;
   // The checks contract `/checks write` commits is the harness's own, not the worker's change (R20 review). A rules
   // file is not left out any more (row 52): nothing of Briefy's in one reaches a commit, so one in the range is an
   // edit of the repo's own text — hidden here along with Briefy's copy while that copy could be committed.
-  const paths = r.value.split('\n').filter((l) => l !== '' && l !== DECLARATION);
+  const paths = namesOf(r.value).filter((l) => l !== DECLARATION);
   const main = common.ok ? await git([`--git-dir=${common.value.trim()}`, 'symbolic-ref', '--short', 'HEAD']) : common;
   if (!main.ok || main.value.trim() === '') return paths;
   const { from, to } = endsOf(range), branch = main.value.trim();
@@ -204,7 +204,7 @@ export const changedIn = async (cwd: string, range: string, flags: readonly stri
   // Only main merged after the base narrows the diff; clean task landings and ranges on main keep every path.
   if (!saidNo(await git(['merge-base', '--is-ancestor', merged.value.trim(), from]))) return paths;
   // First-parent history retains the task's earlier edits even when main independently made the same change.
-  const own = await git(['log', '--first-parent', '--diff-merges=combined', '--name-only', '--format=', ...flags, range]), names = new Set(own.ok ? own.value.split('\n') : paths);
+  const own = await git(['log', '-z', '--first-parent', '--diff-merges=combined', '--name-only', '--format=', ...flags, range]), names = new Set(own.ok ? namesOf(own.value) : paths);
   return paths.filter((l) => names.has(l));
 };
 
@@ -219,7 +219,7 @@ export const touchedIn = (cwd: string, range: string): Promise<readonly string[]
 const summarised = (changed: readonly string[], report: Report): Check => {
   const reported = new Set(report.changes.map((c) => c.path));
   const dropped = changed.filter((path) => ![...reported].some((p) => p === path || path.endsWith(p) || p.endsWith(path)));
-  const faults = [...(dropped.length === 0 ? [] : [`report omits: ${dropped.join(', ')}`]), ...(report.unheld === undefined ? [] : [`report lists paths that match no file its commits changed: ${report.unheld.map((path) => `“${path}”`).join(', ')}`])];
+  const faults = [...(dropped.length === 0 ? [] : [`report omits: ${dropped.map(shownPath).join(', ')}`]), ...(report.unheld === undefined ? [] : [`report lists paths that match no file its commits changed: ${report.unheld.map((path) => `“${path}”`).join(', ')}`])];
   return warned('summary', faults.length === 0 ? null : faults.join('; '), `${String(changed.length)} changed paths all reported`);
 };
 
