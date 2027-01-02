@@ -17,7 +17,8 @@ const TAIL = [
   at({ type: 'turn.delta', turnId: 'n1', text: '#1 trimmed the spaces in slugs and is ready to merge.' }, 5),
   at({ type: 'turn.done', turnId: 'n1', usage: USAGE, ttftMs: 1, totalMs: 1 }, 6),
 ];
-const SAID = 'it conflicts with main in src/slug.ts and src/url.ts · /merge files a task that brings main into it and keeps both sides';
+// As long as it is so that the card stays taller than the short dock.
+const SAID = 'it conflicts with main in src/slug.ts and src/url.ts · /merge files a task that brings main into it and keeps both sides · checks → test, lint';
 const answer = (method: string): unknown => method === 'task.hunks'
   ? { checkout: '/w', files: [{ file: 'src/slug.ts', added: 30, removed: 2 }, { file: 'src/url.ts', added: 8, removed: 0 }, { file: 'test/slug.test.ts', added: 2, removed: 0 }], hunks: [{ index: 0, file: 'src/slug.ts', added: 1, removed: 1, at: 1, lines: ['-old', '+new'] }], findings: [], reviewer: '' }
   : method === 'task.conflicts' ? { said: SAID } : null;

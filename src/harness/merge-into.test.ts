@@ -209,17 +209,21 @@ describe('work lands on the branch your setting names, past your checkout (row 9
     };
     expect([await lineOf({ own: true }), await lineOf({ own: false })]).toEqual(['guard ✓ · checked with the packages this task installed; Briefy could not install them itself', `guard ✓ · ${without}`]);
   });
+  /** `guard` called red on dev, with the tip dev stood at when the merged tree was checked. */
+  const calledRedAt = (red: ReturnType<typeof vi.fn>, dev: string): void => {
+    expect(red.mock.calls).toEqual([['dev', ['guard'], dev]]);
+  };
   it('calls a check that could not run for any other reason red, as ever', async () => {
-    const repo = await repoWith({ 'y.txt': 'y\n' }), red = vi.fn();
+    const repo = await repoWith({ 'y.txt': 'y\n' }), dev = tip(repo, 'dev'), red = vi.fn();
     const ran = vi.spyOn(mergeAfter, 'ranIn').mockResolvedValue([{ name: 'guard', ok: false, unrun: true, notChecked: true, evidence: 'not run' }]);
     onTestFinished(() => { ran.mockRestore(); });
     expect(await landElsewhere(git, repo, { ...landing(), onRed: red })).toEqual({ ok: false, error: 'task #1 did not merge into dev: red on the merged tree — guard ✗ (not run); nothing landed' });
-    expect(red.mock.calls).toEqual([['dev', ['guard']]]);
+    calledRedAt(red, dev);
   });
   onHost('calls a failure on the task’s own packages red', async () => {
-    const repo = await repoWith({ 'work.sh': 'exit 1\n' }), red = vi.fn();
+    const repo = await repoWith({ 'work.sh': 'exit 1\n' }), dev = tip(repo, 'dev'), red = vi.fn();
     expect((await landElsewhere(git, repo, { ...landing(), own: besideWithPackages(repo), onRed: red })).ok).toBe(false);
-    expect(red.mock.calls).toEqual([['dev', ['guard']]]);
+    calledRedAt(red, dev);
   });
 
   onHost('holds the merge to the repo’s gate before dev moves: red, and dev is where it was', async () => {
