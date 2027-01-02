@@ -95,13 +95,14 @@ describe('durable task correction counters', () => {
   });
 
   // A state saved before either was kept holds neither, and is read and started over as it stands.
-  it.each<{ readonly what: string; readonly kept: Pick<RetryState, 'wanted' | 'rounds'> }>([
+  it.each<{ readonly what: string; readonly kept: Pick<RetryState, 'wanted' | 'rounds' | 'unreadSent'> }>([
     { what: 'the judge’s answer to whether the task asked for a check to pass', kept: { wanted: { of: 'read', asked: { test: true } } } },
     { what: 'each round’s headline', kept: { rounds: ['Add the parser', 'Declare its check'] } },
+    { what: 'that reds not told apart went back once, which is once in the task’s life', kept: { unreadSent: true } },
     { what: 'neither, where the saved state has none', kept: {} },
   ])('keeps across a reopen and a fresh start: $what', ({ kept }) => {
     onDisk((path) => {
-      const keptOf = ({ wanted, rounds }: RetryState): object => ({ ...(wanted === undefined ? {} : { wanted }), ...(rounds === undefined ? {} : { rounds }) });
+      const keptOf = ({ wanted, rounds, unreadSent }: RetryState): object => ({ ...(wanted === undefined ? {} : { wanted }), ...(rounds === undefined ? {} : { rounds }), ...(unreadSent === undefined ? {} : { unreadSent }) });
       const store = freshStore(path), at = loaded(store);
       const saved = store.keepTaskRetries(at.identity, at.state.revision, { ...at.state, ...kept });
       if (!saved.ok) throw saved.error;

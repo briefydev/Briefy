@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useKeptOut } from '../core/secrets.js';
 import { command, verifierPrompt } from '../harness/verify.js';
 import { verifiedCheck } from '../harness/verified-check.js';
-import { failureKey } from '../harness/arbiter.js';
+import { failureKey } from '../core/red-since.js';
 import { checkLog } from './check-log.js';
 import { tempDir } from './fixture.js';
 import { learnKeptOut } from './kept-out.js';

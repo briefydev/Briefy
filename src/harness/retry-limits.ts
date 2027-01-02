@@ -17,7 +17,7 @@ import { pausedOutcome, type Progress } from './legs.js';
 
 export type DurableRefusals = { identity: RetryIdentity; state: RetryState };
 type Context = { readonly store: Store; readonly diagnosticCause?: RequestCause };
-const COUNTERS = ['known', 'retries', 'refused', 'startup', 'startupRetried', 'disputed', 'rewritten', 'reportRetried', 'status', 'grant'] as const;
+const COUNTERS = ['known', 'retries', 'refused', 'startup', 'startupRetried', 'disputed', 'rewritten', 'reportRetried', 'unreadSent', 'status', 'grant'] as const;
 const heldError = (why: string): Error => new Error(pausedOutcome(why));
 /** **Briefy's own bookkeeping, tried once more**: one retry with the reason, never a hold on a first error. A store
  *  call on the counters that fails — a locked store — is made again; only a second failure pauses the
@@ -95,7 +95,7 @@ export const startupCorrection = (o: Context, taskId: string, error: string): bo
 
 export const refusalDecision = (o: Context, p: Pick<Progress, 'taskId' | 'request' | 'stopRevision'>, l: Refusals, next: Next): Next => {
   if (l.durable !== undefined && l.durable.state.status !== 'failed') keepRefusals(o, p, l, { status: 'failed', grant: '' });
-  if ('retry' in next) grantRefusal(o, p, l, { retries: l.retries + 1, sent: next.retry });
+  if ('retry' in next) grantRefusal(o, p, l, { retries: l.retries + (next.free === true ? 0 : 1), sent: next.retry });
   else if (next.outcome.ok) clearRefusal(o, p, l);
   return next;
 };

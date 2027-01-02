@@ -61,7 +61,8 @@ export const logArgs = (anchored: readonly Anchored[], base: string): readonly s
 
 type Commit = { readonly sha: string; readonly at: number; readonly files: ReadonlySet<string> };
 
-/** A commit's line as `logArgs` asks it, after the newline that ends one with no names; a name is never one. */
+/** A commit's line as `logArgs` asks it, after the newline that ends one with no names. A file named like one, \x01 then
+ *  hex, a space and digits, would be read as a commit: then only a fact's lapse may be misread. */
 const HEAD = /^\n?\x01([0-9a-f]+) (\d+)$/u;
 /** Each field is whole: a commit's line, then its names, the first of them after the newline git ends that line with. */
 const commitsIn = (log: string): readonly Commit[] => {

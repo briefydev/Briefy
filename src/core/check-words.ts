@@ -17,8 +17,24 @@ const PAST_TIME = ': it ran past its time';
 
 /** **A run's words as two runs of one thing compare**: what a clock measured is masked — a time of day, a number with
  *  a time unit, any decimal — and nothing else. A count stays, in whatever words its runner says it: 12 failing then 1
- *  is another output (`arbiter.ts failureKey`, `base-red.ts`). */
+ *  is another output (`red-since.ts failureKey`, `base-red.ts`). */
 export const unclocked = (said: string): string => said.replace(/(?<![\d.])(?:\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?|\d+\.\d+(?:\s?m?s\b)?|\d+\s?m?s\b)/gu, '#');
+
+/** **Late alone**: red only by running past its time, before it named a failing file — the user's to run again or take
+ *  (`recourse.ts`: "Timeouts alone are no failure to judge"), never a failure the judge may end a task on. */
+export const lateAlone = (c: { readonly timedOut?: boolean; readonly failing?: readonly string[] }): boolean => c.timedOut === true && (c.failing ?? []).length === 0;
+
+const CUT_PART = 'its run was stopped at its time limit and not all of it ran';
+/** A check that ran past its time, by name, with the files it named as failing before it was cut. */
+const lateWords = (c: LateCheck): string => (lateAlone(c) ? c.name : `${c.name} (${CUT_PART}; it named ${(c.failing ?? []).join(', ')} as failing)`);
+type LateCheck = { readonly name: string; readonly timedOut?: boolean; readonly failing?: readonly string[] };
+/** The same for a verdict's red checks (`recourse.ts timedOut`): its checks, its card, and what a retry is told. Only
+ *  where none named a failure did nothing fail. */
+export const lateSaid = (red: readonly LateCheck[]): { readonly late: string; readonly text: string; readonly again: string } => {
+  const late = red.map(lateWords).join(', ');
+  const [text, again] = red.every(lateAlone) ? [' — not failed; nothing failed', 'nothing failed: '] : ['', ''];
+  return { late, text: `\`${late}\` timed out${text}`, again: `${again}${late} timed out at its cap; report again as it stands so the checks run again` };
+};
 
 /** **A red run's whole output as one key**, so two runs compare in one form whatever each keeps to show: its folder, in
  *  each spelling given (the longest first, as one may hold another), and its clock taken out. A count and every other
@@ -322,8 +338,14 @@ const STARTUP_SAID = 'vitest could not start (Startup Error), ended there, not a
  *  quoted from the run keeps in front; and `words`, the run's own, as kept, whatever is later said before or after them. */
 type Led = { readonly evidence: string; readonly lead?: string; readonly words?: string };
 const led = (lead: string, words: string): Led => ({ evidence: `${lead}${words}`, words, ...(lead === '' ? {} : { lead }) });
-/** A check as a receipt keeps it: without `words` and `lead`, which only the failed row and card read, never a receipt. */
-export const keptBody = (c: object): string => JSON.stringify(c, (key, value: unknown) => (key === 'words' || key === 'lead' ? undefined : value));
+/** Of a failed check, the lines the refusal card shows: up to ten of the failures it named, else its last ten lines. The judge reads twenty. */
+const CARD_TAIL = 10;
+/** The refusal card's words (`recourse.ts cardOf`): the checks that failed, then each with its lines and what else `said`
+ *  of its run. No task number and no word about the keys: the dialog's chip and each of its rows say those. */
+export const refusalCard = <C extends Failed & { readonly name: string }>(refused: readonly C[], said: (c: C) => string): string =>
+  [`the verifier refused the report — ${refused.map((c) => `\`${c.name}\``).join(', ')} failed`, ...refused.map((c) => [`${c.name}:`, ...failedLines(c, CARD_TAIL), said(c)].filter((line) => line !== '').join('\n'))].join('\n');
+/** A check as a receipt keeps it: without `words`, `lead` and `caseKeys`, which the failed row, the card and the round's key read, never a receipt. */
+export const keptBody = (c: object): string => JSON.stringify(c, (key, value: unknown) => (key === 'words' || key === 'lead' || key === 'caseKeys' ? undefined : value));
 /** `front` said before a check's words, and before its lead with them, so a line quoted from the run keeps it in front. */
 export const ledWith = <C extends Led>(c: C, front: string): C => ({ ...c, evidence: `${front}${c.evidence}`, lead: `${front}${c.lead ?? ''}` });
 
@@ -401,6 +423,34 @@ export const failedCasesOf = (said: string): readonly string[] | null => {
   const named = lines.map((line) => FAIL_LINE.exec(line)).filter((m) => m !== null);
   const node = nodeCasesOf(lines);
   return named.some((m) => m[2] === undefined) || node === null ? null : [...new Set([...named.map((m) => `${m[1] ?? ''} > ${m[2] ?? ''}`), ...node])];
+};
+
+/** The line vitest puts after each failure's block, counting the failures (`⎯…[1/2]⎯`), and before each section. */
+const SEPARATOR = '⎯';
+/** A line that ends a case's block: the runner's separator or its tally. */
+const endsBlock = (line: string): boolean => line.trimStart().startsWith(SEPARATOR) || counts(line.trim());
+/** **Each failed case's block, as one key**: all the run printed under its FAIL line, to the runner's separator, the next
+ *  case or its tally, with only the clock masked (`unclocked`). The separator and the tally count the failures, old ones
+ *  too, so they stay out. FAIL lines with only blank lines between them share the block under them (`redLinesOf`); a case
+ *  with nothing printed under it has no key, so a later block of it counts. A hash per case, so nothing
+ *  large travels with the check; the same case named twice keeps its first block. */
+export const caseBlocks = (said: string): ReadonlyMap<string, string> => {
+  const keys = new Map<string, string>(), open: string[] = [], body: string[] = [];
+  let printed = false;
+  const close = (): void => {
+    const key = printed ? createHash('sha256').update(unclocked(body.join('\n')).trim()).digest('hex') : null;
+    for (const c of open) if (key !== null && !keys.has(c)) keys.set(c, key);
+    [open.length, body.length, printed] = [0, 0, false];
+  };
+  for (const line of withoutAnsi(said).split('\n')) {
+    const named = FAIL_LINE.test(line) ? (failedCasesOf(line) ?? []) : null;
+    if (named !== null && printed) close();
+    if (named !== null) open.push(...named);
+    else if (endsBlock(line)) close();
+    else if (open.length > 0) { body.push(line); printed ||= line.trim() !== ''; }
+  }
+  close();
+  return keys;
 };
 
 type Failed = Led & { readonly failedCases?: readonly string[] | null };

@@ -12,7 +12,7 @@ import { ranNothing } from './nothing-ran.js';
 import { isCode, namesOf, shownPath } from '../core/changes.js';
 import { addedAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, nameSaid, type DeclaredCheck } from './checks.js';
 import { isFlaky } from './steady.js';
-import { lateAlone, saidTimedOut, timedOutBeside } from './verify-scope.js';
+import { saidTimedOut, timedOutBeside } from './verify-scope.js';
 import { answersBrief, namesABrief } from './identity.js';
 import { NotLaunched, refusedSaid, type RefusedHosts } from '../workers/check-door.js'; import type { Jail, Jailed } from '../workers/jail.js';
 import { confidenceOf, type Report } from '../workers/report.js';
@@ -21,7 +21,7 @@ import { leftOut } from './verify-sparse.js';
 import { awayOf } from '../workers/head.js'; import { freshenInstalls, uncommittedWork } from '../workers/worktree.js'; import { lackedIn, lackedRow } from '../workers/lacked-below.js';
 import { unfaithfulNames, unfaithfulSaid } from '../workers/unfaithful.js';
 import { daemonGit, LISTING_BYTES } from '../workers/daemon-git.js';
-import { countedOutput, executionOf, failedBy, failedCasesOf, failingOf, idleRow, redDigest, vitestStartupError } from '../core/check-words.js'; import { printedSpellings } from '../core/same-path.js';
+import { caseBlocks, countedOutput, executionOf, failedBy, failedCasesOf, failingOf, idleRow, lateAlone, redDigest, vitestStartupError } from '../core/check-words.js'; import { printedSpellings } from '../core/same-path.js';
 import { CHECKS_REFUSED, UNGATED, UNGATED_OWN } from '../core/words.js';
 import { notRead, reviewRan, unreadIn } from './reviewed.js';
 import { saidNo, testsTouched, TEST_FILES } from './test-files.js';
@@ -47,7 +47,7 @@ import { probeIn } from './kept-probe.js';
  *  average at its start and end, `check-lane.ts runCheck`) tell a cap kill from a slow file, a loaded machine or a hang.
  *  `execution`: cases actually started by file, files red at setup before any case, and files omitted by selection;
  *  absent on older evidence, which cannot establish execution. `refused`: the hosts its run tried to reach and was refused (`workers/check-door.ts`). `empty`: `committed`, red only because the branch holds nothing beyond its base, on a clean tree. */
-export type Check = RefusedHosts & { readonly name: string; readonly ok: boolean; readonly evidence: string; /** A red run's whole output as one key (`check-words.ts redDigest`); absent where its capture was cut. */ readonly digest?: string; /** What Briefy said before the run's own words in `evidence` (`check-words.ts ledWith`), kept in front of a line quoted from it. */ readonly lead?: string; /** A red run's own words, as kept (`check-words.ts failedBy`); absent for a row red by Briefy's word alone. */ readonly words?: string; /** What its packages were, where they may not be the ones its lockfile names. */ readonly packages?: string; /** What its worker alone is told past the evidence (`workers/check-log.ts`). */ readonly log?: string; readonly empty?: true; /** Red, and only sent back for it once: what it finds next is a note (`onceOnly`). */ readonly once?: true; /** A task's own check that keeps files: it builds the work, so it holds the task wherever it runs (`ownHeld`). */ readonly builds?: true; /** Of a refusal by the task's own checks, which of them it speaks for, by name (`ownRefused`). */ readonly speaksFor?: readonly string[]; readonly exit?: number | null; readonly firstError?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; /** Every case it failed by full name, read from all it printed: `evidence` is its tail (`red-alone.ts failedCasesOf`). */ readonly failedCases?: readonly string[] | null; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch. */ readonly declared?: true; /** Its own files this task changed, run as the base has them (`workers/check-files.ts`). */ readonly pinned?: readonly string[]; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
+export type Check = RefusedHosts & { readonly name: string; readonly ok: boolean; readonly evidence: string; /** A red run's whole output as one key (`check-words.ts redDigest`); absent where its capture was cut. */ readonly digest?: string; /** What Briefy said before the run's own words in `evidence` (`check-words.ts ledWith`), kept in front of a line quoted from it. */ readonly lead?: string; /** A red run's own words, as kept (`check-words.ts failedBy`); absent for a row red by Briefy's word alone. */ readonly words?: string; /** What its packages were, where they may not be the ones its lockfile names. */ readonly packages?: string; /** What its worker alone is told past the evidence (`workers/check-log.ts`). */ readonly log?: string; readonly empty?: true; /** Red, and only sent back for it once: what it finds next is a note (`onceOnly`). */ readonly once?: true; /** A task's own check that keeps files: it builds the work, so it holds the task wherever it runs (`ownHeld`). */ readonly builds?: true; /** Of a refusal by the task's own checks, which of them it speaks for, by name (`ownRefused`). */ readonly speaksFor?: readonly string[]; readonly exit?: number | null; readonly firstError?: string; readonly warning?: true; readonly ungated?: true; readonly timedOut?: true; readonly notChecked?: true; readonly scoped?: true; readonly failing?: readonly string[]; readonly tests?: true; readonly unrun?: true; readonly reused?: true; readonly redCases?: readonly RedCase[]; /** Every case it failed by full name, read from all it printed: `evidence` is its tail (`red-alone.ts failedCasesOf`). */ readonly failedCases?: readonly string[] | null; /** Each such case with a key of the block printed under it, read from all it printed (`check-words.ts caseBlocks`), for the round's key. */ readonly caseKeys?: readonly (readonly [string, string])[]; readonly ranMs?: number; readonly picked?: readonly string[]; readonly load?: RunLoad; readonly proof?: GateProof; /** The project's own word asked for it: its `.briefy.json`, at the base or on the branch. */ readonly declared?: true; /** Its own files this task changed, run as the base has them (`workers/check-files.ts`). */ readonly pinned?: readonly string[]; readonly execution?: import('../core/events.js').CheckExecution; /** The files it is declared to keep, as kept (`kept.ts`). */ readonly kept?: readonly import('../core/events.js').KeptFile[] };
 /** `ungated`: no check ran for real, so the work is done and nothing proved it — said so on the task's row, never
  *  `verified` (`ui/forms.ts`). `timedOut`: refused by checks killed at their cap and nothing else — the user's card to
  *  accept or run again, never a failed task (`recourse.ts`).
@@ -74,7 +74,7 @@ const EVIDENCE_CHARS = 600;
 const notRun = (e: Error): string => `did not run: ${e instanceof NotLaunched ? '' : 'no lane in the machine’s check queue — '}${e.message}`;
 
 /** The last `EVIDENCE_CHARS` of what a check printed, in whole lines **measured with their numbers masked**: a cut inside a
- *  duration, or one a longer duration moved, keyed two rounds of one failure as two (`arbiter.ts failureKey`), and the same
+ *  duration, or one a longer duration moved, keyed two rounds of one failure as two (`red-since.ts failureKey`), and the same
  *  check ran a third time. The last line, when it alone is over the budget, is cut to it and opens with the cut's mark. */
 const tail = (text: string): string => {
   const lines = text.trim().split('\n');
@@ -123,7 +123,7 @@ export const command = async (cwd: string, name: string, jailed: Jailed, o: { re
   if (ran.exit === 0) return { name, ok: true, evidence: o.whole === true ? said.trim() : tail(countedOutput(ran.stdout, said)), ...of };
   // Only the last words are capped: failedBy reads all of said to retain every clone's two locations.
   const red = o.whole === true ? { evidence: said.trim(), words: said.trim() } : failedBy(ran, said, tail(said), ms);
-  return { name, ok: false, exit: ran.exit, ...red, ...redDigest(ran, said, await printedSpellings(cwd)), ...(await checkLog(cwd, name, said, red.evidence)), ...failingOf(said), redCases: redCasesOf(said), failedCases: failedCasesOf(said), ...of, ...(ran.killed ? { timedOut: true } : {}) };
+  return { name, ok: false, exit: ran.exit, ...red, ...redDigest(ran, said, await printedSpellings(cwd)), ...(await checkLog(cwd, name, said, red.evidence)), ...failingOf(said), redCases: redCasesOf(said), failedCases: failedCasesOf(said), caseKeys: [...caseBlocks(said)], ...of, ...(ran.killed ? { timedOut: true } : {}) };
 };
 
 /** The file on disk, as the blob it would be — '' when there is no file. The disk and not the index: the checks run
@@ -360,7 +360,7 @@ const gatedBy = (contract: Check, by: ProvedBy): Check => (by === 'project' ? co
 /** **The verifier's row for a refusal by the task's own checks** (`Verification.own`), and none where they all passed:
  *  red, so it vouches for nothing, and what a refusal names and sends back — each red one by its name on one line, then
  *  its words. Never one of theirs among the project's rows. Red only by running past their time, it is marked timed out:
- *  the user's to run again or take, as a project check's is, never the judge's (`verify-scope.ts lateAlone`). */
+ *  the user's to run again or take, as a project check's is, never the judge's (`check-words.ts lateAlone`). */
 export const OWN_REFUSED = 'the task’s own checks';
 export const ownRefused = (own: readonly Check[], red = own.filter((c) => !c.ok)): readonly Check[] => (red.length === 0 ? [] : [{ name: OWN_REFUSED, ok: false, declared: true, speaksFor: red.map((c) => c.name), evidence: red.map((c) => `${nameSaid(c.name)}: ${withRefused(c)}`).join('\n'), ...(red.every(lateAlone) ? { timedOut: true as const } : {}) }]);
 /** Each own check gates the task where the project declares checks, the user asked (`/checks`) or it builds the work; elsewhere a red one goes back once, then is a note. */

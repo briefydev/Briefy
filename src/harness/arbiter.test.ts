@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { KILL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
-import { arbiterOn, failureKey } from './arbiter.js';
+import { arbiterOn } from './arbiter.js';
+import { failureKey } from '../core/red-since.js';
 
 const refusal = { repeated: false, retries: 0, canAsk: true };
 

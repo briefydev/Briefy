@@ -1,6 +1,6 @@
 // Task row 102: a goal's verdict said `test ✗` and nothing else, then `test ✗ (diff: 'simple')` — the tail of a stack.
 import { describe, expect, it } from 'vitest';
-import { ALONE_RUN, crashedIn, executionLines, executionOf, failedBy, failingFiles, keptBody, failureLines, loadedRunOf, printedCases, ranNoTest, ranPastTime, testRunOf } from './check-words.js';
+import { ALONE_RUN, caseBlocks, crashedIn, executionLines, executionOf, failedBy, failingFiles, keptBody, failureLines, loadedRunOf, printedCases, ranNoTest, ranPastTime, testRunOf } from './check-words.js';
 import { fill, slowShapes } from '../harness/speed-fixture.js';
 import { CARGO_FAIL, JEST_FAIL, JEST_PASS, NODE_FAIL, PYTEST_FAIL, VITEST_FAIL, VITEST_PASS } from '../harness/test-run-fixture.js';
 
@@ -154,6 +154,31 @@ const UNHANDLED_RUN = [
   'The latest test that might\'ve caused the error is "reaches its caller whole". It might mean one of the following:',
 ].join('\n');
 const NODE_RUN = ['✖ failing tests:', '', 'test at src/b.test.js:4:1', '✖ keeps its word (401.2ms)', '  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:'].join('\n');
+
+describe('each failed case, keyed by the block printed under it', () => {
+  const CARRIES = 'sample.test.ts > sum > carries a ten', SIGN = 'sample.test.ts > sum > keeps a sign';
+  const keyOf = (said: string, name = CARRIES): string | undefined => caseBlocks(said).get(name);
+  it('keys each case by its own block, to the separator', () => {
+    expect([keyOf(VITEST_FAIL) !== undefined, keyOf(VITEST_FAIL) === keyOf(VITEST_FAIL, SIGN)]).toEqual([true, false]);
+  });
+  it('is another key for another number in the same assertion, or another diff under the same first line', () => {
+    expect(keyOf(VITEST_FAIL.replace('expected 10 to be 11', 'expected 1 to be 11'))).not.toBe(keyOf(VITEST_FAIL));
+    expect(keyOf(VITEST_FAIL.replace('+ 10', '+ 9'))).not.toBe(keyOf(VITEST_FAIL));
+  });
+  it('is the same key where only the old failures’ count, the separator’s count and the durations moved', () => {
+    const moved = VITEST_FAIL.replace('[1/2]', '[1/3]').replace('[2/2]', '[2/3]').replace('2 failed | 18 passed', '3 failed | 17 passed').replaceAll('5ms', '9ms').replace('117ms', '240ms').replace('02:40:54', '02:41:10');
+    expect([keyOf(moved), keyOf(moved, SIGN)]).toEqual([keyOf(VITEST_FAIL), keyOf(VITEST_FAIL, SIGN)]);
+  });
+  it('gives a case with nothing printed under it no key, so the block of a later mention counts', () => {
+    const blank = caseBlocks(' FAIL  a.test.ts > one\n\n⎯⎯⎯⎯[1/2]⎯\n FAIL  a.test.ts > one\nError: boom\n⎯⎯⎯⎯[2/2]⎯');
+    expect([caseBlocks(' FAIL  a.test.ts > one\n\n⎯⎯⎯⎯[1/1]⎯').has('a.test.ts > one'), blank.get('a.test.ts > one')]).toEqual([false, caseBlocks(' FAIL  a.test.ts > one\nError: boom\n⎯⎯⎯⎯[1/1]⎯').get('a.test.ts > one')]);
+  });
+  it('gives FAIL lines with only blank lines between them the block under them, and ends a block at the tally where no separator follows', () => {
+    const shared = caseBlocks(' FAIL  a.test.ts > one\n\n FAIL  a.test.ts > two\nError: boom\n\n Test Files  1 failed (1)\n      Tests  2 failed (2)');
+    expect([shared.get('a.test.ts > one'), shared.size]).toEqual([shared.get('a.test.ts > two'), 2]);
+    expect(caseBlocks(' FAIL  a.test.ts > one\nError: boom\n      Tests  2 failed (2)').get('a.test.ts > one')).toBe(shared.get('a.test.ts > one'));
+  });
+});
 
 describe('the test files a red check names', () => {
   it("reads vitest's FAIL lines, each file once", () => {

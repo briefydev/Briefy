@@ -13,7 +13,7 @@ import { bootHarness, freshStore } from './fixture.js';
 import { greenGateAt, greenGateHeads, useReceipts } from './receipts.js';
 import { createWorktree, uncommittedWork } from '../workers/worktree.js';
 import { emptyReport, type Report } from '../workers/report.js';
-import { failureKey } from './arbiter.js';
+import { failureKey } from '../core/red-since.js';
 import { KILL } from '../core/budgets.js';
 import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
 import { CUT_BEFORE } from '../core/fit.js';
@@ -1004,6 +1004,12 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     const [one, again, other] = await Promise.all([red('echo 1 failed in 0.4s'), red('echo 1 failed in 2.9s'), red('echo 2 failed in 0.4s')]);
     expect([one.digest === again.digest, one.digest === other.digest, one.digest?.length]).toEqual([true, false, 64]);
     expect((await command('.', 'slow', { file: '/bin/sh', args: ['-c', 'echo 1 failed; sleep 5'] }, { ms: 100 })).digest).toBeUndefined();
+  });
+
+  it('keys each failed case by the block printed under it, read from all it printed', async () => {
+    const keyOf = async (assertion: string, of: string): Promise<string | undefined> => new Map((await command('.', 'test', { file: '/bin/sh', args: ['-c', String.raw`printf ' FAIL  a.test.ts > adds\n${assertion}\n⎯⎯⎯⎯[${of}]⎯\n'; i=0; while [ $i -lt 400 ]; do echo "    at frame $i of a long stack"; i=$((i+1)); done; exit 1`] }, { ms: 60_000 })).caseKeys).get('a.test.ts > adds');
+    const [first, counted, other] = await Promise.all([keyOf('AssertionError: expected 12 to be 0', '1/2'), keyOf('AssertionError: expected 12 to be 0', '1/3'), keyOf('AssertionError: expected 1 to be 0', '1/2')]);
+    expect([first !== undefined, first === counted, first === other]).toEqual([true, true, false]);
   });
 
   it('keeps every failed case by name, though its evidence is the tail alone', async () => {
