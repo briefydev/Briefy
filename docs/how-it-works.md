@@ -22,7 +22,11 @@ taken back and it says so. Files the chat changed itself in one turn go back tog
 counts and names them, each as the turn found it, and a file the turn made is removed. A file whose kept copy is gone
 is named with why, and the rest still go back. A review changes nothing, so `^Z` passes over one, a task's review that lands in the
 middle of a turn included, to what came before it. It passes over what Briefy did by itself too, such as a note it
-dropped while keeping its own notes after a merge, and over a merge that landed nothing. A step `^Z` took back is not
+dropped while keeping its own notes after a merge, and over a merge that landed nothing. It restarts a task only where
+you stopped that task yourself: a stop Briefy made, one `^Z` made, a task stopped with its goal, and a stop the task has
+since come back from are passed over. `/kill g4` is one step: `^Z` names the goal once, as nothing brings a dropped goal
+back (neither `/resume g4` nor `/resume` of one of its tasks), says which step the next `^Z` reaches, and never restarts
+one of its tasks alone. A fork from the timeline is a line you sent, taken back as one. A step `^Z` took back is not
 offered again, whatever the call answered; one it refused stays, with the refusal saying what to change first.
 
 A goal's merge Briefy made is taken back as a task's is: one confirm that names the goal and how many of its tasks went

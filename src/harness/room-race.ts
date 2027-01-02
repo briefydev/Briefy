@@ -115,8 +115,7 @@ export const createRoomRace = (d: RaceDeps): RoomRace => {
   /** **Your pick of two results to look at**: one card, each result with where its sheet is. The answer is the winner;
    *  a card nobody answered, or one that came down, leaves the evidence's word standing and says so. */
   const yours = async (id: string, all: readonly Entry[], evidence: Word, pick: NonNullable<RaceDeps['pick']>): Promise<void> => {
-    // Each result with what its review left, as the worker race's card says it: a must-fix is yours to weigh (seen live,
-    // 2026-11-29: the card offered two results alike, and one's review had left a must-fix).
+    // Each result with what its review left, as the worker race's card says it: a must-fix is yours to weigh.
     const card = pickCard(id, all.map((e) => ({ taskId: e.taskId, by: e.cli, looks: looksOf(e), note: `${String(standingOf(e).blocking)} must-fix left` })));
     const winner = card.picked(await pick(card.text, card.options).catch(() => ''));
     if (winner === null) { announce(id, all, { winner: evidence.winner, lost: new Map([...evidence.lost].map(([taskId, why]) => [taskId, `nobody picked, so the evidence did: ${why}`])) }); return; }

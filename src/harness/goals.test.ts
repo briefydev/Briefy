@@ -1025,7 +1025,7 @@ describe('goals', () => {
       await firstTwoStarted(s);
       const row = taskIn(s.h.store, '1');
       if (row === undefined) throw new Error('missing task #1');
-      expect(requestTaskStop({ store: s.h.store, bus: s.h.bus }, row, 'stopped from the board').ok).toBe(true);
+      expect(requestTaskStop({ store: s.h.store, bus: s.h.bus }, row, 'stopped from the board', 'user').ok).toBe(true);
       s.h.store.updateTask('1', { state: 'failed', summary: 'killed by you: stopped from the board' });
       s.h.bus.emit({ type: 'task.failed', taskId: '1', message: 'killed by you: stopped from the board' });
       reportDone(s.h, '2');

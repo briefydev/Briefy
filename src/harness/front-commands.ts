@@ -277,7 +277,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/into': (o, _front, rest) => intoSaid({ store: o.store, bus: o.bus, repo: o.cwd, heard: o.heard }, rest),
   // `/remove` is the row menu's `remove from the crew` (`task.remove`), for a door with no row menu.
   '/drop': (o, _front, rest) => dropTask(o, rest[0] ?? ''), '/remove': (o, _front, rest) => removeRow({ store: o.store, bus: o.bus, ...(o.tasks.roomClose === undefined ? {} : { close: o.tasks.roomClose }) }, (rest[0] ?? '').replace(/^#/u, '')),
-  '/pause': (o, _front, rest) => eachOpen(o, rest[0] ?? '', (id) => o.tasks.pause(id)), '/kill': (o, _front, rest) => eachOpen(o, rest[0] ?? '', (id) => o.tasks.kill(id, '/kill')),
+  '/pause': (o, _front, rest) => eachOpen(o, rest[0] ?? '', (id) => o.tasks.pause(id)), '/kill': (o, _front, rest) => eachOpen(o, rest[0] ?? '', (id) => o.tasks.kill(id, 'user', '/kill')),
   '/first': (o, _front, rest) => o.tasks.first(rest[0] ?? ''), '/recheck': (o, _front, rest) => o.tasks.recheck(rest[0] ?? ''),
   '/trace': (o, _front, rest) => { const events = o.store.events(rest[0] ?? '', TRACE_LINES); return events.ok ? traceMarkdown(rest[0] ?? '', events.value) : events.error.message; },
 };

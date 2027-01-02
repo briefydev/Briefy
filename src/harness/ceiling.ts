@@ -48,7 +48,7 @@ const spending = (deps: Dialled, goalId: string, rows: readonly TaskRow[], liste
 const park = (deps: Dialled, goalId: string, reason: string): void => {
   rowSaved(deps.bus, goalId, deps.store.writeRowEvent(
     { kind: 'goal', id: goalId, patch: { state: 'awaiting', fromStates: ['planning', 'awaiting', 'running'], summary: `parked: ${reason}` } },
-    { type: 'goal.dropped', goalId, state: 'awaiting', reason, repo: goalIn(deps.store, goalId)?.repo ?? deps.repo, at: Date.now() }, deps.bus.inject,
+    { type: 'goal.dropped', goalId, state: 'awaiting', reason, by: 'briefy', repo: goalIn(deps.store, goalId)?.repo ?? deps.repo, at: Date.now() }, deps.bus.inject,
   ));
 };
 

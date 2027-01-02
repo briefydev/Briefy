@@ -1055,6 +1055,16 @@ describe('^Z on a line you sent', () => {
     await b.stop();
   });
 
+  // `/kill g4` after the line: ^Z names the goal once and stops nothing, and the next press reaches the line before it.
+  it('names a goal you dropped once, restarts none of its tasks, and goes on to the line before it', async () => {
+    const { b, undo, kills } = await lineFiled(yes);
+    b.bus.emit({ type: 'goal.dropped', goalId: 'g4', reason: 'stopped by you', by: 'user' });
+    for (const taskId of ['5', '6']) b.bus.emit({ type: 'task.failed', taskId, message: 'killed by you: stopped from the board', stop: { by: 'goal' } });
+    expect([await undo(), kills]).toEqual(['goal g4 was dropped (stopped by you), and nothing takes that back: a dropped goal takes no new work, so neither /resume g4 nor /resume of one of its tasks brings any of it back — send what is left of it again as a new line. The next ^Z goes on to: take back your line “add a README”: #1 stops', []]);
+    expect([await undo(), kills]).toEqual(['undone: take back your line “add a README” · #1 stopped', ['1']]);
+    await b.stop();
+  });
+
   // "undo that" in the chat runs this same ^Z — its one confirm, its answer — never a second undo.
   it('is the chat’s undo too: the same handler, its one confirm asked on the chat’s turn, the same answer', async () => {
     const { b, kills, handlers } = await lineFiled(yes);

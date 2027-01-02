@@ -132,7 +132,7 @@ it('keeps ordinary native turns and rechecks the task after session consent was 
     const { turns, slots } = nativeCounts();
     const row = store.task('1');
     if (!row.ok || row.value === null) throw new Error('no task');
-    expect(requestTaskStop({ store, bus: createBus() }, row.value, 'enough').ok).toBe(true);
+    expect(requestTaskStop({ store, bus: createBus() }, row.value, 'enough', 'user').ok).toBe(true);
     nativeRefusal(await collected(worker.send('continue ordinary work')), 'stopped by you: enough');
     expect(permission).toHaveBeenCalledTimes(1);
     expect(openTurn).toHaveBeenCalledTimes(turns);

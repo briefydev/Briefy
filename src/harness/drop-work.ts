@@ -3,6 +3,7 @@
 // no card — but for files no commit has, which nothing could bring back: those are named and asked about first.
 import { WORKER } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
+import type { TaskControls } from '../tools/types.js';
 import { err, mapErr, ok, orError, type Result } from '../core/result.js'; import { unlessCut, type Asked, type Off } from '../core/cut-off.js';
 import { filesNamed } from '../core/changes.js'; import { plural } from '../core/words.js';
 import { forgetTaught, putBackLine } from '../memory/forget-task.js';
@@ -16,7 +17,7 @@ import { queued, saidDelete } from './reclaim.js';
 import { git, label, reclaim, rowOf, withRow, type Work } from './results.js';
 import { setAside } from './set-aside.js';
 
-type DropDeps = { readonly store: Store; readonly bus: EventBus; readonly tasks?: { readonly kill: (id: string, door?: string) => Result<string, string> }; readonly gh?: Gh; /** Why its checkout stays, asked as its turn comes. */ readonly off?: Off | undefined; /** Absent, nobody can say yes: uncommitted work refuses. */ readonly asker?: Pick<Asker, 'ask'> };
+type DropDeps = { readonly store: Store; readonly bus: EventBus; readonly tasks?: { readonly kill: TaskControls['kill'] }; readonly gh?: Gh; /** Why its checkout stays, asked as its turn comes. */ readonly off?: Off | undefined; /** Absent, nobody can say yes: uncommitted work refuses. */ readonly asker?: Pick<Asker, 'ask'> };
 
 /** Whether a row is over, waiting on its bus up to `WORKER.dropWaitMs` for a worker already asked to stop. */
 const over = (d: DropDeps, id: string): Promise<boolean> => new Promise((resolve) => {
@@ -91,7 +92,7 @@ const dropRow = async (d: DropDeps, row: Work): Promise<Result<string, string>> 
 export const dropTask = (d: DropDeps, id: string): Promise<Result<string, string>> => withRow(d.store, id, async (found) => {
   const tasks = found.kind === 'goal' ? taskRows(d.store).filter((t) => t.goalId === id) : [], ids = [...tasks.map((t) => t.id), id];
   for (const one of WORK_OVER.has(found.state) ? tasks.filter((t) => !WORK_OVER.has(t.state)).map((t) => t.id) : [id]) {
-    const asked = d.tasks?.kill(one, '/drop') ?? err(`${label(found)} still has work at it, and nothing here can stop it`);
+    const asked = d.tasks?.kill(one, 'user', '/drop') ?? err(`${label(found)} still has work at it, and nothing here can stop it`);
     if (!asked.ok) return asked;
   }
   await Promise.all(ids.map((one) => over(d, one)));

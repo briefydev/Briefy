@@ -1,6 +1,5 @@
-// A room's controls beside the runner's (rooms P1b and P2, task rows 4 and 6): what `/room`, `/done`, `/room login` and a
-// room's turn commands reach, the runner with a room's own answers in front of its own, and the boot that brings the
-// rooms a restart cut short back. Split from `rooms.ts`, which holds the rooms themselves, at the 300-line rule (R6).
+// A room's controls beside the runner's: what `/room`, `/done`, `/room login` and a room's turn commands reach, the
+// runner with a room's own answers in front of its own, and the boot that brings the rooms a restart cut short back.
 import { err, ok, type Result } from '../core/result.js';
 import type { TaskControls } from '../tools/types.js';
 import { roomAdapterOf, type AdapterId, type WorkerAdapter } from '../workers/adapter.js';
@@ -43,7 +42,7 @@ export const roomControls = (rooms: Rooms | null, noPool: string, bare: () => re
       return rooms === null || adapter === null ? Promise.resolve(ok(null)) : rooms.gate(adapter, key, asPerson);
     },
     roomSignedIn: (taskId) => rooms?.signedIn(taskId) ?? Promise.resolve(err(noPool)),
-    roomClose: (taskId, why) => (rooms?.has(taskId) === true ? rooms.close(taskId, why) : null),
+    roomClose: (taskId, why, by) => (rooms?.has(taskId) === true ? rooms.close(taskId, why, by) : null),
     roomMeter: (taskId) => rooms?.meter(taskId), roomTab: (taskId) => rooms?.tab(taskId) ?? {},
     roomsAtWork: () => rooms?.atWork() ?? false,
     done: (taskId, off) => rooms?.done(taskId, off) ?? Promise.resolve(err(noPool)),
@@ -95,9 +94,9 @@ const roomsFirst = (rooms: Rooms, runner: TaskRunner): TaskRunner => ({
     void rooms.rest(taskId);
     return ok(opening ? `#${taskId} is ${STILL_OPENING}` : `#${taskId}'s CLI is closing — opening the room again takes it up where it was`);
   },
-  kill: (taskId, door) => {
-    if (!rooms.has(taskId)) return runner.kill(taskId, door);
-    void rooms.close(taskId, door === undefined ? 'stopped from the board' : `stopped with ${door}`);
+  kill: (taskId, by, door) => {
+    if (!rooms.has(taskId)) return runner.kill(taskId, by, door);
+    void rooms.close(taskId, door === undefined ? 'stopped from the board' : `stopped with ${door}`, by);
     return ok(`agent #${taskId} is closing — its checkout and branch stay`);
   },
 });

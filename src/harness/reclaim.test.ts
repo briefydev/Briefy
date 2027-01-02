@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createBus, type Stamped } from '../core/events.js';
-import { ok, type Result } from '../core/result.js';
+import { ok } from '../core/result.js';
+import type { TaskControls } from '../tools/types.js';
 import { WORKER } from '../core/budgets.js';
 import { oneAtATime } from '../core/serialize.js';
 import { mergeTask, revertMerge } from './results.js';
@@ -813,10 +814,12 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     await vi.waitFor(() => {
       expect(existsSync(join(task()?.worktree ?? '/nowhere', UNCOMMITTED))).toBe(true);
     }, WAIT);
-    expect(b.tasks.kill(goalId).ok).toBe(true);
+    expect(b.tasks.kill(goalId, 'user').ok).toBe(true);
     await vi.waitFor(() => {
       expect(task()?.summary).toContain('killed by you');
     }, WAIT);
+    // The goal's stop is one step of the user's: each task's stop says it was the goal's, so ^Z never restarts one alone.
+    expect([task()?.stopBy, b.store.events(task()?.id ?? '', 5, ['task.failed'])]).toMatchObject(['goal', { ok: true, value: [{ stop: { by: 'goal' } }] }]);
     const checkout = task()?.worktree ?? '';
 
     // Seven days on, the sweep reaches the goal and every task of it: the goal's own clean checkout goes, and the
@@ -1078,13 +1081,13 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     const { store, path, id } = await readyTask();
     for (const state of ['queued', 'running']) expect(store.updateTask(id, { state }).ok).toBe(true);
     const bus = createBus(), asked: string[] = [];
-    const kill = (taskId: string, door?: string): Result<string, string> => {
-      asked.push(`${taskId} ${door ?? ''}`);
+    const kill: TaskControls['kill'] = (taskId, by, door = '') => {
+      asked.push(`${taskId} ${by} ${door}`);
       setImmediate(() => { store.updateTask(taskId, { state: 'failed' }); bus.emit({ type: 'task.alert', taskId, kind: 'kill', detail: 'stopped' }); });
       return ok(`task #${taskId} is asked to stop`);
     };
     const dropped = await dropTask({ store, bus, tasks: { kill } }, id);
-    expect(asked).toEqual([`${id} /drop`]);
+    expect(asked).toEqual([`${id} user /drop`]);
     expect(dropped.ok ? dropped.value : dropped.error).toContain('checkout removed');
     expect(existsSync(path)).toBe(false);
   });

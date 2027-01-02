@@ -270,7 +270,7 @@ const proxied = (store = seedStore([]), repo = REPO) => {
     stop: (id: string): void => {
       const row = store.task(id);
       if (!row.ok || row.value === null) throw new Error(`no task #${id}`);
-      const saved = requestTaskStop({ store, bus }, row.value, 'stopped from the board');
+      const saved = requestTaskStop({ store, bus }, row.value, 'stopped from the board', 'user');
       if (!saved.ok) throw saved.error;
     },
     /** The one card up: its name. */

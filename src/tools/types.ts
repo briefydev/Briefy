@@ -3,6 +3,7 @@
 import type { z } from 'zod';
 import type { JoinTask } from '../harness/goal-stack.js';
 import type { Off } from '../core/cut-off.js';
+import type { StopBy } from '../core/undo.js';
 import type { AsPerson, ByPhone, PlanFrom } from '../memory/work-origin.js'; import type { HeldBy } from '../memory/held.js';
 /** A command refused as the user's to give, in the value a card asks from: what, and of which work. */
 export type Refused = { readonly act: string; readonly id: string };
@@ -142,7 +143,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** Whether a pause was asked of its worker and has not landed: its row says `running` until the checkpoint. */
   readonly pausing?: (taskId: string) => boolean;
   /** `door` is the command the kill came through (`/kill`), named in the row's reason; none is the board. */
-  readonly kill: (taskId: string, door?: string) => Result<string, string>;
+  readonly kill: (taskId: string, by: StopBy, door?: string) => Result<string, string>;
   /** The user's override (`/first`): a queued task goes ahead of every rank and starts when the next slot frees;
    *  it frees no slot and stops nothing running. */
   readonly first: (taskId: string) => Result<string, string>;
@@ -162,7 +163,7 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly roomSignedIn?: (taskId: string) => Promise<Result<string, string>>;
   /** A room closed for good, its CLI ended and its row failed, awaited — `remove from the crew` on an agent you are done
    *  with (2026-10-05). Null where the task is no room held here. */
-  readonly roomClose?: (taskId: string, why: string) => Promise<Result<string, string>> | null;
+  readonly roomClose?: (taskId: string, why: string, by: StopBy) => Promise<Result<string, string>> | null;
   /** What a room's CLI last said it has left (task row 115): the board hands it to a client that connects later. */
   readonly roomMeter?: (taskId: string) => Meter | undefined;
   readonly roomTab?: (taskId: string) => Pick<BoardRow, 'tab'>;

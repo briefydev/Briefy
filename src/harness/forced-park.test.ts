@@ -198,7 +198,7 @@ const ended = async (running: Running['running']): Promise<string> => {
 /** Killed from the board with its card up and its worker not yet parked, and what the task ended as: the kill takes
  *  the card down, so the worker is told the call was not run and nothing parks at all. */
 const killedOnItsCard = async ({ b, seen, running }: Running): Promise<string> => {
-  expect(b.tasks.kill('1').ok).toBe(true);
+  expect(b.tasks.kill('1', 'user').ok).toBe(true);
   const outcome = await ended(running);
   // The lesson a `/tell` may offer is a card about the task, not one its run waits on, and may stay.
   expect(b.asker.pending().filter((q) => q.kind === 'permission')).toEqual([]);
@@ -283,7 +283,7 @@ describe('a worker killed as its card parks', () => {
     };
     const { b, running } = await onACard(slow);
     expect(await until(() => cut.at, STEP_MS)).toBe(true);
-    expect(b.tasks.kill('1').ok).toBe(true);
+    expect(b.tasks.kill('1', 'user').ok).toBe(true);
     turnEnds.resolve(undefined);
     const outcome = await ended(running);
     exits.resolve(undefined);
@@ -319,7 +319,7 @@ const toldThenStopped = async (o: Asking, meanwhile: (r: Running) => Promise<voi
   expect(running.b.runner?.tell('1', 'where are you?').ok).toBe(true);
   await meanwhile(running);
   const stoppedAt = running.seen.length;
-  expect(running.b.tasks.kill('1').ok).toBe(true);
+  expect(running.b.tasks.kill('1', 'user').ok).toBe(true);
   return { ...running, stoppedAt };
 };
 
@@ -415,7 +415,7 @@ describe('a kill that lands while its worker is parking', () => {
     const w = parksUntilKilled();
     const { b, seen, running } = await runOn(w.adapter, await tempRepo());
     expect(await until(w.parking, STEP_MS)).toBe(true);
-    expect(b.tasks.kill('1').ok).toBe(true);
+    expect(b.tasks.kill('1', 'user').ok).toBe(true);
     const outcome = await running;
     await b.stop();
     expect(outcome.ok ? '' : outcome.error).toContain('killed by you');
@@ -730,7 +730,7 @@ describe('a parked task whose card nobody answered', () => {
     b.bus.subscribe((e) => {
       if (e.type === 'task.started' && stop) {
         stop = false;
-        b.tasks.kill('1');
+        b.tasks.kill('1', 'user');
       }
     });
     expect((await b.tasks.resume('1')).ok).toBe(true);

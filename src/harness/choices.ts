@@ -1,8 +1,6 @@
 // What the developer chose last time, and how to remember what they choose now: config-backed for the daemon,
 // in memory for evals and tests (which pass `preferred` and must never write a developer's file).
-//
-// It sits apart from `boot.ts` because that file is at its line cap (R6, §23.5) and this is a whole
-// responsibility of its own — the one place that reads and writes `config.json`, for every caller that boots.
+// It is a whole responsibility of its own: the one place that reads and writes `config.json`, for every boot.
 import { DEFAULT_CONFIG, holdPreferred, rolesIn, writeConfig, type Config } from '../core/config.js'; import { sealedConfig, type Doors } from '../core/sealed-tokens.js';
 import { listeners } from '../core/listeners.js';
 import { moveDialogRulesAtBoot } from '../memory/dialog-rules.js';

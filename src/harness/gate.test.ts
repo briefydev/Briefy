@@ -867,7 +867,7 @@ it.each(['before admission', 'while waiting', 'after grant'] as const)('starts n
   const id = filedTask(s, 'work that must stay stopped');
   const row = taskIn(s.store, id);
   if (row === undefined) throw new Error('task missing');
-  const stop = (): void => { expect(requestTaskStop({ store: s.store, bus: s.seen.bus }, row, 'stop now').ok).toBe(true); };
+  const stop = (): void => { expect(requestTaskStop({ store: s.store, bus: s.seen.bus }, row, 'stop now', 'user').ok).toBe(true); };
   const dispatch = vi.fn();
   try {
     if (order === 'before admission') stop();
@@ -892,7 +892,7 @@ it('starts nothing after a failed stop commit', async () => {
   if (row === undefined) throw new Error('task missing');
   const write = vi.spyOn(s.store, 'writeRowEvent').mockReturnValue(err(new Error('disk full')));
   try {
-    expect(requestTaskStop({ store: s.store, bus: s.seen.bus }, row, 'stop now').ok).toBe(false);
+    expect(requestTaskStop({ store: s.store, bus: s.seen.bus }, row, 'stop now', 'user').ok).toBe(false);
     const dispatch = vi.fn();
     await expect(s.gate.slotFor(asked(id)).then(dispatch)).rejects.toThrow('stop could not be saved');
     expect(dispatch).not.toHaveBeenCalled();
@@ -910,7 +910,7 @@ it('does not revive an earlier allowance after an explicit resume clears its sto
     const dispatch = vi.fn();
     const old = s.gate.slotFor(asked(id)).then(dispatch);
     const denied = expect(old).rejects.toThrow('stop authority changed');
-    requestTaskStop({ store: s.store, bus: s.seen.bus }, row, 'stop now');
+    requestTaskStop({ store: s.store, bus: s.seen.bus }, row, 'stop now', 'user');
     expect(resumeTaskRow({ store: s.store, bus: s.seen.bus }, id, 1).ok).toBe(true);
     s.gate.freeSlot('running');
     await denied;

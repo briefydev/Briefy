@@ -109,9 +109,9 @@ export const createTold = (threadOf: (launch?: Launch) => object, seat: () => La
       const act = calls.get(callId ?? '');
       if (act === undefined) return via;
       for (const word of line.split(/\s+/u)) act.names.add(word);
-      const kill: typeof via.tasks.kill = (id, door) => {
+      const kill: typeof via.tasks.kill = (id, by, door) => {
         act.names.add(id);
-        return acting.run(act, () => via.tasks.kill(id, door));
+        return acting.run(act, () => via.tasks.kill(id, by, door));
       };
       const inject: typeof via.bus.inject = (e) => { acting.run(act, () => { via.bus.inject(e); }); };
       return { ...via, bus: { ...via.bus, inject, emit: (e, how) => acting.run(act, () => via.bus.emit(e, how)) }, tasks: { ...via.tasks, kill } };

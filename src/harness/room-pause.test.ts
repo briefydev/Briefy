@@ -245,7 +245,7 @@ onHost.each([
 
 onHost('closes the program of a session that is closed for good while it first opens', async () => {
   const stopped: Promise<Result<string, string>>[] = [];
-  await openedOn({}, { started: (h, id) => { stopped.push(h.rooms.close(id, 'by a test')); } }, async ({ h, id, given, made, closed }) => {
+  await openedOn({}, { started: (h, id) => { stopped.push(h.rooms.close(id, 'by a test', 'user')); } }, async ({ h, id, given, made, closed }) => {
     expect((await Promise.all(stopped)).map((r) => r.ok)).toEqual([true]);
     expect(made).toEqual(err(`#${id} was closed while it opened`));
     expect([given.length, closed(), h.rooms.holding(), h.row(id).state]).toEqual([1, 1, [], 'failed']);
@@ -332,7 +332,7 @@ const closedAsTold = async (s: Session, before: () => Promise<unknown>): Promise
   vi.spyOn(landing, 'sayLanding').mockImplementationOnce(async (...of) => {
     await before();
     for (const program of programs) vi.spyOn(program, 'close').mockRejectedValueOnce(new Error('it would not stop'));
-    closes.push(await s.h.rooms.close(s.id, 'by a test'));
+    closes.push(await s.h.rooms.close(s.id, 'by a test', 'user'));
     given.resolve(undefined);
     return sayLanding(...of);
   });
@@ -370,7 +370,7 @@ const worked = async ({ h, id }: Session): Promise<void> => {
 onHost('answers a switch that its session was closed where it is closed for good before its program starts, and starts none', () => asked(async (s) => {
   const { h, id, opens } = s, { freePort } = environment;
   await worked(s);
-  vi.spyOn(environment, 'freePort').mockImplementationOnce(async () => { await h.rooms.close(id, 'by a test'); return freePort(); });
+  vi.spyOn(environment, 'freePort').mockImplementationOnce(async () => { await h.rooms.close(id, 'by a test', 'user'); return freePort(); });
   expect(await h.rooms.carry(id, { model: 'm-2' })).toEqual(err(`#${id} was closed while it opened`));
   expect(opens).toEqual([CLI]);
 }));
@@ -381,7 +381,7 @@ onHost('answers a switch that its session was closed where it is closed for good
   s.asOneStarts((program) => {
     const close = vi.spyOn(program, 'close');
     closes.push(() => close.mock.calls.length);
-    stopped.push(h.rooms.close(id, 'by a test'));
+    stopped.push(h.rooms.close(id, 'by a test', 'user'));
   });
   expect(await h.rooms.carry(id, { model: 'm-2' })).toEqual(err(`#${id} was closed while it opened`));
   expect([(await Promise.all(stopped)).map((each) => each.ok), opens, closes.map((times) => times() > 0)]).toEqual([[true], [CLI, CLI], [true]]);
