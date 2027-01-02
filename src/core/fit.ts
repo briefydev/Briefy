@@ -31,7 +31,7 @@ export const cutAt = (text: string, max: number, from = 0): number => {
 };
 
 /** What opens a text kept from its end, where its start was cut: the same every time, so two runs of one output still
- *  compare equal (`arbiter.ts failureKey`). */
+ *  compare equal (`red-since.ts failureKey`). */
 export const CUT_BEFORE = '…';
 
 /** One part of a text: `left` characters follow it, starting at `next`. */
