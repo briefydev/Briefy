@@ -12,7 +12,7 @@ import { paths } from '../core/paths.js';
 import { CUT_OFF, whyCut } from '../core/cut-off.js';
 import { err, ok, orError } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
-import { taskRows, type Store } from '../memory/store.js';
+import { taskIn, taskRows, type Store } from '../memory/store.js';
 import { tempDir, workedCheckout } from '../workers/fixture.js';
 import * as daemon from '../workers/daemon-git.js';
 import { renamedBranch } from '../workers/head.js';
@@ -589,43 +589,48 @@ describe('a read of work whose branch is renamed under it', () => {
     const read = await reviewChanges(f.store, f.repo, f.id);
     return { read: read.ok ? read.value.map((c) => c.file) : read.error, branches: git(f.repo, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/feat']).trim().split('\n') };
   };
-  /** The read with the rename let in at the first daemon git call `at` matches. */
-  const renamedAt = async (at: (args: readonly string[]) => boolean, row: 'written' | 'not yet', o: { readonly merged?: true } = {}) => {
-    const f = await finishedOn(o);
+  /** The read with the rename let in at the first daemon git call `at` matches, and that call: the place it fell. */
+  const renamedAt = async (f: Finished, at: (args: readonly string[]) => boolean, row: 'written' | 'not yet') => {
     const real = daemon.daemonGit;
-    let renamed = false;
+    let fell: readonly string[] = [];
     vi.spyOn(daemon, 'daemonGit').mockImplementation(async (path, args, io) => {
-      if (!renamed && at(args)) {
-        renamed = true;
+      if (fell.length === 0 && at(args)) {
+        fell = args;
         await rename(f, row);
       }
       return real(path, args, io);
     });
     onTestFinished(() => { vi.restoreAllMocks(); });
-    return { renamed, ...(await readOf(f)) };
+    const read = await readOf(f);
+    return { fell, ...read };
   };
-  const WHOLE = { renamed: true, read: ['WORK.md'], branches: ['feat/new-name'] };
+  const WHOLE = { read: ['WORK.md'], branches: ['feat/new-name'] };
+  const workOf = (f: Finished): string => git(f.w.path, ['rev-parse', 'HEAD']).trim();
+  /** The branch the read forks from, as `results.ts baseOf` names it: the row's, else the repo's own. */
+  const landingOf = (f: Finished): string => ((taskIn(f.store, f.id)?.landsOn ?? '') === '' ? git(f.repo, ['rev-parse', '--abbrev-ref', 'HEAD']).trim() : taskIn(f.store, f.id)?.landsOn ?? '');
 
   it.each([
     { row: 'written' as const }, { row: 'not yet' as const },
   ])('reads it whole, and makes no second branch, when it was renamed before the read began (row $row)', async ({ row }) => {
     const f = await finishedOn();
     await rename(f, row);
-    expect({ renamed: true, ...(await readOf(f)) }).toEqual(WHOLE);
+    expect(await readOf(f)).toEqual(WHOLE);
   });
 
+  // Each place is the one call it names: the branch read in the checkout (`branch-aim.ts aimOf`), then, with the name
+  // taken to its commit, where that commit forked (`diff-base.ts forkFrom`) and its tip (`laterFork`).
+  const AIM = (f: Finished): readonly string[] => ['rev-parse', '--verify', '-q', `refs/heads/${f.w.branch}`];
   it.each([
     // Today the old name is made again: the read moved it after the rename took it away.
-    { place: 'as its branch is read in the checkout', row: 'written' as const, at: (args: readonly string[]) => args.includes('--verify') && args.some((a) => a.startsWith('refs/heads/feat/')) },
-    { place: 'as its branch is read in the checkout', row: 'not yet' as const, at: (args: readonly string[]) => args.includes('--verify') && args.some((a) => a.startsWith('refs/heads/feat/')) },
+    { place: 'as its branch is read in the checkout', row: 'written' as const, merged: false, at: AIM },
+    { place: 'as its branch is read in the checkout', row: 'not yet' as const, merged: false, at: AIM },
     // Today git's "unknown revision": the read moved it, then asked again of a name that was gone.
-    { place: 'as where it forked is asked', row: 'not yet' as const, at: (args: readonly string[]) => args[0] === 'merge-base' && args.some((a) => a.startsWith('refs/heads/')) },
-  ])('reads it whole, and makes no second branch, when the rename falls $place (row $row)', async ({ at, row }) => {
-    expect(await renamedAt(at, row)).toEqual(WHOLE);
-  });
-
-  it('reads it whole when the rename falls as the tip of a branch that took in newer work is read', async () => {
-    expect(await renamedAt((args) => args[0] === 'rev-parse' && args.some((a) => a.endsWith('^{commit}')), 'not yet', { merged: true })).toEqual(WHOLE);
+    { place: 'as where it forked is asked', row: 'not yet' as const, merged: false, at: (f: Finished): readonly string[] => ['merge-base', workOf(f), `refs/heads/${landingOf(f)}`] },
+    { place: 'as the tip of a branch that took in newer work is read', row: 'not yet' as const, merged: true, at: (f: Finished): readonly string[] => ['rev-parse', '--verify', '--quiet', `${workOf(f)}^{commit}`] },
+  ])('reads it whole, and makes no second branch, when the rename falls $place (row $row)', async ({ at, row, merged }) => {
+    const f = await finishedOn(merged ? { merged: true } : {});
+    const place = at(f);
+    expect(await renamedAt(f, (args) => args.join(' ') === place.join(' '), row)).toEqual({ fell: place, ...WHOLE });
   });
 
   it('reads the work in its checkout where the user deleted its branch, and does not make the branch again', async () => {
