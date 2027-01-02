@@ -75,14 +75,16 @@ export const ended = async (repo: string, m: Move, o: { readonly saved: boolean 
   if (o.saved) await moved(repo, m);
   stepped(repo, m.id); unkept.delete(keyOf(repo, m.id));
 };
-/** `work` as one move, begun and ended here; its ref `kept` where the next start has to finish it. */
-export const throughMove = async <T>(repo: string, m: Move, sha: string, work: () => Promise<{ readonly out: Result<T, string>; readonly kept: boolean }>): Promise<Result<T, string>> => {
+/** `work` as one move, begun and ended here; its ref `kept` where the next start has to finish it. Its line, done or
+ *  refused, also says where no ref records it, as a landing's does. */
+export const throughMove = async (repo: string, m: Move, sha: string, work: () => Promise<{ readonly out: Result<string, string>; readonly kept: boolean }>): Promise<Result<string, string>> => {
   const refused = await begun(repo, m, sha);
   if (refused !== null) return err(`${refused} — nothing was changed`);
   try {
     const { out, kept } = await work();
     if (!kept) await moved(repo, m);
-    return out;
+    const why = unkeptSaid(repo, m.id), line = (text: string): string => (why === '' ? text : `${text} · ${why}`);
+    return out.ok ? ok(line(out.value)) : err(line(out.error));
   } finally { stepped(repo, m.id); unkept.delete(keyOf(repo, m.id)); }
 };
 

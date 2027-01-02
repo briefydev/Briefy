@@ -397,8 +397,10 @@ const said = (r: Awaited<ReturnType<typeof mergeTask>>): string => (r.ok ? r.val
 describe('the merge queue (root-fix step 1)', () => {
   it('moves your checkout only once origin’s main is read, and says where it could not be', async () => {
     const asked: string[] = [];
-    const on = (fetch: 'fails' | 'works') => (_repo: string, args: readonly string[]) => { asked.push(args[0] ?? ''); return Promise.resolve(args[0] === 'fetch' && fetch === 'fails' ? err('fatal: unable to access origin') : ok('main\n')); };
+    const on = (fetch: 'fails' | 'works', here = 'main') => (_repo: string, args: readonly string[]) => { asked.push(args[0] ?? ''); return Promise.resolve(args[0] === 'fetch' && fetch === 'fails' ? err('fatal: unable to access origin') : ok(`${here}\n`)); };
     expect(await caughtUp(on('fails'), '/r', { onto: 'main', queued: true })).toBe("your main did not move up to origin's (unable to access origin) — `git pull --ff-only` in your checkout");
+    // On another branch, a pull or a merge would take main into that branch: the way out is the step itself.
+    expect(await caughtUp(on('fails', 'feat/mine'), '/r', { onto: 'main', queued: true })).toBe("your main did not move up to origin's (unable to access origin) — `git fetch origin main:main` in your checkout");
     expect(asked.filter((verb) => verb === 'merge')).toEqual([]);
     expect(await caughtUp(on('works'), '/r', { onto: 'main', queued: true })).toBe('');
     expect(asked.at(-1)).toBe('merge');

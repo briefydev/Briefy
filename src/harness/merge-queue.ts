@@ -139,7 +139,7 @@ export const fromQueue = async (deps: { readonly store: Store; readonly bus: Eve
 export const caughtUp = async (git: Git, repo: string, o: { readonly onto: string; readonly queued: boolean }): Promise<string> => {
   if (!o.queued) return '';
   const { onto } = o;
-  const fetched = await git(repo, ['fetch', '--quiet', 'origin', `+refs/heads/${onto}:refs/remotes/origin/${onto}`]), here = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
-  const moved = !fetched.ok ? fetched : here.ok && here.value.trim() === onto ? await git(repo, ['merge', '--ff-only', '--quiet', `refs/remotes/origin/${onto}`]) : await git(repo, ['fetch', '--quiet', 'origin', `${onto}:${onto}`]);
-  return refusedSaid(moved, (why) => `your ${onto} did not move up to origin's (${why}) — \`${fetched.ok ? `git merge origin/${onto}` : 'git pull --ff-only'}\` in your checkout`);
+  const fetched = await git(repo, ['fetch', '--quiet', 'origin', `+refs/heads/${onto}:refs/remotes/origin/${onto}`]), here = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']), on = here.ok && here.value.trim() === onto;
+  const moved = !fetched.ok ? fetched : on ? await git(repo, ['merge', '--ff-only', '--quiet', `refs/remotes/origin/${onto}`]) : await git(repo, ['fetch', '--quiet', 'origin', `${onto}:${onto}`]);
+  return refusedSaid(moved, (why) => `your ${onto} did not move up to origin's (${why}) — \`${!on ? `git fetch origin ${onto}:${onto}` : fetched.ok ? `git merge origin/${onto}` : 'git pull --ff-only'}\` in your checkout`);
 };

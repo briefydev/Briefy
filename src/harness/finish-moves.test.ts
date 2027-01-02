@@ -273,12 +273,25 @@ it('refuses a merge asked while its repo stops, before the branch moves, and the
   expect(stopped).toBe(true);
 });
 
-it('lands all the same where git keeps no record of the landing, and says so on its line', async () => {
-  const r = await ready(), lock = resolve(r.repo, git(r.repo, ['rev-parse', '--git-path', `refs/briefy/moving/task/${r.id}/landing/main.lock`]).trim());
+/** `step` run with git's lock held on the task's `what` record, so that record cannot be written: its line. */
+const unrecorded = async (r: Ready, what: 'landing' | 'undo', step: () => Promise<string>): Promise<string> => {
+  const lock = resolve(r.repo, git(r.repo, ['rev-parse', '--git-path', `refs/briefy/moving/task/${r.id}/${what}/main.lock`]).trim());
   mkdirSync(dirname(lock), { recursive: true });
   writeFileSync(lock, '');
-  const line = await merge(r);
-  rmSync(lock);
+  try { return await step(); } finally { rmSync(lock); }
+};
+
+it('lands all the same where git keeps no record of the landing, and says so on its line', async () => {
+  const r = await ready(), line = await unrecorded(r, 'landing', () => merge(r));
   expect(line).toContain('nothing records this landing for the next start, so a cut midway through it would not be finished or said then (');
   expect([board(r.store, r.id)?.state, left(r)]).toEqual(['merged', '']);
+});
+
+it('undoes all the same where git keeps no record of the undo, and says so on its line', async () => {
+  const r = await ready();
+  expect(await merge(r)).toContain('merged task #1');
+  const line = await unrecorded(r, 'undo', async () => orError(await revertMerge({ store: r.store, bus: recording(r.store).bus }, r.repo, r.id)));
+  expect(line).toContain('undid the merge of task #1');
+  expect(line).toContain('nothing records this undo for the next start, so a cut midway through it would not be finished or said then (');
+  expect(left(r)).toBe('');
 });
