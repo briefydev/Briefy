@@ -34,7 +34,8 @@ undo; a fix filed on it is a change, and does.
 
 `^Z` on a merge treats your checkout as `/merge` does: a file the undo does not write stays as it is and is named on its
 line, a change it would land on is named on a card that offers commit, stash or cancel, and a merge, revert or other git
-operation of yours in progress is named with git's own ways to end it, with nothing committed or stashed.
+operation of yours in progress is named with git's own ways to end it, with nothing committed or stashed. A full-auto merge
+held by one waits, and is made again once it ends.
 
 ## Merges and conflicts
 

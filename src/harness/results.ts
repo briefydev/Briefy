@@ -10,7 +10,7 @@ import { originLine } from '../memory/origin-text.js';
 import { existsSync } from 'node:fs';
 import { droppedLine, messageFor } from './merge-way.js';
 import { landedLine, said } from './merge-after.js';
-import { landedFrom, landWhere, type Landed2 } from './merge-into.js'; import { submodulesIn, submodulesSaid } from '../core/submodules.js';
+import { brought, landWhere, type Brought, type Landed2 } from './merge-into.js'; import { submodulesIn, submodulesSaid } from '../core/submodules.js';
 import { caughtUp, evidenceBriefOf, fromQueue, markQueued, queueFor, queueRef } from './merge-queue.js';
 import { landingOf, pastCheckout } from './lands-on.js';
 import { laterFork } from './diff-base.js';
@@ -25,7 +25,7 @@ import { oneAtATime } from '../core/serialize.js';
 import { isGoalRef } from '../core/goal.js';
 import { mayBriefy, unattendedIf, type OwnDeps } from './own-delivery.js';
 import { findingsOf } from './findings.js';
-import { clearForMerge, clearHooks, NOTHING_CLEARED, UNDOING, type Cleared } from './merge-card.js';
+import { clearForMerge, clearHooks, NOTHING_CLEARED, ONCE_CLEAN, UNDOING, type Cleared } from './merge-card.js';
 import { putAsideBack, stashCheckout, withRecoveredCheckout } from './merge-stash.js';
 import { hookPathsIn } from './hook-paths.js';
 import { askedChecks, KEPT_NO, keptAt, keptLine } from '../core/declared-keep.js'; import { landedNothing } from '../memory/landings.js';
@@ -79,11 +79,8 @@ export const rowOf = (store: Store, id: string): Result<Work, string> => {
 /** The row read now, handed on; a missing one is said. */
 export const withRow = async <T>(store: Store, id: string, then: (row: Work) => Promise<Result<T, string>>): Promise<Result<T, string>> => { const row = rowOf(store, id); return row.ok ? then(row.value) : row; };
 
-/** For everything that acts on the *branch*: the diff, the PR, the undo. None of them need a checkout, and
- *  since a merged task gives its checkout back (A14) demanding one turned `/diff`, `/pr` and `^Z` into "has no
- *  work yet" the moment the work actually landed — `revertMerge` only runs on `merged`, so it had become
- *  unreachable in every case it exists for (R20 review). The branch is the work; the checkout was a place to do
- *  it. */
+/** For everything that acts on the *branch*: the diff, the PR, the undo. None of them needs a checkout, which a merged
+ *  task gives back: the branch is the work, and the checkout was a place to do it. */
 export type Branched = Work & { readonly branch: string; readonly named?: string };
 export const withBranch = <T = string>(store: Store, id: string, then: (row: Branched) => Promise<Result<T, string>>): Promise<Result<T, string>> => withRow(store, id, async (row) => {
   const { branch } = row;
@@ -209,18 +206,14 @@ export const clearCarried = (deps: Pick<MergeDeps, 'store'>, repo: string, row: 
 });
 
 /** **Everything that is asked before git is touched**, in the order the answers have to arrive in, and the branch
- *  the merge will land on when they all say yes. Its own function since the merge grew a second half (T72/T73):
- *  what is refused, what the merge does, and what happens after it are three things to read, not one (R8).
- *
- *  `auto` is a disposition merge, which runs unattended (M16 16.4): every card here becomes a refusal instead,
- *  because a card raised where nobody is looking holds this checkout's lock until the last client leaves. */
+ *  the merge will land on when they all say yes. `auto` is a disposition merge, which runs unattended: every card here
+ *  becomes a refusal, as a card raised where nobody is looking holds this checkout's lock until the last client leaves. */
 const clearedToMerge = async (deps: MergeDeps, repo: string, row: Work & { readonly branch: string }, how: { readonly auto?: boolean; readonly into: string | null; readonly reviews: readonly CarriedReview[] }): Promise<Result<{ readonly onto: string; readonly cleared: Cleared }, string>> => {
   const wait = mergeHeld(deps.store, row, { ...how, ...(deps.reviewing === undefined ? {} : { reviewing: deps.reviewing }) });
   if (wait !== null) return err(wait);
   const asker = how.auto === true ? undefined : deps.asker;
-  // **What the review found is said before anything else is asked** (T57 row 4). A developer who answers
-  // "leave it" should not first have been asked about their checkout, and a merge that lands over standing
-  // `must-fix` is the defect this row exists to stop.
+  // **What the review found is said before anything else is asked**: whoever answers "leave it" is not first asked
+  // about their checkout.
   const standing = await askCarried(how.reviews, asker, { auto: how.auto === true, weighed: (id) => id === row.id || taskIn(deps.store, id)?.goalId === row.id });
   if (!standing.ok) return standing;
   const onto = await mergeTarget(repo, row, how.into);
@@ -235,15 +228,13 @@ const clearedToMerge = async (deps: MergeDeps, repo: string, row: Work & { reado
   if (!hooks.ok) return hooks;
   // Landing past your checkout (task row 93, `merge-into.ts`) leaves it as it is: nothing in it to clear.
   if (how.into !== null) return ok({ onto: onto.value, cleared: NOTHING_CLEARED });
-  // **A dirty checkout is a question, not a refusal** (pass 4 §1). It used to answer with a sentence naming
-  // two commands you then had to type, and the merge you had asked for was gone; the card offers commit,
-  // stash or cancel with the consequence under each, and carries this merge on with the answer.
-  const cleared = await clearForMerge({ asker, status: () => checkout(repo, { to: '/merge', needs: 'any' }), touched: () => writtenBy(repo, `HEAD...${row.branch}`), label: label(row), onto: onto.value, commit: (message, keep) => commitCheckout(repo, message, keep), stash: () => stashCheckout(git, repo, label(row)) });
+  // **A dirty checkout is a question, not a refusal**: the card offers commit, stash or cancel with the consequence
+  // under each, and carries this merge on with the answer.
+  const cleared = await clearForMerge({ asker, status: () => checkout(repo, { to: '/merge', needs: 'any', ...(asker === undefined ? { once: ` — ${ONCE_CLEAN}` } : {}) }), touched: () => writtenBy(repo, `HEAD...${row.branch}`), label: label(row), onto: onto.value, commit: (message, keep) => commitCheckout(repo, message, keep), stash: () => stashCheckout(git, repo, label(row)) });
   return cleared.ok ? ok({ onto: onto.value, cleared: cleared.value }) : err(cleared.error);
 };
 
-/** The paths a step writes in your checkout, a rename as both of its paths: a merge of a branch what it changed since it
- *  left `HEAD` (`HEAD...branch`), an undo what its landing changed (`from..landed`). */
+/** The paths a step writes in your checkout, a rename as both: `HEAD...branch` for a merge, `from..landed` for an undo. */
 const writtenBy = async (repo: string, range: string): Promise<Result<readonly string[], string>> => {
   const changed = await git(repo, ['diff', '--name-only', '--no-renames', range]);
   return changed.ok ? ok(changed.value.split('\n').filter((l) => l !== '')) : changed;
@@ -258,9 +249,8 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
   // However it ended, the stop no longer waits for it: a move cut by a throw keeps its ref for the next start.
   whileMerging(id, () => oneAtATime(repo, () => by.off?.() === CUT_OFF ? Promise.resolve(err(CUT_OFF)) : afterCut(repo, id, { finish: () => finishMoves(deps, repo, id), merged: () => { const now = rowOf(deps.store, id); return now.ok && now.value.state === 'merged'; }, merge: () => withBranch(deps.store, id, (row) => withRecoveredCheckout(git, repo, label(row), async () => {
     const onWord = (reply: Result<string, string>): Result<string, string> => reply.ok ? ok(`${ownerMergeWord(row, by)}${reply.value}`) : reply;
-    // **Where it lands is the work's own** (task row 123, `lands-on.ts`): the branch kept when it opened — your setting's, else
-    // the one your checkout was on — never the one your checkout happens to stand on now. Off your checkout's branch it
-    // lands without your checkout moving (`merge-into.ts`, task row 93) — a full-auto merge included.
+    // **Where it lands is the work's own** (`lands-on.ts`): the branch kept when it opened, never the one your checkout
+    // stands on now. Off your checkout's branch it lands without your checkout moving (`merge-into.ts`), full-auto too.
     const landing = await landingOf({ store: deps.store, repo }, row);
     if (!landing.ok) return landing;
     const into = await pastCheckout(repo, landing.value);
@@ -281,9 +271,8 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     const { onto, cleared } = clear.value;
     // Queued work is tried on the newest main: your checkout follows origin's, fast-forward only.
     const behind = await caughtUp(git, repo, { onto: landing.value, queued: queue.ref !== null });
-    // Cleared, and only then: **how it lands is the repo's own choice, then yours** (§5, `merge-way.ts wayFor`) — a task
-    // squashes, a goal keeps `--no-ff` — and the paths it landed come back with it, with the commit and the repo's own
-    // gate on the merged tree (T72), run on a trial of the merge before the branch moves (S121): a red check, or a blocker
+    // Cleared, and only then: **how it lands is the repo's own choice, then yours** (`merge-way.ts wayFor`), with the
+    // repo's own gate on the merged tree, run on a trial of the merge before the branch moves: a red check, or a blocker
     // filed meanwhile (`still`), leaves the branch where it was and the row `done`, the state a second `/merge` needs.
     const style = styleOf(await recentSubjects(repo, landing.value));
     const landed = await landWhere({ gits: { repo: git, checkout: inCheckout }, repo, into, still, queue: queue.ref, onRed: (on, checks) => { deps.bus.emit({ type: 'merge.red', taskId: row.id, into: on, checks: [...checks] }); }, message: await messageFor((args) => git(repo, args), row, landing.value, { title: (commits) => typedAs(landingTitleOf(row.id, deps.store), style, { branch: row.branch, commits }) }) }, { ...row, label: label(row), ...commitsSeparate(deps.store, row.id), brief: evidenceBriefOf(deps.store, row) });
@@ -338,9 +327,8 @@ const mergedSaid = async (deps: MergedDeps, repo: string, row: Landing, was: Was
   return ok(`merged ${label(row)} (${row.branch}) into ${was.onto}${landedLine(landed.files)}${was.auto ? '' : said(was.note ?? '')}${was.said.map((part) => said(part)).join('')}${said(landed.line)}${said(declared)}${said(droppedLine(landed))}${said(landed.omitted)}${said(submodulesSaid(submodules))}${said(exported)}`);
 };
 
-/** One read of your checkout, for everything that has to know about it (R7): a commit needs it not to be clean, and the
- *  card of a merge or an undo needs only to know (`any`) — it asks rather than refuses. What comes back is the paths. */
-const checkout = async (repo: string, want: { readonly to: string; readonly needs: 'changes' | 'any' }): Promise<Result<readonly string[], string>> => {
+/** One read of your checkout, its paths: a commit needs some, and the card of a merge or an undo only asks (`any`). */
+const checkout = async (repo: string, want: { readonly to: string; readonly needs: 'changes' | 'any'; /** Said after a refusal an unattended merge waits on. */ readonly once?: string }): Promise<Result<readonly string[], string>> => {
   const dirty = await git(repo, ['status', '--porcelain']);
   if (!dirty.ok) return dirty;
   // Never trimmed at the front: porcelain's first column is a space for a change not staged (` M MINE.md`), and the
@@ -348,7 +336,7 @@ const checkout = async (repo: string, want: { readonly to: string; readonly need
   const paths = dirty.value.split('\n').filter((l) => l !== '');
   // A git operation of yours standing here takes no card: a commit would end it under Briefy's words, and a stash drops
   // its MERGE_HEAD. It is said with git's own ways out instead.
-  if (want.needs === 'any' && paths.length > 0 && standsUnfinished(await unfinishedIn(repo))) return err(await notCleanSaid(repo, want.to));
+  if (want.needs === 'any' && paths.length > 0 && standsUnfinished(await unfinishedIn(repo))) return err(`${await notCleanSaid(repo, want.to)}${want.once ?? ''}`);
   return want.needs === 'changes' && paths.length === 0 ? err(`nothing to ${want.to} — your checkout is clean`) : ok(paths);
 };
 
@@ -411,20 +399,17 @@ const byHand = async (repo: string, row: Work): Promise<string> => {
   return `\`git revert ${parents.length > 1 ? '-m 1 ' : ''}${shortHash(sha)}\` takes it back by hand`;
 };
 
-export type Brought = { readonly commits: readonly string[]; /** What it landed on. */ readonly onto: string; readonly how: string };
-/** What an undo reverts, newest first, and how it says so: a merge commit, a squash's one commit, or every commit a rebase
- *  landed (`merge-into.ts landedFrom`), past any that changed nothing. A rebase with no record of where it began has its
- *  last commit reverted, and that is said. */
-export const brought = async (repo: string, row: Work & { readonly branch: string }, landed: string, parents: readonly string[]): Promise<Brought> => {
-  const one = { commits: [landed], onto: `${landed}^1`, how: 'a revert commit' };
-  if (parents.length > 1) return one;
-  const from = await daemonGit(repo, ['rev-parse', '--verify', '--quiet', landedFrom(landed)]);
-  const listed = from.ok ? await daemonGit(repo, ['rev-list', `${from.value.trim()}..${landed}`, '--', ':/']) : from;
-  const all = listed.ok ? listed.value.split('\n').filter((sha) => sha !== '') : [];
-  if (all.length > 0) return { commits: all, onto: from.ok ? from.value.trim() : one.onto, how: all.length === 1 ? one.how : plural(all.length, 'revert commit') };
-  // The branch of work a rebase landed ends on the commit that landed; a squash's never does.
-  const unknown = !listed.ok && parents[0] !== row.base && (await tipOf(repo, row.branch)) === landed;
-  return unknown ? { ...one, how: `a revert commit of ${shortHash(landed)} alone, the last commit its rebase landed: Briefy has no record of where that landing began, so any earlier commit of it is still in` } : one;
+/** What an undo of `row` takes back, read as things stand now: refused where it landed nothing, may not be undone, or is gone. */
+const undoOf = async (store: Store, repo: string, row: Branched): Promise<Result<Brought & { readonly landed: string; readonly parents: readonly string[] }, string>> => {
+  if (landedNothing(store, row.id)) return err(`${label(row)}'s merge landed nothing, so there is nothing to undo`);
+  const allowed = await cannotUndo(store, repo, row);
+  if (!allowed.ok) return err(allowed.error.message);
+  // The commit the merge recorded, else the newest whose message names it, for a row from before the record. Its
+  // parents say whether it is a merge commit, the only kind `-m 1` fits.
+  const merge = row.landed === null || row.landed === '' ? await git(repo, ['log', '-1', '--format=%H %P', `--grep=Merge ${label(row)}`]) : await git(repo, ['log', '-1', '--format=%H %P', row.landed]);
+  if (!merge.ok || merge.value.trim() === '') return err(`nothing that landed ${label(row)} is on this branch any more`);
+  const [landed = '', ...parents] = merge.value.trim().split(/\s+/u);
+  return ok({ ...(await brought(repo, row, landed, parents)), landed, parents });
 };
 
 /** The inverse of a merge (§12 phase 4): a revert commit on top, never a rewrite. `-m 1` keeps the first parent,
@@ -432,26 +417,27 @@ export const brought = async (repo: string, row: Work & { readonly branch: strin
 export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBus; readonly asker?: OwnDeps['asker']; /** Why it is not undone, asked as its turn comes and again before the revert. */ readonly off?: Off | undefined }, repo: string, id: string): Promise<Result<string, string>> =>
   // Asked before the turn that merge holds: waited for, it would be undone the moment it is in. Its final may still be
   // copying too: an undo now would leave its record saying final (the review of round 2).
-  stillMerging(id) ? withRow(deps.store, id, (row) => Promise.resolve(err(`${label(row)}’s merge is still finishing — press ^Z again once its line is in`))) : oneAtATime(repo, () => unlessCut(deps.off, () => withBranch(deps.store, id, (row) => withRecoveredCheckout(git, repo, label(row), async () => {
-    if (landedNothing(deps.store, row.id)) return err(`${label(row)}'s merge landed nothing, so there is nothing to undo`);
-    const allowed = await cannotUndo(deps.store, repo, row);
-    if (!allowed.ok) return err(allowed.error.message);
-    // The commit the merge recorded, else the newest whose message names it, for a row from before the record. Its
-    // parents say whether it is a merge commit, the only kind `-m 1` fits.
-    const merge = row.landed === null || row.landed === '' ? await git(repo, ['log', '-1', '--format=%H %P', `--grep=Merge ${label(row)}`]) : await git(repo, ['log', '-1', '--format=%H %P', row.landed]);
-    if (!merge.ok || merge.value.trim() === '') return err(`nothing that landed ${label(row)} is on this branch any more`);
-    const [landed = '', ...parents] = merge.value.trim().split(/\s+/u);
-    const { commits, ...was } = await brought(repo, row, landed, parents), on = await standingOn(repo);
-    // Your checkout is cleared as for a merge (`merge-card.ts`); git still refuses, before writing, a path it would write.
-    const cleared = await clearForMerge({ asker: deps.asker, status: () => checkout(repo, { to: 'undo', needs: 'any' }), touched: () => writtenBy(repo, `${was.onto}..${landed}`), label: label(row), onto: on, commit: (message, keep) => commitCheckout(repo, message, keep), stash: () => stashCheckout(git, repo, label(row)), step: UNDOING });
+  stillMerging(id) ? withRow(deps.store, id, (row) => Promise.resolve(err(`${label(row)}’s merge is still finishing — press ^Z again once its line is in`))) : oneAtATime(repo, () => unlessCut(deps.off, () => withBranch(deps.store, id, (first) => withRecoveredCheckout(git, repo, label(first), async () => {
+    const seen = await undoOf(deps.store, repo, first);
+    if (!seen.ok) return seen;
+    // Cleared as for a merge (`merge-card.ts`), then all of it read again, as the card waits for you, who may switch branch
+    // or commit meanwhile. Git still refuses, before writing, a path it would write.
+    const cleared = await clearForMerge({ asker: deps.asker, status: () => checkout(repo, { to: 'undo', needs: 'any' }), touched: () => writtenBy(repo, `${seen.value.onto}..${seen.value.landed}`), label: label(first), onto: await standingOn(repo), commit: (message, keep) => commitCheckout(repo, message, keep), stash: () => stashCheckout(git, repo, label(first)), step: UNDOING });
     if (!cleared.ok) return err(cleared.error);
-    // One move from the revert to the rows saved: a stop waits for it, and a start finishes one a kill cut (`finish-moves.ts`).
-    return throughMove(repo, { kind: row.kind, id: row.id, what: 'undo', on }, landed, async () => {
-      const made = await unlessCut(deps.off, () => reverted(repo, commits, parents.length > 1 ? ['-m', '1'] : []));
-      const out = made.ok ? await undone(deps, repo, row, { ...was, ...made.value, landed }) : made;
-      const tail = [cleared.value.said, await putAsideBack(git, repo, cleared.value.stash)].map((part) => said(part)).join('');
-      return { out: out.ok ? ok(`${out.value}${tail}`) : err(`${out.error}${tail}`), kept: made.ok && !out.ok };
+    // What the card set aside goes back however the undo ends, a stop refusing it included.
+    const out = await withBranch(deps.store, id, async (row) => {
+      const now = await undoOf(deps.store, repo, row);
+      if (!now.ok) return now;
+      const { commits, landed, parents, ...was } = now.value;
+      // One move from the revert to the rows saved: a stop waits for it, and a start finishes one a kill cut (`finish-moves.ts`).
+      return throughMove(repo, { kind: row.kind, id: row.id, what: 'undo', on: await standingOn(repo) }, landed, async () => {
+        const made = await unlessCut(deps.off, () => reverted(repo, commits, parents.length > 1 ? ['-m', '1'] : []));
+        const undid = made.ok ? await undone(deps, repo, row, { ...was, ...made.value, landed }) : made;
+        return { out: undid, kept: made.ok && !undid.ok };
+      });
     });
+    const tail = [cleared.value.said, await putAsideBack(git, repo, cleared.value.stash)].map((part) => said(part)).join('');
+    return out.ok ? ok(`${out.value}${tail}`) : err(`${out.error}${tail}`);
   }))));
 
 /** The full report as the worker (or the goal) returned it, rendered here where its shape is known — a schema is not
