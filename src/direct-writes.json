@@ -24,6 +24,5 @@
   "src/test-near.ts": 1,
   "src/tools/edit_file.ts": 1,
   "src/tools/push-hooks.ts": 1,
-  "src/ui/draft-edit.ts": 1,
-  "src/ui/drop.ts": 1
+  "src/ui/draft-edit.ts": 1
 }

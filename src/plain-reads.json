@@ -52,5 +52,8 @@
   },
   "reached only where the jail is off: a jailed read runs inside the jail": {
     "src/core/files.ts": 1
+  },
+  "opened only to make a new file, never one that is there (O_CREAT, O_EXCL, O_NOFOLLOW): nothing is read": {
+    "src/core/free-name.ts": 1
   }
 }
