@@ -2,7 +2,7 @@
 // alone, each run by itself, read case by case (2026-11-16).
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { ok } from '../core/result.js';
 import { commitAll, commitFiles, fixtureRepo, tempDir } from '../workers/fixture.js';
@@ -67,8 +67,9 @@ const SAID: Readonly<Record<string, Readonly<Record<string, Check>>>> = {
 /** Three attempts at adult(age) over a base whose suite holds a red of its own: `right`, and a test of its own that passes
  *  on the base too; `wrong`, `>`, with a case the jail refuses everywhere; `named`, right, exporting `LIMIT` its test
  *  reads. With a runner that answers from `SAID`, each call it took kept as `<checkout> <file>`. */
-const threeAttempts = async () => {
+const threeAttempts = async (o: { readonly base?: (repo: string) => Promise<void> } = {}) => {
   const repo = await fixtureRepo({ 'package.json': '{"type":"module"}', '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'vt run', scoped: 'vt run {tests}' }] }), 'src/old.test.js': '// red\n' }, 'base');
+  await o.base?.(repo);
   const base = sh(repo, 'rev-parse', 'HEAD');
   const shas = new Map([[base, 'base']]);
   const attempt = async (branch: string, files: Readonly<Record<string, string>>): Promise<void> => {
@@ -154,6 +155,36 @@ describe('crossRuns', () => {
     const runs = await crossRuns(repo, done, { runner });
     expect(verdict(runs, '2', '1')?.unrun).toEqual([{ name: RIGHT, why: 'a link or a file stands on its path' }]);
     expect(readFileSync(kept, 'utf8')).toBe('as it was');
+  });
+
+  // A rival judged with the files of the rival laid before it would be a wrong result.
+  it('runs no more rivals in a checkout that was not given back after one, and says why', async () => {
+    const { repo, calls, runner, done } = await threeAttempts();
+    const spoiling = (dir: string): ReturnType<typeof runner> => {
+      const run = runner(dir);
+      return run.ok ? ok(async (c) => {
+        const out = await run.value(c);
+        // A repository of its own where the rival's test was, which `git clean` leaves where it is.
+        if (calls.at(-1) === `base ${RIGHT}`) { rmSync(join(dir, RIGHT)); mkdirSync(join(dir, RIGHT)); sh(join(dir, RIGHT), 'init', '-q'); }
+        return out;
+      }) : run;
+    };
+    const runs = await crossRuns(repo, done, { runner: spoiling });
+    expect(calls.filter((c) => c.startsWith('base '))).toEqual([`base ${OLD}`, `base ${RIGHT}`]);
+    expect(verdict(runs, '1', '2')?.unrun).toEqual([{ name: WRONG, why: "the base cannot tell: the checkout was not given back after another attempt's tests ran in it: 1 of its paths still differ" }]);
+  });
+
+  // Committed with CRLF, then `* text eol=lf` added alone: every checkout of the base reads a file as changed from the start.
+  it('runs every rival on a checkout that never reads clean, measured against its own first read', async () => {
+    const crlf = async (repo: string): Promise<void> => {
+      await commitFiles(repo, { 'w.txt': 'a\r\nb\r\n' }, 'crlf');
+      writeFileSync(join(repo, '.gitattributes'), '* text eol=lf\n');
+      sh(repo, 'add', '.gitattributes');
+      sh(repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'attributes');
+    };
+    const { repo, calls, runner, done } = await threeAttempts({ base: crlf });
+    await crossRuns(repo, done, { runner });
+    expect(calls.filter((c) => c.startsWith('base '))).toEqual([`base ${OLD}`, `base ${RIGHT}`, `base ${WRONG}`, `base ${NAMED}`]);
   });
 
   it('scores each attempt by the attempts, its own included, of which no counted case failed', async () => {
