@@ -286,15 +286,18 @@ const written = (dir: string, e: Indexed): boolean => {
   return e.bit === 'S' || (disk !== null && sealed(disk) !== null);
 };
 
+/** A tracked rules file's repo text as it stands on disk, and whether git holds it: that text staged, and git told to
+ *  leave the file alone. */
+type Taken = { readonly own: string; readonly taken: boolean };
 /** One tracked rules file taken into Briefy's keeping: the repo's part of what is on disk staged where it is not what
- *  the index holds, and git told to leave the file alone. The repo's text, as the index now holds it; null on a git
- *  that refused. */
-const take = async (dir: string, e: Indexed): Promise<string | null> => {
+ *  the index holds, and git told to leave the file alone. Null where git gives no repo text. `taken` is false where git
+ *  refused the stage — its index locked by another command, say — so the file is not yet git's to leave alone. */
+const take = async (dir: string, e: Indexed): Promise<Taken | null> => {
   const t = await repoTextOf(dir, e);
   const blob = t === null ? null : await blobOf(dir, e, t, { keep: true });
   if (t === null || blob === null) return null;
-  if (blob !== e.blob || e.bit !== 'S') await daemonGit(dir, ['update-index', '--cacheinfo', `${e.mode},${blob},${e.name}`, '--skip-worktree', '--', e.name]);
-  return t.own;
+  const held = (blob === e.blob && e.bit === 'S') || (await daemonGit(dir, ['update-index', '--cacheinfo', `${e.mode},${blob},${e.name}`, '--skip-worktree', '--', e.name])).ok;
+  return { own: t.own, taken: held };
 };
 
 /** **The tracked rules files whose repo text holds an edit nobody staged, asked read only** (R20 review, row 52): no
@@ -316,11 +319,14 @@ export const repoTextEdited = async (dir: string): Promise<readonly string[]> =>
  *  had put the compiled rules on its branch over the repo's own. An edit the worker made to the repo's text there is
  *  staged without the block, so `git status` names it and the next commit takes it. A tracked file Briefy never wrote
  *  stays git's to read. Every tracked rules file's name comes back. */
-export const keepRulesOut = async (dir: string): Promise<readonly string[]> => {
-  const tracked = await indexed(dir);
-  for (const e of tracked) if (written(dir, e)) await take(dir, e);
-  return tracked.map((e) => e.name);
+export const keepRulesOut = async (dir: string): Promise<Kept> => {
+  const tracked = await indexed(dir), untaken: string[] = [];
+  for (const e of tracked.filter((i) => written(dir, i))) if ((await take(dir, e))?.taken !== true) untaken.push(e.name);
+  return { tracked: tracked.map((e) => e.name), untaken };
 };
+/** The tracked rules files, and those of them git could not be given to hold: an edit there is not staged, and git still
+ *  leaves the file alone, so `git status` cannot name it — the caller does. */
+type Kept = { readonly tracked: readonly string[]; readonly untaken: readonly string[] };
 
 /** The tracked rules files git is told to leave alone here: after `keepRulesOut` each one's index entry already holds
  *  the repo's text, an edit of the worker's included, and `git add` refuses the file by name. */
@@ -339,13 +345,14 @@ export const keptByBriefy = (dir: string, path: string): boolean => {
 const LINK = '120000';
 
 /** The repo's own text under each name the checkout tracks — taken into Briefy's keeping first, so an edit the worker
- *  made there is staged and a rewrite never takes it back — and null under a name it keeps as a link. One at a time:
- *  each writes the checkout's one index. */
+ *  made there is staged and a rewrite never takes it back — and null, never written, under a name it keeps as a link or
+ *  one git could not be given to hold: Briefy's block there would stand where `git add` takes it. One at a time: each
+ *  writes the checkout's one index. */
 const reposOwn = async (dir: string): Promise<ReadonlyMap<string, string | null>> => {
   const own = new Map<string, string | null>();
   for (const e of await indexed(dir)) {
-    const text = e.mode === LINK ? null : await take(dir, e);
-    if (text !== null || e.mode === LINK) own.set(e.name, text);
+    const got = e.mode === LINK ? null : await take(dir, e);
+    own.set(e.name, got?.taken === true ? got.own : null);
   }
   return own;
 };
@@ -394,8 +401,9 @@ const setBlockAside = async (dir: string): Promise<readonly Aside[]> => {
   for (const e of (await indexed(dir)).filter((i) => i.mode !== LINK && written(dir, i))) {
     const file = join(dir, e.name);
     const block = BLOCK.exec(regularText(file) ?? '')?.[0] ?? null;
-    const own = await take(dir, e);
-    if (own === null || !(await tryCatch(() => writeOwnFile(file, own))).ok) continue;
+    // Taken or not, the file is made the repo's text: an edit git could not stage stays on disk, and git's move refuses it.
+    const own = (await take(dir, e))?.own;
+    if (own === undefined || !(await tryCatch(() => writeOwnFile(file, own))).ok) continue;
     await daemonGit(dir, ['update-index', '--no-skip-worktree', '--', e.name]);
     await daemonGit(dir, ['update-index', '--', e.name]);
     aside.push({ name: e.name, block });

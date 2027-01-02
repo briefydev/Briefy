@@ -1,5 +1,5 @@
 import { readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { compileMemory } from '../memory/compile.js';
 import { ONE_RULE as compiled, seedStore } from '../memory/fixture.js';
@@ -10,6 +10,7 @@ import { BRIEFY_COAUTHOR } from './coauthor.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
 import { BRANCH_FILE, commitRules, exportManagedSection, managedExportFiles, keepRulesOut, ownPart, RULES_FILES, rulesEditedIn, TASK_BRIEF_FILE, writeRulesFiles, writeTaskBrief } from './rules-files.js';
 import { pinnedDirs } from './daemon-git.js';
+import { uncommittedWork } from './worktree.js';
 
 const START = '<!-- briefy:managed start -->';
 const END = '<!-- briefy:managed end -->';
@@ -256,7 +257,7 @@ describe('the repo’s own rules file in a checkout', () => {
     // git is told to leave the kept file alone, so nothing of the block can be staged by `git add -A` — and taking the
     // block back out gives the repo's text to the byte: nothing is staged where nothing was edited.
     expect(gitSync(repo, ['ls-files', '-v', 'AGENTS.md'])).toBe('S AGENTS.md');
-    expect(await keepRulesOut(repo)).toEqual(['AGENTS.md']);
+    expect(await keepRulesOut(repo)).toEqual({ tracked: ['AGENTS.md'], untaken: [] });
     expect(gitSync(repo, ['diff', '--cached', '--name-only'])).toBe('');
   });
 
@@ -270,6 +271,37 @@ describe('the repo’s own rules file in a checkout', () => {
     expect(text.endsWith('\nafter it\n')).toBe(true);
     await keepRulesOut(repo);
     expect(gitSync(repo, ['diff', '--cached', '--name-only'])).toBe('');
+  });
+
+  /** The checkout's index held by another git command until the case ends: git stages nothing meanwhile. */
+  const indexHeld = async (repo: string): Promise<string> => {
+    const lock = resolve(repo, gitSync(repo, ['rev-parse', '--git-path', 'index.lock']));
+    await writeFile(lock, '');
+    onTestFinished(() => rm(lock, { force: true }));
+    return lock;
+  };
+
+  it('names an edit to the repo’s text that git could not stage as uncommitted work, and stages it once git can', async () => {
+    const repo = await keeping('# mine\n\nkeep this line\n');
+    const file = join(repo, 'AGENTS.md'), lock = await indexHeld(repo);
+    await writeFile(file, (await readFile(file, 'utf8')).replace('keep this line', 'keep this line, as the task asked'));
+    // Git leaves the file alone, so its own status names nothing: the edit would read as no work at all.
+    expect(gitSync(repo, ['status', '--porcelain', '--', 'AGENTS.md'])).toBe('');
+    expect(await keepRulesOut(repo)).toEqual({ tracked: ['AGENTS.md'], untaken: ['AGENTS.md'] });
+    expect(await uncommittedWork(repo)).toEqual({ ok: true, value: ' M AGENTS.md\n' });
+    await rm(lock);
+    expect(await keepRulesOut(repo)).toEqual({ tracked: ['AGENTS.md'], untaken: [] });
+    expect(gitSync(repo, ['diff', '--cached', '--name-only'])).toBe('AGENTS.md');
+  });
+
+  it('writes no block into a file the repo keeps where git could not be given it to leave alone', async () => {
+    const repo = await tempRepo();
+    await writeFile(join(repo, 'AGENTS.md'), '# mine\n');
+    commitAll(repo, 'the repo’s own agent notes');
+    await indexHeld(repo);
+    expect((await writeRulesFiles(compiled, repo, 'x')).ok).toBe(true);
+    expect([await readFile(join(repo, 'AGENTS.md'), 'utf8'), gitSync(repo, ['ls-files', '-v', 'AGENTS.md'])]).toEqual(['# mine\n', 'H AGENTS.md']);
+    expect(await readFile(join(repo, 'CLAUDE.md'), 'utf8')).toContain('- one');
   });
 
   it('reads an edit to the repo’s text as git’s to commit, and one inside the block as the worker’s writing', async () => {
