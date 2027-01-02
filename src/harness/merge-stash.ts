@@ -72,7 +72,11 @@ export const stashCheckout = async (git: Git, repo: string, work: string, paths:
   const pending = await git(repo, ['rev-parse', '--verify', '--quiet', ref]);
   if (pending.ok) return err(`restore the changes already set aside for this merge at ${ref} before stashing again`);
   const before = await newest(git, repo);
-  const stashed = await git(repo, ['stash', 'push', '--include-untracked', '-m', `${ASIDE} for ${work}`, '--', ...paths.map((p) => `:(literal)${p}`)]);
+  // Unstaged first, or a staged deletion or rename matches no path the stash can take. A stop between the two leaves
+  // those files as they were, only no longer staged.
+  const spec = paths.map((p) => `:(literal)${p}`), unstaged = await git(repo, ['reset', '-q', '--', ...spec]);
+  if (!unstaged.ok) return err(unstaged.error);
+  const stashed = await git(repo, ['stash', 'push', '--include-untracked', '-m', `${ASIDE} for ${work}`, '--', ...spec]);
   if (!stashed.ok) return err(stashed.error);
   const after = await newest(git, repo);
   if (after === '' || after === before) return err('nothing to stash — your checkout is clean');

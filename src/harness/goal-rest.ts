@@ -48,8 +48,7 @@ const CARD_CHARS = 100;
 /** How far back a row's alerts are read for the card its hold named. */
 const ALERTS_READ = 50;
 
-/** **A reason too long for the wait is cut where a sentence ends, else where a word does** (the phone, 2026-11-25): a
- *  hold cut at its count read "…so they are unproven on it. Nobody is asked h…" in the goal's news. */
+/** **A reason too long for the wait is cut where a sentence ends, else where a word does**, never mid-word in the goal's news. */
 const SENTENCE_END = /[.!?](?= )/gu;
 const whyLine = (said: string): string => {
   const line = lineOf(said, Number.MAX_SAFE_INTEGER);

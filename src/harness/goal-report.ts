@@ -56,9 +56,8 @@ type Asked = readonly { readonly goalId: string; readonly line: string }[];
 const goalsIn = (store: GoalReader & Pick<Store, 'goals'>, repo: string, which: (g: GoalRow) => boolean): Asked =>
   goalRows(store).filter((g) => which(g) && goalInRepo(store, g, repo)).map((g) => ({ goalId: g.id, line: g.line }));
 export const readyGoals = (store: GoalReader & Pick<Store, 'goals'>, repo: string): Asked => goalsIn(store, repo, (g) => g.state === 'done');
-/** **Every goal of this repo by its ask** (`status.asks`): what a client titles a goal and its own steps by. Its planning,
- *  which says the ask, is replayed only while it is among the conversation's last events (`transcript.tail`): after a
- *  reopen the goal's tab titled its plan and its checks by its first task's words (the repeat walk, 2026-11-28). */
+/** **Every goal of this repo by its ask** (`status.asks`): what a client titles a goal and its own steps by, since its
+ *  planning, which says the ask, is replayed only while it is among the conversation's last events (`transcript.tail`). */
 export const goalAsks = (store: GoalReader & Pick<Store, 'goals'>, repo: string): Asked => goalsIn(store, repo, () => true);
 type GoalCard = ReturnType<Asker['pending']>[number];
 type GoalStatus = { readonly id: string; readonly state: string; readonly text: string; readonly branch: string; readonly card: GoalCard | null; readonly browserReport?: true };

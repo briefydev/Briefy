@@ -50,36 +50,39 @@ vi.mock('../core/git-output.js', async (load) => {
   return { ...real, git: withReadFailure };
 });
 
-/** A file of the developer's own, committed before the task was cut. */
-const mine = (repo: string): void => {
-  writeFileSync(join(repo, 'MINE.md'), 'a thought I committed\none\ntwo\nthree\nthe end\n');
-  git(repo, ['add', 'MINE.md']);
-  git(repo, ['commit', '-q', '-m', 'mine']);
+/** `file` of the developer's own, committed before the task was cut. */
+const committed = (repo: string, file: string): void => {
+  writeFileSync(join(repo, file), 'a thought I committed\none\ntwo\nthree\nthe end\n');
+  git(repo, ['add', '--', file]);
+  git(repo, ['commit', '-q', '-m', `mine: ${file}`]);
 };
+const mine = (repo: string): void => { committed(repo, 'MINE.md'); };
 
 const HALF = 'half a thought I have not committed\none\ntwo\nthree\nthe end\n';
 /** MINE.md once your edit and the branch's are both in: yours on its first line, the worker's on its last. */
 const BOTH = 'half a thought I have not committed\none\ntwo\nthree\nthe worker’s end\n';
 
 /** A change of the developer's own, uncommitted, standing between them and the merge: an edit to a tracked file the
- *  merge writes too (`workerEditsMine`), on another line, which an untracked file the merge never touches is not (S20). */
+ *  merge writes too (`workerEnds`), on another line, which an untracked file the merge never touches is not (S20). */
 const dirty = (repo: string): void => {
   writeFileSync(join(repo, 'MINE.md'), HALF);
 };
 
 /** `/merge` answered with `answer`: `before` works on the fixture first, `dirt` is what is left uncommitted (`dirty`
  *  unless said), and `auto` is the unattended merge. */
-type Merging = { readonly before?: (r: Ready) => void; readonly dirt?: (repo: string) => void; readonly auto?: boolean; /** The branch leaves MINE.md alone. */ readonly mineUntouched?: true };
+type Merging = { readonly before?: (r: Ready) => void; readonly dirt?: (repo: string) => void; readonly auto?: boolean; /** The branch leaves MINE.md alone. */ readonly mineUntouched?: true; /** More files committed beside MINE.md before the task was cut. */ readonly base?: readonly string[] };
 
-/** The branch's own edit of MINE.md, on its last line. */
-const workerEditsMine = (r: Ready): void => {
-  writeFileSync(join(r.path, 'MINE.md'), 'a thought I committed\none\ntwo\nthree\nthe worker’s end\n');
-  git(r.path, ['commit', '-q', '-am', 'the worker ends MINE.md']);
+/** A committed file once the branch's own edit of it is in, on its last line. */
+const WORKER_END = 'a thought I committed\none\ntwo\nthree\nthe worker’s end\n';
+/** The branch's own edit of `file`, on its last line. */
+const workerEnds = (r: Ready, file = 'MINE.md'): void => {
+  writeFileSync(join(r.path, file), WORKER_END);
+  git(r.path, ['commit', '-q', '-am', `the worker ends ${file}`]);
 };
 
 const merging = async (answer: string, o: Merging = {}): Promise<Ready & { readonly cards: readonly Card[]; readonly said: string; readonly ok: boolean }> => {
-  const r = await readyTask({ before: mine });
-  if (o.mineUntouched !== true) workerEditsMine(r);
+  const r = await readyTask({ before: (repo) => { mine(repo); for (const file of o.base ?? []) committed(repo, file); } });
+  if (o.mineUntouched !== true) workerEnds(r);
   o.before?.(r);
   (o.dirt ?? dirty)(r.repo);
   const { asker, cards } = answering(answer);
@@ -225,6 +228,53 @@ describe('/merge on a dirty tree asks once, and the answer carries the merge', (
     expect(r.cards[0]?.text).not.toContain('OTHER.md');
     expect(r.cards[0]?.costs['commit']).toMatch(/^commits 1 path on \S+ as .*, leaves OTHER\.md as it is, then merges$/u);
     expect([git(r.repo, ['status', '--porcelain']).trim(), git(r.repo, ['log', '--name-only', '--format=', '-n', '5']).includes('OTHER.md')]).toEqual(['A  OTHER.md', false]);
+  });
+
+  // Paths are read as git names them (`status -z`), never as porcelain text: a rename, a deletion and a name git quotes
+  // are each acted on as the path it is.
+  const renamed = (repo: string): void => { git(repo, ['mv', 'MINE.md', 'MOVED.md']); };
+  it('commits a staged rename in the way as a rename, and the merge follows it to the new name', async () => {
+    const r = await merging('commit', { dirt: renamed });
+    landed(r);
+    expect(r.cards.map((c) => c.text.split(' is uncommitted')[0])).toEqual(['MOVED.md']);
+    expect([git(r.repo, ['status', '--porcelain']), existsSync(join(r.repo, 'MINE.md')), readFileSync(join(r.repo, 'MOVED.md'), 'utf8')]).toEqual(['', false, WORKER_END]);
+  });
+
+  // The stash takes the rename; git cannot put it back over the merge's edit of the name it left, so the stash keeps it.
+  it('sets a staged rename in the way aside on stash, and the stash keeps it where it does not go back cleanly', async () => {
+    const r = await merging('stash', { dirt: renamed });
+    landed(r);
+    expect(r.said).toContain('your changes set aside for the merge did not go back cleanly');
+    expect(git(r.repo, ['stash', 'list']).trim().split('\n')).toHaveLength(1);
+  });
+
+  it.each(['commit', 'stash'])('takes a staged deletion in the way on %s, and the merge lands', async (word) => {
+    const r = await merging(word, {
+      mineUntouched: true,
+      before: (t) => { git(t.path, ['rm', '-q', 'MINE.md']); git(t.path, ['commit', '-q', '-m', 'the worker drops MINE.md']); },
+      dirt: (repo) => { git(repo, ['rm', '-q', 'MINE.md']); },
+    });
+    landed(r);
+    expect(r.cards.map((c) => c.text.split(' is uncommitted')[0])).toEqual(['MINE.md']);
+    expect([existsSync(join(r.repo, 'MINE.md')), git(r.repo, ['status', '--porcelain']), git(r.repo, ['stash', 'list'])]).toEqual([false, '', '']);
+  });
+
+  it('asks about a name with a space the merge writes, commits it, and leaves one it does not write', async () => {
+    const files = ['My Notes.md', 'Scratch Notes.md'];
+    const r = await merging('commit', { mineUntouched: true, base: files, before: (t) => { workerEnds(t, 'My Notes.md'); }, dirt: (repo) => { for (const file of files) writeFileSync(join(repo, file), HALF); } });
+    landed(r);
+    expect(r.cards.map((c) => c.text.split(' is uncommitted')[0])).toEqual(['My Notes.md']);
+    expect(r.cards[0]?.costs['commit']).toMatch(/, leaves Scratch Notes\.md as it is, then merges$/u);
+    expect(r.said).toContain('Scratch Notes.md is uncommitted and the merge writes nothing there');
+    expect([readFileSync(join(r.repo, 'My Notes.md'), 'utf8'), readFileSync(join(r.repo, 'Scratch Notes.md'), 'utf8'), git(r.repo, ['status', '--porcelain', '-z'])]).toEqual([BOTH, HALF, ' M Scratch Notes.md\0']);
+  });
+
+  it('sets a non-ASCII name the merge writes aside on stash, merges, and puts it back', async () => {
+    const r = await merging('stash', { mineUntouched: true, base: ['café.md'], before: (t) => { workerEnds(t, 'café.md'); }, dirt: (repo) => { writeFileSync(join(repo, 'café.md'), HALF); } });
+    landed(r);
+    expect(r.cards.map((c) => c.text.split(' is uncommitted')[0])).toEqual(['café.md']);
+    expect(r.said).toContain('put back');
+    expect([readFileSync(join(r.repo, 'café.md'), 'utf8'), git(r.repo, ['stash', 'list'])]).toEqual([BOTH, '']);
   });
 });
 
@@ -403,7 +453,7 @@ it('withdraws an unanswered checkout card on the clock, so the merge lock goes a
   vi.useFakeTimers();
   const asker = createAsker(createBus());
   const commits: string[] = [];
-  const pending = clearForMerge({ asker, label: 'task #4', onto: 'main', status: () => Promise.resolve(ok([' M MINE.md'])), touched: () => Promise.resolve(ok(['MINE.md'])), moved: () => Promise.resolve(null), commit: (message) => { commits.push(message); return Promise.resolve(ok('')); }, stash: () => Promise.resolve(ok('')) });
+  const pending = clearForMerge({ asker, label: 'task #4', onto: 'main', status: () => Promise.resolve(ok([{ mark: ' M', path: 'MINE.md' }])), touched: () => Promise.resolve(ok(['MINE.md'])), moved: () => Promise.resolve(null), commit: (message) => { commits.push(message); return Promise.resolve(ok('')); }, stash: () => Promise.resolve(ok('')) });
   try {
     await vi.waitFor(() => { expect(asker.pending()).toHaveLength(1); });
     await vi.runAllTimersAsync();
@@ -806,11 +856,15 @@ const cut = async (): Promise<Ready> => {
 
 /** A task merged into a clean checkout, then `file` half written in it, and staged where `staged` says: a revert commits
  *  on top of the index, so a staged change is in its way whatever it is. */
-const mergedThen = async (file: string, o: { readonly staged?: true } = {}): Promise<Ready> => {
+const mergedThen = (file: string, o: { readonly staged?: true } = {}): Promise<Ready> => mergedAnd((repo) => {
+  writeFileSync(join(repo, file), HALF);
+  if (o.staged === true) git(repo, ['add', file]);
+});
+/** A task merged into a clean checkout, then `change` made in it. */
+const mergedAnd = async (change: (repo: string) => void): Promise<Ready> => {
   const r = await cut(), { asker, bus } = answering('cancel');
   expect(orError(await mergeTask({ store: r.store, bus, asker }, r.repo, r.id))).toContain('merged task #1');
-  writeFileSync(join(r.repo, file), HALF);
-  if (o.staged === true) git(r.repo, ['add', file]);
+  change(r.repo);
   return r;
 };
 
@@ -845,6 +899,17 @@ describe('^Z over a checkout with changes of yours', () => {
     const r = await mergedThen('MINE.md'), done = await undone(r, 'stash');
     expect([done.ok, done.cards, existsSync(join(r.repo, 'WORK.md')), readFileSync(join(r.repo, 'MINE.md'), 'utf8')]).toEqual([true, [], false, HALF]);
     expect(done.said).toContain('MINE.md is uncommitted and the undo writes nothing there');
+  });
+
+  // A revert commits on top of the index, so a staged rename or deletion is in its way though it writes neither path;
+  // stash gives it back unstaged, as git applies a stash without its index.
+  const RENAMED = { change: 'rename', dirt: ['mv', 'MINE.md', 'KEPT.md'], named: 'KEPT.md', record: 'R100\tMINE.md\tKEPT.md', back: ' D MINE.md\0?? KEPT.md\0' };
+  const DELETED = { change: 'deletion', dirt: ['rm', '-q', 'MINE.md'], named: 'MINE.md', record: 'D\tMINE.md', back: ' D MINE.md\0' };
+  it.each([{ word: 'stash', ...RENAMED }, { word: 'commit', ...RENAMED }, { word: 'stash', ...DELETED }, { word: 'commit', ...DELETED }])('$word takes a staged $change it does not write, and undoes', async ({ word, dirt, named, record, back }) => {
+    const r = await mergedAnd((repo) => { git(repo, dirt); }), done = await undone(r, word);
+    const log = git(r.repo, ['log', '-M', '--name-status', '--format=%s', '-n', '2']);
+    expect(done.cards.map((c) => c.text.split(' is uncommitted')[0])).toEqual([named]);
+    expect([done.ok, existsSync(join(r.repo, 'WORK.md')), git(r.repo, ['status', '--porcelain', '-z']), git(r.repo, ['stash', 'list']), board(r.store, r.id)?.state, log.includes(record)], done.said).toEqual([true, false, word === 'stash' ? back : '', '', 'done', word === 'commit']);
   });
 
   it('asks about a staged edit, sets it aside on stash, undoes, and puts it back', async () => {

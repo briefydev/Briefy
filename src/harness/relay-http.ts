@@ -1,8 +1,8 @@
-// The relay's HTTP surface, transport-neutral (M14.1): from a request to a response for the phone, and the claim
-// and the messages of the daemon's socket — driven by `briefy relay` on this machine and by a Durable Object in
-// production. Two sides, two keys: the daemon's bearer and the phone's key, each kept only as its hash, and the first
-// daemon to dial an id claims it (hosted relay, 2026-10-01). A wrong key is refused before any path is looked at
-// (E7r: 0 unlisted senders). What the two ends say is sealed: the relay checks who speaks, never what is said.
+// The relay's HTTP surface, transport-neutral: from a request to a response for the phone, and the claim and the
+// messages of the daemon's socket, driven by `briefy relay` on this machine and by a Durable Object in production.
+// Two sides, two keys: the daemon's bearer and the phone's key, each kept only as its hash, and the first daemon to
+// dial an id claims it. A wrong key is refused before any path is looked at. What the two ends say is sealed: the
+// relay checks who speaks, never what is said.
 import { RELAY, RELAY_WIRE, daemonUp, parseRelayPath, sealedCall, tokenHash, type DaemonDown } from '../core/relay.js';
 import { attempt, valueOr } from '../core/result.js';
 import { relayPage } from './relay-page.js';
