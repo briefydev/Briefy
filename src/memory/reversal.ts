@@ -65,3 +65,10 @@ const checkMoves = (store: Book, row: { readonly kind: 'task' | 'goal'; readonly
   if (read === null) throw new Error(`no goal ${row.id}`);
   reversalStands(store, { ...read, state: 'done', landed: '', gated: '' }, goal);
 });
+
+/** The tasks a goal's newest outcome put back, where that outcome is its merge undone: none otherwise. */
+export const revertedParts = (store: Pick<Store, 'recent'>, id: string): readonly string[] => {
+  const newest = store.recent(['goal.done', 'goal.merged', 'goal.reverted'], 1, undefined, { goalId: id });
+  const e = newest.ok ? newest.value[0] : undefined;
+  return e?.type === 'goal.reverted' ? e.tasks : [];
+};

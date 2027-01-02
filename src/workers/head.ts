@@ -136,8 +136,15 @@ export const reverted = async (repo: string, commits: readonly string[], parent:
   const reverts = commits.length, kept = await daemonGit(repo, ['log', '-g', `-${String(reverts)}`, '--grep-reflog=^revert: ', '--format=%H', 'HEAD']);
   const [revert = ''] = kept.ok ? kept.value.trim().split('\n') : [];
   if (!kept.ok || revert === '') return ok({ revert: '', unknown: 'git keeps no reflog here, so which commit is the revert is not known', reverts });
-  const run = await daemonGit(repo, ['rev-list', `${revert}~${String(reverts)}..${revert}`]);
-  return ok(run.ok && run.value.trim() === kept.value.trim() ? { revert, unknown: '', reverts } : { revert: '', unknown: 'another commit is between the revert commits', reverts });
+  return ok(await inARow(repo, revert, kept.value.trim().split('\n')));
+};
+
+/** The reverts as an undo keeps them, `revert` the newest: known only where they are the last commits up to it, one after
+ *  another, as `restored` reads the work back from `revert~N`. */
+export const inARow = async (repo: string, revert: string, all: readonly string[]): Promise<Reverted> => {
+  const run = await daemonGit(repo, ['rev-list', `${revert}~${String(all.length)}..${revert}`]);
+  const together = run.ok && [...run.value.trim().split('\n')].sort().join() === [...all].sort().join();
+  return together ? { revert, unknown: '', reverts: all.length } : { revert: '', unknown: 'another commit is between the revert commits', reverts: all.length };
 };
 
 /** `made` merged into a branch that has commits newer than its landing, as a commit nothing points at yet. */
@@ -167,7 +174,11 @@ const restored = async (repo: string, was: Reverted & { readonly landed: string 
  *  commit that puts back what they took out, in the words the work `landed` with — merged in where the branch has newer
  *  commits. All of it is read from the revert, never from HEAD, which may have moved on. A squash brings no commit of the
  *  branch's: all the two share was in what it landed `onto`, and the branch stays as it is. */
+/** Already past the revert: a second run, as a start finishing a cut undo makes one, moves nothing. */
+const pastRevert = async (w: Pick<Worktree, 'branch' | 'repo'>, revert: string): Promise<boolean> =>
+  revert !== '' && (await daemonGit(w.repo, ['merge-base', '--is-ancestor', revert, w.branch])).ok;
 export const workBack = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>, was: Reverted & { readonly landed: string; readonly onto: string }): Promise<Result<string, Error>> => {
+  if (await pastRevert(w, was.revert)) return ok('');
   const bases = await daemonGit(w.repo, ['merge-base', '--all', w.branch, was.revert === '' ? 'HEAD' : was.revert]);
   if (!bases.ok) return bases;
   const shared = bases.value.trim().split('\n');
