@@ -825,8 +825,23 @@ describe('^Z over a checkout with changes of yours', () => {
     await putBackUnreverted((r) => { void stepsOn(r.repo).close(); }, () => 'Briefy is stopping — nothing was changed');
   });
 
+  // The answer was about the branch stood on then, whether or not the row names where it landed.
+  const switched = (on: string): string => `task #1 is not undone: the card was about ${on}, and your checkout is on elsewhere now — \`git switch ${on}\`, then undo it again`;
   it('reads the undo again after the card: a branch switched meanwhile refuses it, your edit back, nothing reverted', async () => {
-    await putBackUnreverted((r) => { git(r.repo, ['switch', '-q', '-c', 'elsewhere']); }, (on) => `task #1 landed on ${on}, and your checkout is on elsewhere — \`git switch ${on}\`, then undo it again`);
+    await putBackUnreverted((r) => { git(r.repo, ['switch', '-q', '-c', 'elsewhere']); }, switched);
+  });
+
+  it('refuses the same where the row names the branch it landed on', async () => {
+    await putBackUnreverted((r) => { r.store.updateTask(r.id, { landsOn: git(r.repo, ['branch', '--show-current']).trim() }); git(r.repo, ['switch', '-q', '-c', 'elsewhere']); }, switched);
+  });
+
+  it('refuses /merge where the branch was switched while its card was open: your edit back, nothing landed on either', async () => {
+    const r = await cut(), on = git(r.repo, ['branch', '--show-current']).trim(), before = headOf(r), { asker, bus } = answering('stash');
+    writeFileSync(join(r.repo, 'MINE.md'), HALF);
+    bus.subscribe((e) => { if (e.type === 'question.asked') git(r.repo, ['switch', '-q', '-c', 'elsewhere']); });
+    const said = orError(await mergeTask({ store: r.store, bus, asker }, r.repo, r.id));
+    expect([said.startsWith(`task #1 did not merge: the card was about ${on}, and your checkout is on elsewhere now — \`git switch ${on}\`, then /merge 1`), said.includes('put back')]).toEqual([true, true]);
+    expect([git(r.repo, ['rev-parse', on]).trim(), headOf(r), readFileSync(join(r.repo, 'MINE.md'), 'utf8'), git(r.repo, ['stash', 'list']).trim(), board(r.store, r.id)?.state]).toEqual([before, before, HALF, '', 'done']);
   });
 
   it('refuses with nobody to ask where it would write your path, naming it, with nothing changed', async () => {

@@ -4,14 +4,14 @@
 import { err, mapOk, ok, type Result } from '../core/result.js'; import { placeOf } from '../core/hunks.js';
 import { plural } from '../core/words.js';
 import { git } from '../core/git-output.js';
-import { unfinishedIn, unfinishedSaid } from '../workers/unfinished.js';
+import { unfinishedIn, unfinishedSaid } from '../workers/unfinished.js'; import { standingOn } from '../workers/moving.js';
+import { putAsideBack } from './merge-stash.js'; import { said } from './merge-after.js';
 import { WORKER } from '../core/budgets.js';
 import { NO_CLIENT, WITHDRAWN, type Asker } from './ask.js';
 import { blockingIn, mustFixLine } from './severity.js';
 import { REVIEW_UNREAD } from './reviewed.js';
 
-/** How many of the paths in the way the card names before it says "and N more". Enough to recognise the change
- *  you forgot you had made; short enough that the card's one line is still a line. */
+/** How many of the paths in the way the card names before it says "and N more", and its line stays one line. */
 const NAMED = 3;
 
 const COMMIT = 'commit';
@@ -26,11 +26,9 @@ export type Blocked = {
   readonly status: () => Promise<Result<readonly string[], string>>;
   /** What is waiting: `task #4` or `goal g1`, in the words the rest of the results loop uses. */
   readonly label: string;
-  /** The branch the merge would land on — already known by the time the checkout is read, because the merge
-   *  target is decided before anything else (`mergeTarget`). */
+  /** The branch the merge would land on, decided before the checkout is read (`mergeTarget`). */
   readonly onto: string;
-  /** The paths the merge writes in your checkout, as `git diff --name-only` names them: what an untracked path is
-   *  weighed against (S20). */
+  /** The paths the merge writes in your checkout (`git diff --name-only`): what an untracked path is weighed against. */
   readonly touched: () => Promise<Result<readonly string[], string>>;
   readonly commit: (message: string, keep: readonly string[]) => Promise<Result<string, string>>;
   /** Sets the checkout aside, and comes back with the stash it took. */
@@ -57,9 +55,7 @@ const named = (paths: readonly string[]): string => shortList(paths.map((line) =
 /** Porcelain v1 puts two status letters and a space before the path. */
 const NAME_AT = 3;
 
-/** The commit the card would make. It says what it is and what it was in front of, because a message briefy
- *  wrote has to be readable a month later by someone who was not here — and it is the developer's own history
- *  it is being written into. */
+/** The commit the card would make: what it is and what it was in front of, readable later in the developer's own history. */
 export const commitMessage = (label: string, step: Step = MERGING): string => `Your own changes, committed before ${step.doing} ${label}`;
 
 /** What each answer costs, under its row: what is written, where it lands, and how to get it back. */
@@ -96,14 +92,8 @@ export const watchClean = (cwd: string, everyMs = CLEAN_EVERY_MS): CleanWatch =>
   return { held: async (id, why, retry) => { if (why.includes(ONCE_CLEAN)) waiting.set(id, { was: await read(), retry }); }, tick, stop: () => { clearInterval(timer); waiting.clear(); } };
 };
 
-/** **What the review found, said where the merge is decided** (T57 row 4).
- *
- *  A review's blocking findings used to reach the row and nowhere else. The front said *"merge 1 to land it"*,
- *  the merge asked only about the checkout, and work with four `must-fix` against it landed — the developer was
- *  never in a position to decide, because nothing on the way to `/merge` mentioned them. The card names them at
- *  the one moment the answer matters, and the merge waits on it.
- *
- *  A `/merge` with nobody to answer is refused in the same words. Full-auto's own take never asks: it already weighed
+/** **What the review found, said where the merge is decided**: the card names the blocking findings at the one moment
+ *  the answer matters, and the merge waits on it. A `/merge` with nobody to answer is refused in the same words. Full-auto's own take never asks: it already weighed
  *  them and carries them as its note (`merge-wait.ts askCarried`). */
 export type Standing = {
   readonly asker: Asker | undefined;
@@ -116,9 +106,8 @@ export type Standing = {
 
 const LAND = 'merge anyway';
 const LEAVE = 'leave it';
-/** **The safe answer comes first** (Microsoft's dialog guidelines: "select the safest response to be the default";
- *  GNOME HIG: Return never sets off what cannot be undone). A card's bar starts on its first option, so a bare Enter
- *  or `1` leaves the work ready, and landing it takes a deliberate move or its digit. */
+/** **The safe answer comes first**: a card's bar starts on its first option, so a bare Enter or `1` leaves the work
+ *  ready, and landing it takes a deliberate move or its digit. */
 const SAFE_FIRST = [LEAVE, LAND] as const;
 
 /** `src/slug.js:12, README.md:1 and 2 more` — where they are, in the order the review reported them. */
@@ -203,13 +192,21 @@ const answered = async (b: Blocked, answer: string, paths: readonly string[], ke
   return stash.ok ? ok({ said: '', stash: stash.value }) : stash;
 };
 
-/** Read the checkout; where it is dirty, raise the card and do what it was answered with. `ok` means the
- *  checkout is clear and the merge may go on — including the ordinary case where it was clean and nothing was
- *  asked at all, and the one where all that is there is untracked and the merge writes none of it (S20); `err` is
- *  the sentence the person reads, and nothing has been written.
- *
- *  Cancel is first, so Enter commits nothing, and a card nobody answers comes down on the clock every card has: either
- *  way it falls through to cancel rather than holding the checkout's lock, and every other merge, for ever. */
+/** Why a step the card was about is not taken: the checkout stands on another branch than when it was asked, and the
+ *  answer was about that one. `again` is how the step is asked for once more. */
+export const switchedFrom = async (repo: string, was: string, again: string): Promise<string | null> => {
+  const now = await standingOn(repo);
+  return now === was ? null : `the card was about ${was || 'no branch'}, and your checkout is on ${now || 'no branch'} now — ${was === '' ? 'go back' : `\`git switch ${was}\``}, then ${again}`;
+};
+/** A merge's card answered, refused where the checkout stands on another branch since: what it set aside goes back. */
+export const stillOn = async (repo: string, m: { readonly label: string; readonly id: string; readonly onto: string }, cleared: Cleared): Promise<Result<{ readonly onto: string; readonly cleared: Cleared }, string>> => {
+  const moved = await switchedFrom(repo, m.onto, `/merge ${m.id}`);
+  return moved === null ? ok({ onto: m.onto, cleared }) : err(`${m.label} did not merge: ${moved}${said(cleared.said)}${said(await putAsideBack(git, repo, cleared.stash))}`);
+};
+
+/** Read the checkout; where it is dirty, raise the card and do what it was answered with. `ok`: the checkout is clear,
+ *  asked or not; `err`: the sentence the person reads, with nothing written. Cancel is first, so Enter commits nothing,
+ *  and a card nobody answers comes down on the clock every card has, never holding the checkout's lock for ever. */
 export const clearForMerge = async (b: Blocked): Promise<Result<Cleared, string>> => {
   const read = await b.status();
   if (!read.ok) return read;

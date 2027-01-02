@@ -30,7 +30,7 @@
   "src/harness/inspect.ts": 2,
   "src/harness/kept-saved.ts": 1,
   "src/harness/made-back.ts": 14,
-  "src/harness/merge-card.ts": 1,
+  "src/harness/merge-card.ts": 2,
   "src/harness/merge-stash.ts": 1,
   "src/harness/pr-auto.ts": 3,
   "src/harness/pr-fix.ts": 3,
