@@ -31,7 +31,7 @@ describe('undo', () => {
     expect(lastUndo([merged, goal, back])).toMatchObject({ method: 'task.revert', params: { taskId: '3' } });
     // Through its pull request, or by a Briefy that kept no commit: no revert here, said, and nothing older is reached.
     const remote: Stamped = { type: 'goal.merged', goalId: 'g2', branch: 'goal/g2', into: 'main', seq: 9, at: 9 };
-    expect(lastUndo([merged, remote])).toEqual({ kind: 'none', says: 'goal g2 landed with no commit Briefy made here — through its pull request, or before Briefy kept one — so take it back where it landed' });
+    expect(lastUndo([merged, remote])).toEqual({ kind: 'none', says: 'goal g2 landed with no commit Briefy made here — through its pull request, or before Briefy kept one — so take it back where it landed', short: 'the merge of goal g2, which ^Z cannot take back' });
     // One that landed nothing changed nothing, so it is no step: `^Z` passes over it to the merge before.
     expect(lastUndo([merged, { ...goal, sha: '', nothing: true }])).toMatchObject({ method: 'task.revert', params: { taskId: '3' } });
     // A landing that moved none of its tasks says no count.

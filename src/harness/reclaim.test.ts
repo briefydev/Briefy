@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createBus, type Stamped } from '../core/events.js';
-import { ok, type Result } from '../core/result.js';
+import { ok } from '../core/result.js';
+import type { TaskControls } from '../tools/types.js';
 import { WORKER } from '../core/budgets.js';
 import { oneAtATime } from '../core/serialize.js';
 import { mergeTask, revertMerge } from './results.js';
@@ -1080,13 +1081,13 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     const { store, path, id } = await readyTask();
     for (const state of ['queued', 'running']) expect(store.updateTask(id, { state }).ok).toBe(true);
     const bus = createBus(), asked: string[] = [];
-    const kill = (taskId: string, door?: string): Result<string, string> => {
-      asked.push(`${taskId} ${door ?? ''}`);
+    const kill: TaskControls['kill'] = (taskId, by, door = '') => {
+      asked.push(`${taskId} ${by} ${door}`);
       setImmediate(() => { store.updateTask(taskId, { state: 'failed' }); bus.emit({ type: 'task.alert', taskId, kind: 'kill', detail: 'stopped' }); });
       return ok(`task #${taskId} is asked to stop`);
     };
     const dropped = await dropTask({ store, bus, tasks: { kill } }, id);
-    expect(asked).toEqual([`${id} /drop`]);
+    expect(asked).toEqual([`${id} user /drop`]);
     expect(dropped.ok ? dropped.value : dropped.error).toContain('checkout removed');
     expect(existsSync(path)).toBe(false);
   });
