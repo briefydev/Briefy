@@ -5,7 +5,8 @@ import { valuesOf } from '../core/result.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { findingsOf } from './findings.js';
 import { raceOf } from './race.js';
-import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js';
+import { notReviewed } from './review-size.js';
+import { NOTHING_TO_READ, type Unread } from '../core/words.js';
 import { blockingIn, mustFixLine } from './severity.js';
 
 type Taken = { readonly take: boolean; readonly why: string; readonly unread?: true; /** Its goal says why beside its count. */ readonly notes?: readonly string[] };

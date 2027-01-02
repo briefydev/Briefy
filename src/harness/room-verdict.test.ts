@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { bootHarness } from './fixture.js';
 import { taskIn } from '../memory/store.js';
 import { emptyReport } from '../workers/report.js';
-import { NOTHING_TO_READ } from './review-size.js';
+import { NOTHING_TO_READ } from '../core/words.js';
 import { roomVerdicts, type Verdict } from './room-verdict.js';
 import { knownBlocking } from './room-done.js';
 import type { Event } from '../core/events.js';

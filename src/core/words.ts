@@ -148,10 +148,28 @@ export const redSaid = (red: { readonly into: string; readonly checks: readonly 
 /** What a command still running when it is answered says it is (`harness/front-actions.ts takenLine`): nothing it did
  *  yet can be taken back, so no corner offers `^Z` over it (`engine/say.ts cornerSaid`). */
 export const TAKEN = 'accepted · its checks run now, and the result appears here when they finish';
+/** Why a finished task got no review: waived, the dial off, or nothing in it to read — `unchanged`, its branch holds its
+ *  landing fork's files, so there is nothing to land either; `quiet`, only files no review reads, a lock file's alone. */
+export type Unread = 'waived' | 'off' | 'unchanged' | 'quiet' | 'kind' | 'unread';
+/** A change with nothing a review reads, as its ending says it. */
+export const NOTHING_TO_READ: Readonly<Record<Exclude<Unread, 'waived' | 'off'>, string>> = {
+  unchanged: 'nothing read this: its branch changes no file',
+  quiet: 'nothing read this: its branch changes no file a review reads',
+  kind: 'nothing read this: no review reads work of its kind',
+  unread: 'not reviewed: its review gave no verdict, and none when asked again',
+};
+/** **A review Briefy ended on a change that held nothing to read** (`harness/review-size.ts endNothingToReview`): its words,
+ *  on its row and its `task.failed`, which also carries `noChanges` for programs that read events. No failure of the work and nothing `/resume` takes up, so every surface says it as Briefy's
+ *  stop (`stoppedBy`). Its room card, reached only where git could not say what the branch holds, is not known clean and asks. */
+export const NO_CHANGES = 'review: none · no changes to review';
+export const NO_CHANGE_READ = 'nothing read this: its review found no change, and git could not say what its branch holds';
+export const endedEmpty = (message: string): boolean => message === NO_CHANGES;
+
 /** A kill you made, as a person reads it (T66 row 2): the row stays `failed` in the store, where a goal and `/resume`
  *  read it, but a stop you asked for is not a failure — the words say `stopped` and how. `killed by you: stopped
  *  with /kill` reads `by you with /kill`; anything that is not a kill reads null. */
 export const stoppedBy = (message: string): string | null => {
+  if (endedEmpty(message)) return 'by Briefy — there was no change to review';
   // Briefy's own stop is a stop too, never a failure — and said as Briefy's: `by Briefy — its early review …`.
   if (message.startsWith(STOPPED_BY_BRIEFY)) return `by Briefy — ${message.slice(STOPPED_BY_BRIEFY.length).replace(/^:\s*/u, '').trimEnd()}`;
   if (!message.startsWith(KILLED_BY_YOU)) return null;

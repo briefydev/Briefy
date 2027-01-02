@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../core/events.js';
 import { awayLine, awayReducer, emptyAway, emptyLedger, ledgerReducer, savedTokens, type Ledger } from './away.js';
+import { NO_CHANGES } from '../core/words.js';
+
 
 const MINUTE = 60_000;
 const events: readonly Stamped[] = [
@@ -17,6 +19,8 @@ describe('the away digest', () => {
   it('is one line for everything that happened, and counts an answered card as answered', () => {
     const tally = events.reduce(awayReducer, emptyAway());
     expect(tally).toEqual({ done: 2, failed: 1, merged: 1, waiting: 1 });
+    // A stop, yours or Briefy's, is no failure to count.
+    expect(['killed by you: stopped with /kill', NO_CHANGES].reduce((t, message, i) => awayReducer(t, { type: 'task.failed', taskId: String(i), message, seq: 9 + i, at: 9 + i }), tally)).toEqual(tally);
     expect(awayLine(tally, 6 * MINUTE)).toBe('while you were away · 6 min · 2 tasks finished · 1 merged · 1 task failed · 1 card waiting for you');
   });
 

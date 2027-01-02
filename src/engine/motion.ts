@@ -7,6 +7,7 @@
 // Killed, every value is already at its end, so the frame is the settled frame and the clock never starts.
 import { motionHeldBy, type Env } from '../ui/caps.js';
 import type { Stamped } from '../core/events.js';
+import { stoppedBy } from '../core/words.js';
 import { isHere } from '../ui/repo-name.js';
 import type { Keyed } from '../ui/state.js';
 import type { Tree } from '../ui/tree.js';
@@ -239,13 +240,15 @@ const pulsed = (m: Motion, taskId: string, ink: Flash['ink']): Motion => flashed
  *  pulses the worker's pane (T18 row 5). `folder`: the repo this window is on, whose rows alone may move: another's #3
  *  is not this one's. */
 export const moved = (m: Motion, e: Stamped, folder?: string): Motion => (isHere(folder, e.repo) ? movedBy(m, e) : m);
+/** A failure, never a stop (`words.ts stoppedBy`): only a failure pulses red. */
+const failedOf = (e: Stamped): e is Extract<Stamped, { type: 'task.failed' }> => e.type === 'task.failed' && stoppedBy(e.message) === null;
 const movedBy = (m: Motion, e: Stamped): Motion => {
   if (e.type === 'turn.delta') return revealed(m);
   if (e.type === 'task.done') return flashed(m, e.taskId, 'accent');
   if (e.type === 'task.verified' && !e.passed) return flashed(m, e.taskId, 'fail');
   if (e.type === 'question.asked' && e.taskId !== undefined) return pulsed(m, e.taskId, 'accent');
   if (e.type === 'permission.request') return pulsed(m, e.taskId, 'accent');
-  if (e.type === 'task.failed') return pulsed(m, e.taskId, 'fail');
+  if (failedOf(e)) return pulsed(m, e.taskId, 'fail');
   return e.type === 'task.merged' ? flashed(m, e.taskId, 'ok') : m;
 };
 

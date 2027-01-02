@@ -11,6 +11,7 @@
 // session whatever its lines (`depthOf`).
 import type { EventBus } from '../core/events.js';
 import type { Finding } from '../core/hunks.js';
+import { NO_CHANGES, NOTHING_TO_READ, type Unread } from '../core/words.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import type { Arbiter } from './arbiter.js';
 import { diffRead, reviewChanges, type DiffRead } from './branch-diff.js';
@@ -38,7 +39,6 @@ import type { Flight } from './review-flight.js';
 type Depth = Awaited<ReturnType<Arbiter['depth']>>;
 
 type WorkDeps = { readonly store: Store; readonly repo: string; readonly bus: EventBus };
-const NO_CHANGES = 'review: none · no changes to review';
 const usableRef = (ref: string): boolean => ref !== '' && !ref.startsWith('-') && !ref.includes('..') && !/\s/u.test(ref);
 const savedRange = (row: TaskRow, input: JobInput | undefined): Result<Parameters<typeof reviewChanges>[3], string> => {
   if (input === undefined) return ok(undefined);
@@ -119,12 +119,12 @@ export const startFiledReview = async (d: WorkDeps, row: TaskRow, start: () => u
   const work = await reviewWork(d, target, row.inputState);
   if (!work.ok) { failedAnswer(d, row.id, `cannot read the diff: ${work.error}`); return; }
   if (work.value) { await start(); return; }
-  await endedEmpty(d, row, target);
+  await endNothingToReview(d, row, target);
 };
 /** Nothing to review ends the row, marked so the loop does not read it as a failed review (`refusedReview`), and the
  *  reviewed task ends as the live road ends it (`review.ts judged`): with a reason only where git gives one. That word
  *  comes first, in the same turn: the row's end can settle its goal, whose take reads it. */
-const endedEmpty = async (d: WorkDeps, row: TaskRow, target: TaskRow): Promise<void> => {
+const endNothingToReview = async (d: WorkDeps, row: TaskRow, target: TaskRow): Promise<void> => {
   const why = await unreadOn(d, target);
   const written = d.store.updateTask(row.id, { lastAction: NO_CHANGES });
   if (!written.ok) { failedAnswer(d, row.id, written.error.message); return; }
@@ -181,17 +181,6 @@ export const notReviewed = (brief: string): string =>
   parseSpec(brief)?.size === 'trivial'
     ? 'not reviewed: the task was sized as trivial, and a trivial change gets no review'
     : 'not reviewed: the judge saw the task line and the report, not the diff, and asked for no review';
-
-/** Why a finished task got no review: waived, the dial off, or nothing in it to read — `unchanged`, its branch holds its
- *  landing fork's files, so there is nothing to land either; `quiet`, only files no review reads, a lock file's alone. */
-export type Unread = 'waived' | 'off' | 'unchanged' | 'quiet' | 'kind' | 'unread';
-/** A change with nothing a review reads, as its ending says it. */
-export const NOTHING_TO_READ: Readonly<Record<Exclude<Unread, 'waived' | 'off'>, string>> = {
-  unchanged: 'nothing read this: its branch changes no file',
-  quiet: 'nothing read this: its branch changes no file a review reads',
-  kind: 'nothing read this: no review reads work of its kind',
-  unread: 'not reviewed: its review gave no verdict, and none when asked again',
-};
 
 /** **What a branch no review found a change on holds over the branch it lands on**, read where the verifier reads it
  *  (`diff-base.ts`). A review reads from the row's own base, so the rest of a task handed on near its cap that added

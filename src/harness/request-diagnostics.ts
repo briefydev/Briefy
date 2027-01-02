@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { asStamped, goalOutcome, type EventBus, type RequestCause, type Stamped } from '../core/events.js';
 import { attempt, ok, orThrow, type Result } from '../core/result.js';
 import { log } from '../core/log.js';
+import { stoppedBy } from '../core/words.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { Store } from '../memory/store.js';
 import { recordLog } from './keep-log.js';
@@ -12,7 +13,7 @@ export const DIAGNOSTIC_SOURCES = ['task.failed', 'task.correction', 'task.revie
 type Source = Extract<Stamped, { readonly type: (typeof DIAGNOSTIC_SOURCES)[number] }>;
 export type Diagnostic = Extract<Stamped, { readonly type: 'request.diagnostic' }>;
 export const diagnosticKind = (event: Source): Diagnostic['kind'] | null => {
-  if (event.type === 'task.failed') return 'failure';
+  if (event.type === 'task.failed') return stoppedBy(event.message) === null ? 'failure' : null;
   if (event.type === 'task.correction') return 'correction';
   if (event.type === 'goal.done') return goalOutcome(event) === 'failed' ? 'failure' : null;
   if (event.type === 'goal.dropped') return event.state === 'failed' ? 'failure' : null;
