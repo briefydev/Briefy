@@ -100,7 +100,7 @@ describe('the starting commit', () => {
 
   it('is asked of the failing files alone, and says the red was there', async () => {
     const t = await taskPast('a.ts', () => red(FAILS));
-    expect(await t.ask(red(FAILS, { failing: ['a.test.ts'] }))).toEqual({ branch: 'main', red: [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }], since: [] });
+    expect(await t.ask(red(FAILS, { failing: ['a.test.ts'] }))).toEqual({ branch: 'main', red: [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1, by: 'names' }], since: [] });
     expect(t.ran).toHaveLength(1);
     expect(t.ran[0]).toContain('a.test.ts');
   });
@@ -114,7 +114,7 @@ describe('the starting commit', () => {
   // and one its brief only names is put to the judge.
   it.each([
     ['the task was filed to turn green is the task’s, and nothing is run', ['test'], []],
-    ['only its brief names is asked of the starting commit as any other is', [], [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }]],
+    ['only its brief names is asked of the starting commit as any other is', [], [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1, by: 'names' }]],
   ] as const)('a check %s', async (_what, mustPass, apart) => {
     const t = await taskPast('a.ts', () => red(FAILS), mustPass);
     expect((await t.ask(red(FAILS, { failing: ['a.test.ts'] }))).red).toEqual(apart);
@@ -136,7 +136,7 @@ describe('a check the task declared itself', () => {
 
   it('is run on the starting commit with the branch’s command, and a red the same there is set apart', async () => {
     const t = await declared({}, () => red(FAILS));
-    expect(await t.ask(failing)).toEqual({ branch: 'main', red: [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1 }], since: [] });
+    expect(await t.ask(failing)).toEqual({ branch: 'main', red: [{ name: 'test', run: "npx vitest run 'a.test.ts'", tests: 1, by: 'names' }], since: [] });
     expect(t.ran).toEqual(["npx vitest run 'a.test.ts'"]);
   });
 

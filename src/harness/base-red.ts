@@ -7,7 +7,7 @@ import { inSeries } from '../core/series.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import { reachingAs } from '../workers/check-door.js';
-import { loadedRunOf } from '../core/check-words.js'; import { redSince, type Since } from '../core/red-since.js';
+import { loadedRunOf } from '../core/check-words.js'; import { redSince, type Since, type SinceBy } from '../core/red-since.js';
 import { declaredChecks, taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
 import { runnerIn } from './merge-after.js';
 import { withFiles } from './red-alone.js';
@@ -17,7 +17,7 @@ import type { Check } from './verify.js';
 
 /** The checks already red before the change, by name and the command run on the base, with how many cases each fails —
  *  0 where its run counts none — and the branch they were red on; `since`, the others read there: what is new, or why not told. */
-export type BaseRed = { readonly branch: string; readonly red: readonly { readonly name: string; readonly run: string; readonly tests: number }[]; readonly since: readonly { readonly name: string; readonly since: Since }[] };
+export type BaseRed = { readonly branch: string; readonly red: readonly { readonly name: string; readonly run: string; readonly tests: number; readonly by?: SinceBy }[]; readonly since: readonly { readonly name: string; readonly since: Since }[] };
 /** What reads it: a test seam, the real one below. */
 export type ReadBase = (taskId: string, red: readonly Check[]) => Promise<BaseRed>;
 /** What runs a check in a checkout: jailed, every line it printed kept. */
@@ -61,9 +61,8 @@ export const baseRedOn = (store: Pick<Store, 'tasks' | 'goal'>, runs: Runs = jai
 const redOnBase = async (store: Pick<Store, 'goal'>, { runs, row, red }: { readonly runs: Runs; readonly row: TaskRow; readonly red: readonly Check[] }): Promise<BaseRed> => {
   const ask = await askable(row, red);
   if (ask === null) return NONE;
-  const { cwd } = ask;
   // Cut from the repo the task belongs to: a checkout under Briefy's home links packages the jail cannot read (S156).
-  const out = await checkoutAt(git, row.repo === null || row.repo === '' ? cwd : row.repo, ask.base, { shared: true });
+  const out = await checkoutAt(git, row.repo === null || row.repo === '' ? ask.cwd : row.repo, ask.base, { shared: true });
   if (!out.ok) return NONE;
   try {
     if (out.value.has.without) return NONE;
@@ -74,7 +73,7 @@ const redOnBase = async (store: Pick<Store, 'goal'>, { runs, row, red }: { reado
       // Two runs are compared only where both had what the task's commands have, or neither had.
       const since = ran.ok && ran.value.open === check.open ? redSince(check, ran.value) : null;
       if (since === null) return { red: [], since: [] };
-      return since.kind === 'before' ? { red: [{ name: check.name, run: run.run, tests: loadedRunOf(check.evidence)?.failed ?? 0 }], since: [] } : { red: [], since: [{ name: check.name, since }] };
+      return since.kind === 'before' ? { red: [{ name: check.name, run: run.run, tests: loadedRunOf(check.evidence)?.failed ?? 0, by: since.by }], since: [] } : { red: [], since: [{ name: check.name, since }] };
     });
     return { branch: landsOn(store, row), red: each.flatMap((e) => e.red), since: each.flatMap((e) => e.since) };
   } finally {

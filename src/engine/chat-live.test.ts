@@ -140,7 +140,7 @@ const BEGINS: Record<Stamped['type'], readonly Phase[]> = {
   'worker.meter': [], 'worker.retargeted': [], 'worker.parked': [], 'worker.resuming': [], 'worker.subagents': [], 'worker.ended': [], 'relay.changed': [], 'worker.screen': [], 'worker.image': [], 'worker.unmodeled': [],
   'permission.request': [], 'permission.decision': [], 'pool.state': [], 'task.told': [], 'task.heard': [], 'goal.owner': [], 'goal.planned': [], 'goal.planning': ['planning'], 'goal.approved': [], 'goal.resumed': [], 'goal.dropped': [],
   'goal.waiting': [], 'goal.input-warning': [], 'task.reviewed': [], 'task.review-accepted': [], 'task.review-decision': [], 'task.unreviewed': [], 'goal.landed': [], 'goal.merged': [], 'goal.reverted': [], 'merge.conflicted': [], 'merge.red': [], 'goal.checking': ['checks'], 'goal.done': [],
-  'request.diagnostic': [], 'task.correction': [], 'goal.parts-recorded': [],
+  'request.diagnostic': [], 'task.correction': [], 'task.placed': [], 'goal.parts-recorded': [],
   'worker.quota': [], 'theme.changed': [], 'settings.changed': [], 'profile.changed': [], 'tour.step': [], 'daemon.up': [],
 };
 

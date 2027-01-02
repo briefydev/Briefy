@@ -15,7 +15,7 @@ import { ownerSaid as ownersOnTask } from './goal-requirements.js';
 import { ownersWord } from './answers.js';
 import type { RetryState } from '../memory/task-retries.js';
 import type { Report } from '../workers/report.js';
-import { arbiterOn, type Recourse } from './arbiter.js'; import { asideSaid, failureKey, newFirst, nothingKnown, nothingNew, unreadNames } from '../core/red-since.js';
+import { arbiterOn, type Recourse } from './arbiter.js'; import { asideSaid, failureKey, newFirst, nothingKnown, nothingNew, placed, unreadNames } from '../core/red-since.js';
 import { NOT_DIALLED_HERE } from '../core/profile.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN } from './ask.js';
 import { pausedOutcome, type Progress, type TaskRunnerOptions } from './legs.js';
@@ -234,6 +234,7 @@ const answered = async (o: Deps, p: Task, refused: Refused, { at, l }: { readonl
   const reds = refused.v.checks.filter((c) => !c.ok), spoken = new Set(reds.flatMap((c) => (c.name === OWN_REFUSED ? (c.speaksFor ?? []) : []))), own = (refused.v.own ?? []).filter((c) => !c.ok && spoken.has(c.name));
   const before = await (o.onBase ?? baseRedOn(o.store))(p.taskId, [...reds.filter((c) => c.name !== OWN_REFUSED), ...own].filter((c) => !lateAlone(c)));
   const { red, unasked } = await setApart(o, p, l, before.red), told = toldSince(before.since), rest = { at, l, since: before.since };
+  o.bus.emit({ type: 'task.placed', taskId: p.taskId, red: placed(refused.v.checks, own, before, red.map((r) => r.name)) });
   if (red.length === 0) return worker(o, p, { ...refused, told }, { ...rest, repeated: keyed(o, p, l, { left: refused, since: before.since }) });
   const apart = new Set(red.map((r) => r.name)), tests = red.reduce((n, r) => n + r.tests, 0), ownLeft = (c: Check): readonly Check[] => own.filter((o) => c.speaksFor?.includes(o.name) === true && !apart.has(o.name)), allApart = (c: Check): boolean => c.name === OWN_REFUSED && c.speaksFor?.every((n) => apart.has(n)) === true;
   const cut = [...reds, ...own].filter((c) => apart.has(c.name) && c.timedOut === true).map((c) => c.name);
