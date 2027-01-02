@@ -48,11 +48,9 @@ const HEADS = [' — ', '; '] as const;
 const COLON = ': ';
 const COLON_BY = 48;
 const TITLE_MOST = 60;
-/** A command of Briefy's in a step, with the task, the goal or the vendor it takes: `/resume 3`, `/merge g1`, `/key openai`
- *  — a goal's id was not read (the first-time walk, 2026-11-28: "task #12 belongs to goal g1 … /merge g1 (or /diff 12 …)"
- *  put `/diff 12` in the composer, `/merge` alone being short of its id) — bare `/key` only
- *  says each key (S206). A path (`/Users/…`) is not one. `/settings chat keep|move` is said whole (2026-11-28): bare, it
- *  opens the dialog, and a card that named the word offered that instead. A kept line's id is `m17` (`rules.ts memoryRef`):
+/** A command of Briefy's in a step, with the task, the goal or the vendor it takes: `/resume 3`, `/merge g1` (`/merge`
+ *  alone is short of its id), `/key openai` — bare `/key` only says each key. A path (`/Users/…`) is not one.
+ *  `/settings chat keep|move` is said whole: bare, it opens the dialog, and a card that named the word offered that instead. A kept line's id is `m17` (`rules.ts memoryRef`):
  *  `/forget m17` is read whole, as `/forget 17` was. */
 const COMMAND = new RegExp(`(?<=^|\\s)\\/[a-z]+(?= |,|$)(?: [#m]?\\d+| g\\d+\\b| chat (?:keep|move)(?=[ ,.)]|$)| (?:${KEYS.flatMap((k) => k.words).join('|')})(?=[ ,.)]|$))?`, 'gu');
 const NAMES: ReadonlySet<string> = new Set(COMMANDS.map((c) => c.name));
