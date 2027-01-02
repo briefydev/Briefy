@@ -318,9 +318,14 @@ export const vitestStartupError = (said: string): string | null => {
 };
 /** What a check ended at vitest's Startup Error says before the error. */
 const STARTUP_SAID = 'vitest could not start (Startup Error), ended there, not at its cap: ';
-/** A red check's words, and of them `lead`: what Briefy says before the run's own, which a line quoted from the run keeps in front. */
-type Led = { readonly evidence: string; readonly lead?: string };
-const led = (lead: string, own: string): Led => ({ evidence: `${lead}${own}`, ...(lead === '' ? {} : { lead }) });
+/** A red check's words: all it says (`evidence`); of them `lead`, what Briefy says before the run's own, which a line
+ *  quoted from the run keeps in front; and `words`, the run's own, as kept, whatever is later said before or after them. */
+type Led = { readonly evidence: string; readonly lead?: string; readonly words?: string };
+const led = (lead: string, words: string): Led => ({ evidence: `${lead}${words}`, words, ...(lead === '' ? {} : { lead }) });
+/** A check as a receipt keeps it: without `words` and `lead`, which only the failed row and card read, never a receipt. */
+export const keptBody = (c: object): string => JSON.stringify(c, (key, value: unknown) => (key === 'words' || key === 'lead' ? undefined : value));
+/** `front` said before a check's words, and before its lead with them, so a line quoted from the run keeps it in front. */
+export const ledWith = <C extends Led>(c: C, front: string): C => ({ ...c, evidence: `${front}${c.evidence}`, lead: `${front}${c.lead ?? ''}` });
 
 const STARTUP_CHARS = 600;
 
@@ -333,15 +338,15 @@ export const failedBy = (ran: Ran & { readonly killed: boolean; readonly cut?: t
   if (startup !== null) return led(STARTUP_SAID, startup.slice(0, STARTUP_CHARS));
   const told = withRed(last, failureLines(said));
   if (ran.killed) return told === '' ? led(pastTime(ms), '') : led(`${pastTime(ms)}${SAID_LAST}`, told);
-  return led('', told || `${ran.exit !== null ? `exited ${String(ran.exit)}` : 'did not run'}, saying nothing`);
+  return told === '' ? { evidence: `${ran.exit !== null ? `exited ${String(ran.exit)}` : 'did not run'}, saying nothing` } : led('', told);
 };
 
 const SHA_CHARS = 8;
 /** **A failed check newer than the branch it judges** (S109, 2026-10-15): it landed on the landing branch after the task
  *  forked, so the branch may lack what it runs — #253's `screens` said only "exited 1, saying nothing". Said with the
  *  commit that added it, the fork point, and what to do; what the check itself said stays after. */
-export const landedAfter = (o: { readonly name: string; readonly added: string; readonly fork: string; readonly said: string; readonly lead?: string | undefined }): Led =>
-  led(`${o.name} was added to the landing branch at ${o.added.slice(0, SHA_CHARS)}, after this branch forked at ${o.fork.slice(0, SHA_CHARS)}, so this branch may lack what it runs — merge the landing branch into this branch and report again · it said: ${o.lead ?? ''}`, o.said.slice((o.lead ?? '').length));
+export const landedAfter = (o: { readonly name: string; readonly added: string; readonly fork: string }): string =>
+  `${o.name} was added to the landing branch at ${o.added.slice(0, SHA_CHARS)}, after this branch forked at ${o.fork.slice(0, SHA_CHARS)}, so this branch may lack what it runs — merge the landing branch into this branch and report again · it said: `;
 
 /** **Which test files failed, in the runner's own words** (#184, 2026-10-13: a red main's brief kept 1 of its 14 failing
  *  files, and its worker ran all 6,111 tests to find the rest). vitest's and jest's ` FAIL  <file> > …`, one line per
@@ -399,18 +404,19 @@ export const failedCasesOf = (said: string): readonly string[] | null => {
 };
 
 type Failed = Led & { readonly failedCases?: readonly string[] | null };
-/** The run's own words of a red check: its evidence after Briefy's lead. */
-const ownOf = (c: Failed): string => (c.lead !== undefined && c.evidence.startsWith(c.lead) ? c.evidence.slice(c.lead.length) : c.evidence);
-/** What a red run failed, in one line: Briefy's lead where it has one, then its first named failure with how many more,
- *  else the last line it printed. */
+const oneLine = (text: string): string => text.split('\n').map((line) => line.trim()).filter((line) => line !== '').join(' · ');
+/** What a red check failed, in one line: Briefy's lead, then the run's first named failure with how many more, else the
+ *  last line the run printed. A check with no words of a run's own, red by Briefy's word alone, says its first line. */
 export const failedLine = (c: Failed): string => {
-  const names = c.failedCases ?? [], [first] = names;
-  return `${c.lead ?? ''}${first === undefined ? (ownOf(c).trim().split('\n').at(-1) ?? '') : `${first}${names.length > 1 ? ` and ${String(names.length - 1)} more` : ''}`}`;
+  const names = c.failedCases ?? [], [first] = names, words = c.words?.trim();
+  if (first !== undefined) return oneLine(`${c.lead ?? ''}${first}${names.length > 1 ? ` and ${String(names.length - 1)} more` : ''}`);
+  return words === undefined ? (c.evidence.split('\n')[0] ?? '') : oneLine(`${c.lead ?? ''}${words.split('\n').at(-1) ?? ''}`);
 };
-/** The same as lines: Briefy's lead, then each named failure up to `shown` with how many more, else the last `shown` lines it printed. */
+/** The same as lines: Briefy's lead, then each named failure up to `shown` with how many more, else the last `shown`
+ *  lines of the run's own words. A check with no words of a run's own says the last `shown` lines of all it says. */
 export const failedLines = (c: Failed, shown: number): readonly string[] => {
-  const names = c.failedCases ?? [], lead = c.lead === undefined ? [] : [c.lead.trimEnd()];
-  const own = ownOf(c).trim();
-  if (names.length === 0) return [...lead, ...(own === '' ? [] : own.split('\n').slice(-shown))];
+  const names = c.failedCases ?? [], lead = c.lead === undefined || c.words === undefined ? [] : c.lead.trimEnd().split('\n');
+  const words = (c.words ?? c.evidence).trim();
+  if (names.length === 0) return [...lead, ...(words === '' ? [] : words.split('\n').slice(-shown))];
   return [...lead, ...(names.length <= shown ? names : [...names.slice(0, shown), `and ${String(names.length - shown)} more failing cases`])];
 };

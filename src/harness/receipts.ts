@@ -17,7 +17,7 @@
 import { hashOf as sha } from '../core/prefix.js';
 import { z } from 'zod';
 import { built } from '../core/build-info.js';
-import { attempt } from '../core/result.js';
+import { attempt } from '../core/result.js'; import { keptBody } from '../core/check-words.js';
 import type { ReceiptStore } from '../memory/store-receipts.js';
 import { reachedUnder, reachNow, steadily } from '../workers/check-door.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -152,7 +152,7 @@ const ranAndKept = async (b: Book, o: Where & { readonly key: string; /** The an
   // that went by such an answer, stands for itself alone, kept or shared by none.
   const holds = steady && (ran.ok || !refused) && await keyOf(o, o.at, o.request) === o.key;
   if (!holds || !isProof(ran) || !same(await snapshot(o.cwd, o.tidy), o.at)) return { ran, holds };
-  const kept = b.keepReceipt({ key: o.key, repo: o.at.common, tree: o.at.tree, head: o.at.head, name: o.request.declared.name, at: Date.now(), body: JSON.stringify(ran) });
+  const kept = b.keepReceipt({ key: o.key, repo: o.at.common, tree: o.at.tree, head: o.at.head, name: o.request.declared.name, at: Date.now(), body: keptBody(ran) });
   // Briefy's own bookkeeping never turns a pass red: a receipt it could not keep is a note.
   return { ran: kept.ok ? ran : noted(ran, `receipt not kept: ${kept.error.message}`), holds };
 };

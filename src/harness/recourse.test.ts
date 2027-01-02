@@ -19,7 +19,8 @@ import { failedBy } from '../core/check-words.js';
 
 const REPORT: Report = { kind: 'report', summary: 'done: the sum test passes', changes: [{ path: 'sum.mjs', kind: 'modified', note: '' }], decisions: ['kept node:test'], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] };
 
-const refusedBy = (evidence: string): Verification => ({ passed: false, checks: [{ name: 'committed', ok: true, evidence: 'clean' }, { name: 'test', ok: false, evidence }] });
+/** A red `test` as the verifier's run writes it, its own words kept beside its evidence (`verify.ts command`). */
+const refusedBy = (evidence: string): Verification => ({ passed: false, checks: [{ name: 'committed', ok: true, evidence: 'clean' }, { name: 'test', ok: false, evidence, words: evidence }] });
 
 const fresh = (): Refusals => ({ retries: 0, refused: '' });
 /** The `committed` check red with `evidence`: `empty` as the verifier marks a branch that holds nothing on a clean tree. */

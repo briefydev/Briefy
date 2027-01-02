@@ -1,6 +1,6 @@
 // Task row 102: a goal's verdict said `test ✗` and nothing else, then `test ✗ (diff: 'simple')` — the tail of a stack.
 import { describe, expect, it } from 'vitest';
-import { ALONE_RUN, crashedIn, executionLines, executionOf, failedBy, failingFiles, failureLines, loadedRunOf, printedCases, ranNoTest, ranPastTime, testRunOf } from './check-words.js';
+import { ALONE_RUN, crashedIn, executionLines, executionOf, failedBy, failingFiles, keptBody, failureLines, loadedRunOf, printedCases, ranNoTest, ranPastTime, testRunOf } from './check-words.js';
 import { fill, slowShapes } from '../harness/speed-fixture.js';
 import { CARGO_FAIL, JEST_FAIL, JEST_PASS, NODE_FAIL, PYTEST_FAIL, VITEST_FAIL, VITEST_PASS } from '../harness/test-run-fixture.js';
 
@@ -20,6 +20,12 @@ const NODE = [
 ].join('\n');
 
 describe('the words a failed check says', () => {
+  it('keeps a red run’s own words and Briefy’s lead out of the receipt it is kept by', () => {
+    const red = { name: 'test', ok: false, exit: 1, ...failedBy({ exit: null, killed: true, stdout: 'boom', stderr: '' }, 'boom', 'boom') };
+    expect([red.lead !== undefined, red.words]).toEqual([true, 'boom']);
+    expect(JSON.parse(keptBody(red))).toEqual({ name: 'test', ok: false, exit: 1, evidence: red.evidence });
+  });
+
   it('are the assertion and what failed, never a runner’s tally or its stack, in every dialect', () => {
     expect(failureLines(NODE)).toEqual(['✖ one and two never both (0.5ms)', 'AssertionError [ERR_ASSERTION]: one.txt and two.txt are never both here', 'tests: 1 failed']);
     expect(failureLines(' FAIL  src/a.test.ts > adds\nAssertionError: expected 1 to be 2\n    at src/a.test.ts:3:7')).toEqual(['FAIL  src/a.test.ts > adds', 'AssertionError: expected 1 to be 2']);
