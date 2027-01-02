@@ -458,7 +458,11 @@ describe('work whose merge was undone, merged again', () => {
     const carried = (): unknown => valuesOf(r.store.recent(['goal.merged'], 1)).at(0);
     await land();
     expect([carried(), board(r.store, part)?.state]).toEqual([expect.objectContaining({ carried: [part] }), 'merged']);
-    expect(orError(await revertMerge({ store: r.store, bus }, r.repo, 'g1'))).toContain('undid the merge of goal g1 with a revert commit and 1 task of it with it, done again — /merge g1 lands it again');
+    // Notes of yours the undo does not write stay as they are, and it says so.
+    writeFileSync(join(r.repo, 'NOTES.md'), 'my notes\n');
+    const undone = orError(await revertMerge({ store: r.store, bus }, r.repo, 'g1'));
+    expect(undone).toContain('undid the merge of goal g1 with a revert commit and 1 task of it with it, done again — /merge g1 lands it again');
+    expect([undone.endsWith(' · NOTES.md is untracked and the undo writes nothing there, so it was left as it is'), readFileSync(join(r.repo, 'NOTES.md'), 'utf8')]).toEqual([true, 'my notes\n']);
     expect([git(r.repo, ['branch', '--list', 'feat/part', 'goal/g1']).split('\n').map((l) => l.trim()).filter(Boolean).sort(), board(r.store, part)?.state, filesOf(r.repo)]).toEqual([['feat/part', 'goal/g1'], 'done', expect.not.stringContaining('WORK.md')]);
     await land();
     expect([carried(), board(r.store, part)?.state, filesOf(r.repo)]).toEqual([expect.objectContaining({ carried: [part] }), 'merged', expect.stringContaining('WORK.md')]);

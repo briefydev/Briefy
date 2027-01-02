@@ -13,6 +13,10 @@
 import { err, mapOk, ok, tryCatch, type Git, type Result } from '../core/result.js';
 import type { MergeWay } from '../core/prefer.js';
 import { settingIn } from '../core/setting.js';
+import { plural } from '../core/words.js';
+import { daemonGit } from '../workers/daemon-git.js';
+import { tipOf } from '../workers/branch-history.js';
+import { shortHash } from './identity.js';
 import { reachingAs } from '../workers/check-door.js';
 import { ensureCommitIdentity } from '../workers/worktree.js';
 import { carriedOf } from '../workers/coauthor.js';
@@ -100,6 +104,22 @@ export const ABORTED = 'the merge failed and was aborted';
 /** Where the branch stood before a rebase landed `sha`, its last commit: nothing in the commits says which of them the
  *  landing brought, and an undo takes back them all (`results.ts brought`). */
 export const landedFrom = (sha: string): string => `refs/briefy/landed-from/${sha}`;
+
+export type Brought = { readonly commits: readonly string[]; /** What it landed on. */ readonly onto: string; readonly how: string };
+/** What an undo reverts, newest first, and how it says so: a merge commit, a squash's one commit, or every commit a rebase
+ *  landed (`landedFrom`), past any that changed nothing. A rebase with no record of where it began has its
+ *  last commit reverted, and that is said. */
+export const brought = async (repo: string, row: { readonly base?: string | null; readonly branch: string }, landed: string, parents: readonly string[]): Promise<Brought> => {
+  const one = { commits: [landed], onto: `${landed}^1`, how: 'a revert commit' };
+  if (parents.length > 1) return one;
+  const from = await daemonGit(repo, ['rev-parse', '--verify', '--quiet', landedFrom(landed)]);
+  const listed = from.ok ? await daemonGit(repo, ['rev-list', `${from.value.trim()}..${landed}`, '--', ':/']) : from;
+  const all = listed.ok ? listed.value.split('\n').filter((sha) => sha !== '') : [];
+  if (all.length > 0) return { commits: all, onto: from.ok ? from.value.trim() : one.onto, how: all.length === 1 ? one.how : plural(all.length, 'revert commit') };
+  // The branch of work a rebase landed ends on the commit that landed; a squash's never does.
+  const unknown = !listed.ok && parents[0] !== row.base && (await tipOf(repo, row.branch)) === landed;
+  return unknown ? { ...one, how: `a revert commit of ${shortHash(landed)} alone, the last commit its rebase landed: Briefy has no record of where that landing began, so any earlier commit of it is still in` } : one;
+};
 
 /** The merge in your checkout: landed in a trial of its tip (`merge-way.ts`), held to the gate there, and only then
  *  your branch moved up to it. A merge that fails is the trial's to throw away: your checkout was never touched. */
