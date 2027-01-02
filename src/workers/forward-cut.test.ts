@@ -11,7 +11,7 @@ const put = (dir: string, name: string, text: string): void => { writeFileSync(j
 const asLanded = (dir: string, sha: string, name: string): void => { put(dir, name, gitSync(dir, ['show', `${sha}:${name}`]) + '\n'); };
 
 /** main at `from` with f1, f2, f3 and d; the work's branch `w` at `sha` changes f1, f2 and f3, removes d and adds n, a link
- *  l, and two names a shell or a pathspec would read otherwise; the checkout back on main, untouched. */
+ *  l, three names a shell, a pathspec or a trim would read otherwise; the checkout back on main, untouched. */
 const landing = async (): Promise<{ readonly repo: string; readonly f: Forward }> => {
   const repo = await tempRepo();
   for (const name of ['f1', 'f2', 'f3', 'd']) put(repo, name, `${name}\n`);
@@ -21,7 +21,7 @@ const landing = async (): Promise<{ readonly repo: string; readonly f: Forward }
   for (const name of ['f1', 'f2', 'f3']) put(repo, name, `${name} as landed, long enough to be cut\n`);
   rmSync(join(repo, 'd'));
   put(repo, 'n', 'new\n');
-  for (const name of ['my notes.txt', 'a*b']) put(repo, name, `${name}\n`);
+  for (const name of ['my notes.txt', 'a*b', ' a.txt']) put(repo, name, `${name}\n`);
   symlinkSync('f1', join(repo, 'l'));
   commitAll(repo, 'B');
   const sha = headSha(repo);
@@ -64,6 +64,13 @@ describe('a fast-forward cut half done in your checkout', () => {
     const { repo, f } = await halfway();
     for (const name of ['my notes.txt', 'a*b']) put(repo, name, 'half');
     expect((await finishForward(repo, f)).said).toContain(stash("'a*b' 'my notes.txt'"));
+  });
+
+  // Listed first, a name that begins with a space is read as itself, not as the file without it.
+  it('names a half-written file whose name begins with a space as itself', async () => {
+    const { repo, f } = await halfway();
+    put(repo, ' a.txt', 'half');
+    expect(await finishForward(repo, f)).toEqual({ kind: 'left', said: `your checkout holds part of it, and  a.txt holds other text: ${stash("' a.txt'")}` });
   });
 
   it('says once, and lets go, a checkout where nothing is proven the landing’s: what differs may be your own change', async () => {
